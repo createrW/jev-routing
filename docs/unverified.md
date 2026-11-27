@@ -1,0 +1,61 @@
+# 未验证项与已知限制
+
+本文件逐项列出本地 MVP 中没有被真实环境证明的部分。mock 结果只证明工程行为，不代表回答质量或真实 provider 的计费准确性（R19、R22）。
+
+## 真实外部调用（没有凭证，未执行）
+
+| 项目 | 现状 | 验证方式 |
+|---|---|---|
+| OpenAI 真实调用 | `config/models.yaml` 中 `openai/gpt-4o-mini` 模板由 `OPENAI_API_KEY` 开关控制；生成的 Bifrost 配置只引用环境变量，key 仅放行注册表中的模型。没有真实请求。 | 设置 `OPENAI_API_KEY` 后跑一次 chat，并核对 Bifrost 日志费用与账本费用。 |
+| 模板单价 | `openai/gpt-4o-mini` 的单价（$0.15/$0.60 每 Mtok）取自公开价目表，未与当前官方价格核对。Anthropic 模板以注释形式保留，单价留空。 | 启用前按官方价目表核对并更新注册表。 |
+
+## 底座（Bifrost）相关
+
+| 项目 | 现状 |
+|---|---|
+| 上游数据竞争 | 在 `-race` 下运行嵌入式 Bifrost 时，固定版本的上游报告两处数据竞争，栈中都没有本项目代码：① `core/schemas.(*BifrostResponse).PopulateRoutingInfo`（流式响应路径）与 `plugins/governance.(*GovernancePlugin).postHookWorker` 中的 `CalculateCost` 并发读写同一响应；② 关闭时 `fasthttp.(*Server).ShutdownWithContext` 与上游 governance handler 把 `*fasthttp.RequestCtx` 作为 context 传给数据库查询后由 `database/sql` 监视 goroutine 读取的 `RequestCtx.Done()`。因此 `scripts/dev/test.sh` 的 `-race` 一遍跳过嵌入式 Bifrost 集成测试，由不带 `-race` 的第二遍运行；本项目自己的并发逻辑用不依赖 Bifrost 的单元测试在 `-race` 下覆盖。 |
+| 启动不访问外网 | 生成的配置把 pricing 与 model-parameters 指向本地 `file://`，关闭 MCP library 与 live models 的周期同步；冒烟日志中没有对 `getbifrost.ai` 或任何 `https://` 地址的访问。没有在断网沙箱中运行，因此只是有限证据。 |
+| Bifrost 控制台人工登录 | 已用 curl 证明 `/` 返回嵌入的 UI 页面、admin API 需要凭证、日志行带费用且不含内容；没有用浏览器人工登录控制台查看日志页面。 |
+| 断连 attempt 的日志行 | 实测 PostLLMHook 收到的 `BilledUsage` 带估算标记（`Estimation != nil`）；Bifrost 日志行本身是否标注该 usage 为估算未验证。对账时以账本中的 attempt 证据为准。 |
+| VK 的静态存储 | 在运行实例上检查：Bifrost `config.db` 中找不到明文形态的 VK（`sk-bf-<uuid>`），说明配置了 encryption key 后 VK 被加密存储；具体加密路径没有在上游源码中追踪。jev.db 只保存 VK id、前缀（12 个字符）与 SHA-256。 |
+| 请求追踪中的 Bifrost 日志链接 | `bifrost_log_url` 指向 Bifrost admin API `/api/logs/{id}`（需要 admin 凭证，仅对 ops/admin 返回）；Bifrost 控制台中日志详情页的深链接格式未验证。 |
+
+## 真实 Jev
+
+| 项目 | 现状 |
+|---|---|
+| 真实 Jev 调用 | 适配器按 docs.typesafe.ai 实现并用文档中的样例做了解析测试，但没有 API key，从未发起真实请求；字段名、错误格式与限流行为以真实服务为准。 |
+| 数据处理条款 | 启用 `jev.mode=real` 且 `send_content=true` 会把最后一条 user 消息（截断）发给 Jev；Jev 的数据保留与使用条款没有审阅。 |
+| 档位映射 | `task_tier_map` 与复杂度门槛未经离线评测校准；评测中的“与合成标签一致”与 mock 同源，有循环性。 |
+| 外发标记 | 请求发出后的任何失败（超时、非 200、无效响应）都在追踪中记为已外发；连接被拒等可能尚未发出的失败也记为已外发（偏保守）。无效响应没有可靠 token 数，不记 routing_cost。 |
+
+## 计价与对账
+
+| 项目 | 现状 |
+|---|---|
+| 缓存 token 折扣与分级计价 | 未建模：账本按注册表单价 × usage 计费，账本费用 ≥ Bifrost 计算的费用；超过 1 micro-USD 时对账器打开 `cost_mismatch`，不自动调整。 |
+| 断连时 Bifrost 日志的估算标记 | 内容日志关闭时 Bifrost 会清空 `token_usage` 载荷并由列重建，估算标记丢失，因此对账器只采纳 `status=success` 的匹配行；错误或取消行即使带 usage 也走临时结算（偏保守）。 |
+| 恢复旧备份后的补记 | 备份时刻之后的请求需按 Bifrost 日志人工补记，备份之后签发的 VK 需在 Bifrost 控制台人工停用（`docs/design/ledger-and-reconciliation.md` §7），没有自动化。 |
+| 部门上限 | 只约束部门账户创建之后准入的请求；历史花费不计入部门账户。 |
+| 长期停留在 provisional 的积压 | 对账器每轮最多处理一批（默认 200 个预留），新的 usage_unknown 优先。没有日志证据而长期停留在 provisional 的预留超过一批时，排在后面的 provisional 预留的迟到 usage 检查会被推迟；扣费仍是有上界的估算，运维可在对账页接受。 |
+| 成本检查的重试上限 | 日志迟迟不可见或缺少 cost 的 attempt 最多重试 10 轮对账后放弃；经迟到 usage 补记的 attempt 会被单独放入重试表比对。重试表与游标都在内存中，进程重启后从头重新检查。 |
+
+## 控制台与运维
+
+| 项目 | 现状 |
+|---|---|
+| 浏览器覆盖 | 用本机 Chrome（无头）完成了固定清单走查（`docs/validation/console-walkthrough.md`）；没有测试屏幕阅读器的实际朗读、Safari、Firefox 与触屏。 |
+| Bifrost 管理面操作 | 在 Bifrost OSS 中不可归因；break-glass 使用只能人工登记。 |
+| 信号处理并存 | wrapper 与上游 `Start` 同时订阅 SIGINT/SIGTERM：已用真实进程验证 SIGINT 后正常退出、账本零漂移，`down.sh` 的 SIGTERM 在多次运行中正常退出；没有在高并发长流下压测关闭顺序。draining 的 503 只覆盖仍打开的连接上到达的请求，新连接在上游关闭监听后直接被拒绝。 |
+| 依赖许可证清单 | 没有生成第三方许可证清单（`docs/contribution-boundary.md` §5）。 |
+| 后台任务的就绪等待 | 机器人与对账器在健康检查就绪后才启动；就绪等待失败时后台任务不会启动，只打印错误日志，需要重启进程。 |
+| 幂等键的崩溃窗口 | 处理中超过 2 分钟仍未回写的记录视为中断，同一 key 可以重做；创建申请若在提交后、回写前崩溃，重做会多出一条待审批申请。 |
+
+## 当前阶段的已知限制
+
+| 限制 | 影响 |
+|---|---|
+| 成本下钻（按模型、按 grant）未实现 | 只有部门汇总；按 grant 的余额在 Key 详情中可见。 |
+| overrun_micros 指标未单独输出 | 计划写明输出 overrun_micros 指标；本期没有指标端点，超支只记入账本的 excess，并经部门成本接口的 `excess_micros` 展示。 |
+| 能力下限未实现 | jev 与 fixed_cheap 策略下，需要工具调用但被判为 cheap 的请求返回 400 `no_capable_model`（KTD7 永不升档）；是否加入能力下限待产品决定（`docs/design/routing-and-jev.md` §6）。 |
+| principal token 由环境变量传入 | jevgw 进程环境中有 token 明文（同一用户的其他进程在部分系统上可读取进程环境）；内存中只保留哈希。token 没有有效期，泄露后的轮换方式是修改 `secrets.env` 中对应的值并重启 jevgw。只适用于单机回环部署。 |

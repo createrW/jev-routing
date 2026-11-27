@@ -1,0 +1,26 @@
+{
+  "mockllm/cheap-mini": {
+    "provider": "mockllm",
+    "mode": "chat",
+    "input_cost_per_token": 1e-7,
+    "output_cost_per_token": 4e-7,
+    "max_input_tokens": 16000,
+    "max_output_tokens": 4096
+  },
+  "mockllm/std-plus": {
+    "provider": "mockllm",
+    "mode": "chat",
+    "input_cost_per_token": 0.000001,
+    "output_cost_per_token": 0.000004,
+    "max_input_tokens": 64000,
+    "max_output_tokens": 8192
+  },
+  "mockllm/strong-pro": {
+    "provider": "mockllm",
+    "mode": "chat",
+    "input_cost_per_token": 0.000005,
+    "output_cost_per_token": 0.00002,
+    "max_input_tokens": 128000,
+    "max_output_tokens": 16384
+  }
+}

@@ -1,0 +1,99 @@
+# jevgw 运行时配置示例。复制为 config/jev.yaml 后按需修改；未知键一律拒绝。
+#
+# 本文件不包含任何 bearer token 或密钥：scripts/dev/up.sh 为每个 principal 在
+# .devenv/run/secrets.env 中生成 JEV_TOKEN_<PRINCIPAL_ID>（大写），jevgw 启动时只读取环境变量，
+# 在内存中保留哈希（KTD11）。dev 模式只能由环境变量开启，不在本文件中配置。
+
+departments:
+  - id: platform
+    name: 平台工程部
+    # budget_limit_micro_usd: 200000000   # 可选的部门预算上限（$200）；不写表示不限
+  - id: research
+    name: 算法研究部
+
+# 角色：engineer / manager / ops / finance / admin。engineer 与 manager 必须属于一个部门；
+# manager 只能审批本部门的申请。从配置中移除的 principal 会被标记为 inactive，永不删除。
+principals:
+  - id: alice
+    name: Alice
+    role: engineer
+    department: platform
+  - id: bob
+    name: Bob
+    role: manager
+    department: platform
+  - id: carol
+    name: Carol
+    role: engineer
+    department: research
+  - id: dan
+    name: Dan
+    role: manager
+    department: research
+  - id: olivia
+    name: Olivia
+    role: ops
+  - id: frank
+    name: Frank
+    role: finance
+  - id: root
+    name: 平台管理员
+    role: admin
+
+policy:
+  default_max_output_tokens: 1024        # 客户端未指定时的有效输出上限
+  max_fallbacks: 2                       # auto 分支每个请求最多的 fallback 数 N
+  max_grant_budget_micro_usd: 50000000   # 单个 grant 的预算上限：$50
+  max_grant_validity: 720h               # 单个 grant 的有效期上限：30 天
+  default_budget_policy: downgrade       # downgrade（预算不足时降档）或 reject（只尝试期望档位）
+  max_in_flight_per_grant: 16            # 每个 Key 同时进行的请求数上限（0 表示不限），超出返回 429
+
+router:
+  default_strategy: jev                  # jev | static | fixed_cheap | fixed_strong
+  static_default_tier: cheap
+  # 静态规则按顺序匹配，命中即返回档位；关键词匹配不区分大小写。
+  static_rules:
+    - name: tools
+      has_tools: true
+      tier: std
+    - name: code
+      keywords_any: ["```", "func ", "def ", "class ", "import ", "select ", "stack trace", "报错", "代码"]
+      tier: std
+    - name: long_prompt
+      min_prompt_tokens: 6000
+      tier: strong
+    - name: reasoning
+      keywords_any: ["证明", "推导", "prove", "derive", "step by step"]
+      tier: strong
+
+jev:
+  mode: mock                             # mock | real | off（off 表示只用静态规则）
+  base_url: https://api.typesafe.ai
+  model: jev-1.14.0
+  deadline: 800ms
+  probability_threshold: 0.6             # 作用在 probabilities[choice]，不作用在 confidence
+  max_state_chars: 4000
+  send_content: false                    # 真实 Jev 还需要环境变量 JEV_TYPESAFE_API_KEY（KTD8）
+  host_allowlist: [api.typesafe.ai]
+  complexity_strong_threshold: 3         # complexity ≥ 该值时升到 strong
+  input_micro_usd_per_mtok: 42000        # Jev 调用费用 $0.042/Mtok，记入 routing_cost，不扣 grant 预算
+  # task_type → 基础档位。该映射未经离线评测校准。
+  task_tier_map:
+    chitchat: cheap
+    simple_qa: cheap
+    rewrite_summarize: cheap
+    extraction: std
+    coding: std
+    complex_reasoning: strong
+  breaker:                               # 熔断（加固阶段启用）
+    failure_threshold: 5
+    cooldown: 30s
+  max_concurrency: 32                    # 并发 Jev 调用上限（加固阶段启用）
+
+reconcile:
+  grace_period: 10m                      # 未知 usage 的对账宽限期
+  tail_allowance_tokens: 512             # 临时结算的尾部输出余量上限
+  provider_request_timeout: 120s
+  stream_idle_timeout: 60s
+  max_stream_duration: 10m
+  sweep_interval: 1m

@@ -1,0 +1,21 @@
+# Changelog
+
+- 记录格式：`- v版本号 YYYY-MM-DD HH:MM:SS 作者: 变更摘要 [(user-visible)]`
+- 说明：
+  - `v版本号` 使用本次变更对应的发布版本
+  - 日期时间必须使用 `YYYY-MM-DD HH:MM:SS`
+  - `作者` 填写提交人或变更责任人
+  - `变更摘要` 使用中文，简明说明本次改动
+  - 用户可感知的变更在末尾追加 `(user-visible)`
+
+- v1.16.0 2026-11-27 01:10:35 zy: 使用 spec-first 初始化项目
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 建立项目隔离环境 .devenv，所有安装、构建与运行都在其中进行
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 嵌入 Bifrost transports/v2.6.0（commit 172617bb）作为底座，生成确定的安全配置并实测钩子语义
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增申请、审批、机器人签发受限 Key、一次性领取、撤销与部门成本的业务闭环 (user-visible)
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增原子预留与 attempt 级结算账本、对账器（临时结算、迟到 usage、费用一致性）与 jevctl ledger verify (user-visible)
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增 fixed / static / Jev 路由与 Jev 适配器（real / mock、熔断、并发上限、外发控制），永不升到期望档位之上 (user-visible)
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增控制面 API（/jev/api/v1，含通用 Idempotency-Key）与零构建控制台 /jev/ (user-visible)
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增部门预算上限与每 Key 在途上限、draining 与有序关闭、崩溃后启动清扫 (user-visible)
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增四策略评测、jevctl backup / migrate status / reconcile run 与 dev 脚本（up、down、e2e、demo、eval、e2e-full） (user-visible)
+- v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增启动文档、设计取舍、账本与路由设计、威胁模型、贡献边界、API 文档与未验证项清单
+- v0.1.0 2026-11-27 06:29:28 zy (Claude Code): 修复独立代码审查确认的问题：冻结中的对账项不可接受且审计与调整同事务、幂等键回写与崩溃接管、流式 fallback 的兜底结算、对账批次与成本检查游标、熔断器半开探测、Jev 外发标记、领取拒绝审计、漂移清扫分页、非回环监听、控制台登录与领取对话框、评测校验与 dev 脚本 (user-visible)

@@ -1,0 +1,6 @@
+{
+  "name": "jev-console",
+  "private": true,
+  "type": "module",
+  "description": "仅用于让 Node 以 ES module 方式运行 tests/；控制台本身零构建、无依赖。"
+}

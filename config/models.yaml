@@ -1,0 +1,62 @@
+# 可路由模型注册表：档位、单价、上下文与能力的唯一来源（KTD9）。
+# jevgw 启动时据此生成 Bifrost 的本地 datasheet，让 Bifrost 日志与账本使用同一套价格。
+#
+# 单价单位：整数 micro-USD / 百万 token（1 USD = 1,000,000 micro-USD），例如 150000 = $0.15/Mtok。
+# 档位取值固定为 cheap、std、strong。未知键一律拒绝；任何可路由模型缺少单价都会拒绝启动。
+
+providers:
+  # 本地 mock provider（KTD10），以 Bifrost custom provider 接入，走真实的 OpenAI 适配路径。
+  - name: mockllm
+    custom_base_provider: openai
+    base_url: http://127.0.0.1:18080
+    keyless: true
+  # 真实 provider 模板（KTD19）：key 只来自环境变量；变量未设置时其模型不加载。
+  - name: openai
+    key_env: OPENAI_API_KEY
+  # Anthropic 模板：启用前按官方价目表填写单价，再取消注释。
+  # - name: anthropic
+  #   key_env: ANTHROPIC_API_KEY
+
+models:
+  - id: mockllm/cheap-mini
+    tier: cheap
+    input_micro_usd_per_mtok: 100000       # $0.10 / Mtok
+    output_micro_usd_per_mtok: 400000      # $0.40 / Mtok
+    context_window: 16000
+    max_output_tokens: 4096
+    supports: {stream: true, tools: false, vision: false, json: true}
+
+  - id: mockllm/std-plus
+    tier: std
+    input_micro_usd_per_mtok: 1000000      # $1.00 / Mtok
+    output_micro_usd_per_mtok: 4000000     # $4.00 / Mtok
+    context_window: 64000
+    max_output_tokens: 8192
+    supports: {stream: true, tools: true, vision: false, json: true}
+
+  - id: mockllm/strong-pro
+    tier: strong
+    input_micro_usd_per_mtok: 5000000      # $5.00 / Mtok
+    output_micro_usd_per_mtok: 20000000    # $20.00 / Mtok
+    context_window: 128000
+    max_output_tokens: 16384
+    supports: {stream: true, tools: true, vision: true, json: true}
+
+  # 单价取自 OpenAI 公开价目表，启用前请核对（docs/unverified.md）。
+  - id: openai/gpt-4o-mini
+    tier: cheap
+    input_micro_usd_per_mtok: 150000       # $0.15 / Mtok
+    output_micro_usd_per_mtok: 600000      # $0.60 / Mtok
+    context_window: 128000
+    max_output_tokens: 16384
+    supports: {stream: true, tools: true, vision: true, json: true}
+    enabled_when: OPENAI_API_KEY
+
+  # - id: anthropic/claude-haiku-5-5
+  #   tier: std
+  #   input_micro_usd_per_mtok: <按官方价目表填写>
+  #   output_micro_usd_per_mtok: <按官方价目表填写>
+  #   context_window: <按官方文档填写>
+  #   max_output_tokens: <按官方文档填写>
+  #   supports: {stream: true, tools: true, vision: true, json: true}
+  #   enabled_when: ANTHROPIC_API_KEY

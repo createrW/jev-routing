@@ -1,0 +1,61 @@
+package eval
+
+import (
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+func fixtureResults() *Results {
+	res := &Results{GrantID: "g-eval", Scope: []string{"mockllm/cheap-mini", "mockllm/std-plus", "mockllm/strong-pro"}, Models: fixtureModels(),
+		Strategies: []string{"fixed_cheap", "jev"}, DatasetSize: 2}
+	res.Observations = []Observation{
+		{Strategy: "fixed_cheap", ItemID: "qa", Label: "cheap", Status: 200, ClientLatencyMS: 12, RequestID: "r1",
+			Trace: &Trace{Decision: "admitted", RouteSource: "fixed", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini", ServedModel: "mockllm/cheap-mini",
+				AttemptsCount: 1, LatencyMS: i64(4), CostMicros: i64(8), SettlementState: "settled", HasReservation: true},
+			Mock: []MockRecord{{Model: "cheap-mini"}}},
+		{Strategy: "fixed_cheap", ItemID: "tools", Label: "std", NeedsTools: true, Status: 400, ErrorCode: "no_capable_model", ClientLatencyMS: 3, RequestID: "r2",
+			Trace: &Trace{Decision: "rejected", RejectCode: "no_capable_model", DesiredTier: "cheap"}, Mock: []MockRecord{}},
+		{Strategy: "jev", ItemID: "qa", Label: "cheap", Status: 200, ClientLatencyMS: 15, RequestID: "r3",
+			Trace: &Trace{Decision: "admitted", RouteSource: "jev", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini", ServedModel: "mockllm/cheap-mini",
+				AttemptsCount: 1, LatencyMS: i64(5), CostMicros: i64(8), SettlementState: "settled", HasReservation: true},
+			Mock: []MockRecord{{Model: "cheap-mini"}}},
+		{Strategy: "jev", ItemID: "tools", Label: "std", NeedsTools: true, Status: 200, ClientLatencyMS: 30, RequestID: "r4",
+			Trace: &Trace{Decision: "admitted", RouteSource: "static_fallback", DesiredTier: "std", TargetModel: "mockllm/std-plus", ServedModel: "mockllm/cheap-mini",
+				AttemptsCount: 2, Fallbacks: []string{"mockllm/cheap-mini"}, LatencyMS: i64(20), CostMicros: i64(90), SettlementState: "settled", HasReservation: true},
+			Mock: []MockRecord{{Model: "std-plus", Status: 503}, {Model: "cheap-mini"}}},
+	}
+	return res
+}
+
+func TestReportMatchesGolden(t *testing.T) {
+	res := fixtureResults()
+	v, inc := Validate(res)
+	rep := Build(res, v, inc, time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC))
+	md := rep.Markdown()
+	if !strings.HasPrefix(md, "# 路由策略对比报告\n\n> **"+Disclaimer+"**") {
+		t.Fatalf("report must start with the disclaimer:\n%s", md)
+	}
+	golden := filepath.Join("testdata", "report.golden.md")
+	if *update {
+		if err := os.WriteFile(golden, []byte(md), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("read golden (run with -args -update to create): %v", err)
+	}
+	if md != string(want) {
+		t.Fatalf("report differs from golden:\n%s", md)
+	}
+	if len(rep.Strategies) != 2 || rep.Strategies[0].Rejected != 1 || rep.Strategies[0].RejectCodes["no_capable_model"] != 1 ||
+		rep.Strategies[1].Fallbacks != 1 || rep.Strategies[1].CostMicros != 98 || rep.Strategies[1].LabelAgreement != 2 {
+		t.Fatalf("stats: %+v", rep.Strategies)
+	}
+}

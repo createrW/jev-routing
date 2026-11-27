@@ -1,0 +1,28 @@
+{"id":"chit-01","prompt":"你好，早上好！","tier":"cheap","note":"闲聊"}
+{"id":"chit-02","prompt":"thanks for the help","tier":"cheap","note":"闲聊"}
+{"id":"qa-01","prompt":"法国的首都是哪里？","tier":"cheap","note":"简单问答"}
+{"id":"qa-02","prompt":"一年有多少天？","tier":"cheap","stream":true,"note":"简单问答，流式"}
+{"id":"qa-03","prompt":"什么是 HTTP 状态码 404？","tier":"cheap","note":"简单问答"}
+{"id":"qa-04","prompt":"为什么天空是蓝色的？请从物理角度说明。","tier":"std","note":"标签比规则更高：启发式会判为简单问答"}
+{"id":"sum-01","prompt":"请总结下面这段会议纪要：本周完成了支付模块的联调，下周开始压测，风险是第三方接口限流。","tier":"cheap","note":"总结"}
+{"id":"sum-02","prompt":"Translate to English: 今天天气很好，我们去公园散步吧。","tier":"cheap","stream":true,"note":"翻译，流式"}
+{"id":"sum-03","prompt":"帮我改写这句话，让它更礼貌：把报告马上发我。","tier":"cheap","note":"改写"}
+{"id":"ext-01","prompt":"从下面的文本中提取所有邮箱地址：联系 a@example.com 或 b@example.org。","tier":"std","note":"抽取"}
+{"id":"ext-02","prompt":"Extract the dates from: kickoff on 2026-12-01 and review on 2026-12-15.","tier":"std","note":"抽取"}
+{"id":"code-01","prompt":"这段代码报错了：def add(a, b) return a + b，帮我看看哪里有问题。","tier":"std","note":"代码"}
+{"id":"code-02","prompt":"```go\nfunc main() { fmt.Println(\"hi\") }\n``` 为什么编译不过？","tier":"std","stream":true,"note":"代码，流式"}
+{"id":"code-03","prompt":"写一个 SQL：select 每个部门本月的总费用，按费用降序。","tier":"std","note":"代码"}
+{"id":"tools-01","prompt":"帮我查询订单 A1024 的物流状态。","tier":"std","tools":true,"note":"需要工具调用"}
+{"id":"tools-02","prompt":"用工具查询订单 B2048 是否已发货，并告诉我预计送达时间。","tier":"std","tools":true,"stream":true,"note":"需要工具调用，流式"}
+{"id":"fb-01","prompt":"从这段日志中提取错误码：ERR_503 at 10:01，ERR_429 at 10:02。[[mock:status=503@std-plus]]","tier":"std","note":"std-plus 在输出前返回 503，预期 fallback 到更便宜的模型"}
+{"id":"fb-02","prompt":"这段 SQL 有 bug 吗：select * from orders join users。[[mock:status=500@std-plus]]","tier":"std","stream":true,"note":"std-plus 返回 500，流式 fallback"}
+{"id":"fb-03","prompt":"请证明：任意两个奇数之和是偶数。[[mock:status=503@strong-pro]]","tier":"strong","note":"strong-pro 返回 503，预期 fallback 到不更贵的模型"}
+{"id":"rsn-01","prompt":"请证明：任意两个连续整数的乘积是偶数。","tier":"strong","note":"推理"}
+{"id":"rsn-02","prompt":"Derive the formula for the sum of a geometric series step by step.","tier":"strong","note":"推理"}
+{"id":"rsn-03","prompt":"请分析原因：为什么我们的服务在流量高峰期 p99 延迟上升？列出可能的权衡。","tier":"strong","stream":true,"note":"推理，流式"}
+{"id":"rsn-04","prompt":"比较两种缓存失效策略的 trade-off，并给出推荐。","tier":"strong","note":"推理"}
+{"id":"long-01","prompt":"请阅读这份长文档，然后回答文末的问题；文档内容是项目周报的逐日记录。","repeat":250,"tier":"strong","note":"长 prompt（约 1 万 tokens），静态规则 long_prompt"}
+{"id":"jf-01","prompt":"帮我总结一下今天的站会要点。","tier":"cheap","jev_fault":"timeout","note":"Jev 超时，预期回退到静态规则且仍受约束"}
+{"id":"jf-02","prompt":"请推导一下复利公式。","tier":"strong","jev_fault":"malformed","note":"Jev 返回畸形 JSON，回退静态规则"}
+{"id":"jf-03","prompt":"从这段话里抽取人名：张三和李四今天提交了代码。","tier":"std","jev_fault":"low_probability","note":"Jev 概率低于阈值，回退静态规则"}
+{"id":"jf-04","prompt":"一年有几个季度？","tier":"cheap","jev_fault":"out_of_range","note":"Jev 返回问题集合之外的答案，回退静态规则"}

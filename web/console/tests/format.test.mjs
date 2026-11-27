@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { datetime, duration, label, settlement, tokens, usd, usdToMicros, exclusionReason } from "../format.js";
+
+test("usd formats micro-USD with 2..6 decimals", () => {
+  assert.equal(usd(117), "$0.000117");
+  assert.equal(usd(2_000_000), "$2.00");
+  assert.equal(usd(1_234_567), "$1.234567");
+  assert.equal(usd(1_500_000), "$1.50");
+  assert.equal(usd(0), "$0.00");
+  assert.equal(usd(-9740), "-$0.00974");
+  assert.equal(usd(null), "—");
+  assert.equal(usd(undefined), "—");
+});
+
+test("usdToMicros parses signed dollar amounts", () => {
+  assert.equal(usdToMicros("0.25"), 250000);
+  assert.equal(usdToMicros("-1.5"), -1500000);
+  assert.equal(usdToMicros("$2"), 2000000);
+  assert.equal(usdToMicros(" 0.000001 "), 1);
+  for (const bad of ["", "abc", "1.0000001", "1,5", "--1", "1e3"]) assert.throws(() => usdToMicros(bad), /金额/);
+});
+
+test("tokens, duration and datetime", () => {
+  assert.equal(tokens(1234), "1,234 tokens");
+  assert.equal(tokens(null), "—");
+  assert.equal(duration(4), "4 ms");
+  assert.equal(duration(1530), "1.53 s");
+  assert.equal(duration(null), "—");
+  assert.equal(datetime(null), "—");
+  assert.match(datetime("2026-11-27T12:00:00Z"), /^2026-11-2\d \d\d:\d\d:\d\d$/);
+});
+
+test("settlement labels distinguish estimated, frozen and final amounts", () => {
+  assert.equal(settlement("usage_unknown").text, "usage 未知（冻结中）");
+  assert.equal(settlement("usage_unknown").estimated, true);
+  assert.equal(settlement("provisional").text, "临时结算（估算）");
+  assert.equal(settlement("provisional").estimated, true);
+  assert.equal(settlement("held").text, "在途冻结");
+  assert.equal(settlement("settled").estimated, false);
+  assert.match(settlement("usage_unknown").hint, /不按“只算输入”结算/);
+});
+
+test("labels keep Key, tokens and budget wording distinct", () => {
+  assert.equal(label("grant", "issuing"), "签发中");
+  assert.equal(label("reveal", "revealed"), "已领取");
+  assert.equal(label("routeSource", "static_fallback"), "静态规则（Jev 回退）");
+  assert.equal(label("reconReason", "crash_no_evidence"), "崩溃且无证据");
+  assert.equal(label("grant", "unknown_state"), "unknown_state");
+  assert.equal(exclusionReason("cost_ceiling/above_desired_tier"), "比期望档位更贵（禁止升级）");
+});

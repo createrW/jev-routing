@@ -1,0 +1,1 @@
+{"model":"jev-1.14.0","answers":{"department":{"type":"choice","choice":"returns","confidence":1.0,"probabilities":{"returns":1.0,"shipping":0.0,"billing":0.0}}},"usage":{"input_tokens":357,"output_tokens":38}}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://www.getbifrost.ai/schema",
+  "source_of_truth": "config.json",
+  "disable_onboarding": true,
+  "encryption_key": "env.JEV_BIFROST_ENCRYPTION_KEY",
+  "auth_config": {
+    "is_enabled": true,
+    "admin_username": "env.JEV_BIFROST_ADMIN_USER",
+    "admin_password": "env.JEV_BIFROST_ADMIN_PASSWORD"
+  },
+  "client": {
+    "enforce_auth_on_inference": true,
+    "enable_logging": true,
+    "disable_content_logging": true,
+    "allow_direct_keys": false,
+    "allow_per_request_content_storage_override": false,
+    "allow_per_request_raw_override": false,
+    "drop_excess_requests": false,
+    "log_retention_days": 30,
+    "max_request_body_size_mb": 20,
+    "allowed_origins": [
+      "http://127.0.0.1:8080",
+      "http://localhost:8080"
+    ],
+    "mcp_disable_auto_tool_inject": true
+  },
+  "providers": {
+    "mockllm": {
+      "keys": [],
+      "network_config": {
+        "base_url": "http://127.0.0.1:18080",
+        "default_request_timeout_in_seconds": 120,
+        "max_retries": 0,
+        "stream_idle_timeout_in_seconds": 60
+      },
+      "custom_provider_config": {
+        "base_provider_type": "openai",
+        "is_key_less": true,
+        "allowed_requests": {
+          "list_models": true,
+          "chat_completion": true,
+          "chat_completion_stream": true
+        }
+      }
+    }
+  },
+  "config_store": {
+    "enabled": true,
+    "type": "sqlite",
+    "config": {
+      "path": "/srv/jev/bifrost/config.db"
+    }
+  },
+  "logs_store": {
+    "enabled": true,
+    "type": "sqlite",
+    "config": {
+      "path": "/srv/jev/bifrost/logs.db"
+    }
+  },
+  "plugins": [
+    {
+      "name": "telemetry",
+      "enabled": false
+    }
+  ],
+  "framework": {
+    "pricing": {
+      "pricing_url": "file:///srv/jev/bifrost/jev-pricing.json",
+      "model_parameters_url": "file:///srv/jev/bifrost/jev-model-parameters.json",
+      "pricing_sync_interval": 86400,
+      "mcp_library_sync_interval": 0,
+      "live_models_sync_interval": 0
+    }
+  }
+}

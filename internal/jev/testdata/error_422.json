@@ -1,0 +1,1 @@
+{"detail":[{"loc":["body","state"],"msg":"Field required","type":"missing"},{"loc":["body","questions","task_type","criteria"],"msg":"Input should be a valid dictionary","type":"dict_type","input":"sk-live-secret-should-never-leak-123456"}]}

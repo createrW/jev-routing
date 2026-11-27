@@ -1,0 +1,140 @@
+# 架构与设计取舍
+
+本文说明本地 MVP 的整体结构、一次请求与一次 Key 生命周期经过哪些组件，以及每个关键决策选了什么、放弃了什么、代价是什么。细节分别见：
+
+- 账本、结算与对账：`docs/design/ledger-and-reconciliation.md`
+- 路由与 Jev：`docs/design/routing-and-jev.md`
+- 威胁模型：`docs/design/threat-model.md`
+- 与上游的边界：`docs/contribution-boundary.md`
+- 未验证项：`docs/unverified.md`
+
+## 1. 概念
+
+| 概念 | 含义 | 在系统中的载体 |
+|---|---|---|
+| Key（凭证） | 调用推理接口的受限凭证 | Bifrost virtual key（VK），由机器人签发；jev.db 只存 VK id、前缀与 SHA-256 |
+| tokens（用量） | provider 回报的输入 / 输出 token 数 | attempt 证据与 Bifrost 日志行 |
+| 预算（花费上限） | grant 可产生的美元费用上限（micro-USD） | `budget_accounts`，按预留 / 结算记账 |
+| grant | 一次批准的结果：模型范围、预算、有效期、预算策略 | `grants` 表，与一个 VK 一一对应 |
+| 机器人 | 受限服务账号，程序化持有 Bifrost admin 凭证 | `internal/robot`，经 admin REST 管理 VK 与 team |
+| Jev | 外部意图分类器，只给出分类答案，不是网关 | `internal/jev`（real / mock），由路由器调用 |
+
+## 2. 组件与进程
+
+```
+                    浏览器（控制台 /jev/）           API 客户端（OpenAI 兼容）
+                           │                                  │
+                           ▼                                  ▼
+┌──────────────────────────── jevgw（单进程，127.0.0.1:8080）────────────────────────────┐
+│ 最外层包装：Host 头白名单（防 DNS 重绑定） → /jev 前缀分流（严格同源）                    │
+│                                                                                        │
+│  /jev/api/v1 控制面（internal/controlplane）      嵌入的 Bifrost v2.6.0（固定 commit）   │
+│   申请 / 审批 / 领取 / 撤销 / 追踪 / 成本 / 对账     ├─ /v1/chat/completions 推理         │
+│   /jev/ 控制台静态文件（web/console）               ├─ /api/* admin API 与 Bifrost 控制台 │
+│                                                    └─ 插件链：jev-gateway 位于最前       │
+│  jev-gateway 插件（internal/gateway）                                                   │
+│   Gate（HTTPTransportPreHook）：Key → grant → 规范化 → 路由 → 原子预留 → 改写请求体        │
+│   Attempt Guard（PreLLMHook）：每次实际调用必须在已批准的路由内，并先登记 attempt          │
+│   证据（PostLLMHook）+ 结算（PostHook / 流式兜底定时器 / 响应头钩子）                      │
+│                                                                                        │
+│  机器人（internal/robot）── 回环 HTTP（Basic）──► Bifrost admin REST（VK、team）          │
+│  对账器（internal/reconcile）── 回环 HTTP ──► Bifrost 日志 API                           │
+│  账本（internal/ledger）+ jev.db（SQLite，WAL，单写连接）                                 │
+└────────────────────────────────────────────────────────────────────────────────────────┘
+          │ provider 调用（Bifrost）                       │ 分类请求（仅 jev.mode=real）
+          ▼                                                ▼
+   mockllm（127.0.0.1:18080）/ 真实 provider            Jev（api.typesafe.ai）
+```
+
+- 一个进程同时提供推理接口、Bifrost 控制台与 admin API、`/jev` 控制面与控制台。所有运行时状态在 `.devenv/run/`。
+- 两个数据库：Bifrost 自己的 `config.db` / `logs.db`（VK、日志），以及我们的 `jev.db`（目录、申请、grant、outbox、账本、追踪、对账、审计）。两者之间只通过 admin REST 与日志 API 交互，不跨库写。
+
+## 3. 两条主线
+
+### 3.1 Key 的生命周期
+
+1. 工程师在控制台或 API 提交申请（模型范围、预算、有效期、预算策略、理由）。
+2. 同部门经理批准：同一事务内创建 grant（`issuing`）、预算账户与 `issue_vk` outbox 记录，并写审计。
+3. 机器人同步尝试签发一次（失败则后台按退避重试）：确保部门 team → 按确定性名称 `jev-grant-<id>` 创建 VK（`allowed_models` 按 provider 分组、`expires_at`、预算熔断值 = 2 × 上限 + $1、metadata、`disable_content_logging=true`）→ 记录 VK id、哈希与前缀 → 以条件更新激活 grant。同名 409 时校验配置一致（或改为一致）后采用。
+4. 申请人领取：条件更新占位 → 实时从 Bifrost 读明文并核对哈希 → 提交为已领取；只展示一次。
+5. 调用：见 3.2。
+6. 运维撤销：事务内把 grant 标为 `revoked` 并写 `revoke_vk` outbox；新请求立即被 Gate 拒绝；VK 由 outbox 停用（并有漂移清扫兜底）。
+7. 财务按部门查看成本；运维处理对账项。
+
+### 3.2 一次推理请求
+
+1. Gate 生成服务端 `jev_request_id`（UUIDv7），覆盖 Bifrost 的 request id。
+2. 识别 Key（SHA-256 → grant），校验状态、过期与端点；拒绝不允许的 `x-bf-*` / `x-jev-*` 头。
+3. 规范化请求体（保留字段白名单、`n=1`、输出上限）。
+4. 路由：显式模型走显式分支；`auto` 先做可行性预检查（范围、能力、预算），再由策略（fixed / static / jev）给出期望档位，按“期望档位内最便宜优先，再到更低档位”排序候选，fallback 不比主模型贵。
+5. 账本在一个写事务内按顺序选第一个放得下的候选并冻结 W（`held`）；放不下返回 402。
+6. 改写请求体（目标模型、fallback 链、输出上限、流式 usage），写追踪。
+7. 每次实际调用前，Attempt Guard 校验该调用在已批准的链上并登记 attempt（不在链上或没有准入记录的一律 403，且禁止 fallback）。
+8. PostLLMHook 收集证据（usage、已交付估算、错误分类）；请求结束时结算：按 attempt 终态矩阵得到 `settled` / `released` / `usage_unknown`。
+9. 响应头带 `x-jev-request-id` 等；控制台与 API 按 request id 追踪。
+
+## 4. 关键决策与取舍
+
+| # | 决策 | 放弃的方案 | 代价 / 风险 |
+|---|---|---|---|
+| D1 | 底座选 Bifrost transports/v2.6.0（commit `172617bb`），以 Go 模块嵌入，不 fork | one-api（Go，渠道模型，但扩展点少、无请求级钩子）、LiteLLM（Python，功能多但进程外扩展与我们的 Go 账本组合成本高）、自研网关 | 与固定版本的内部语义耦合；钩子语义靠 U4 探针实测（`docs/dev/bifrost-hook-semantics.md`），升级底座需重跑探针 |
+| D2 | 在进程内插件中做准入与结算（Gate + Attempt Guard 咽喉点） | 在 Bifrost 前面加反向代理 | 代理看不到 fallback 的每次 attempt，无法保证“每次实际调用都在批准路由内”；插件方案依赖钩子顺序与上下文传递的实测结论 |
+| D3 | 自建账本（SQLite，单写连接，条件状态迁移 + 只追加分录） | 直接用 Bifrost governance 预算 | Bifrost 预算是事后累计，无法原子预留；我们保留 Bifrost 预算作为 2 倍熔断的第二道防线 |
+| D4 | 预留 W = 整条已批准链的最坏成本；严格准入 `settled + held + W ≤ limit` | 按期望成本或只按主模型预留 | 接近上限时会拒绝实际花费放得下的请求（利用率换“绝不超支”）；超支只会来自 provider 回报超出上限的极端情况，并记为 excess、阻止后续准入 |
+| D5 | attempt 级证据与终态矩阵；断连 / 超时 / usage 缺失进入 `usage_unknown`，宽限期后临时结算 | 断连按只收输入结算；或直接扣满预留 | 宽限期内预算保持冻结；临时结算是估算，需要对账项与人工处理入口 |
+| D6 | auto 路由永不升到期望档位之上（KTD7） | 能力不足时自动升档 | 预算安全且可解释；代价是 jev 策略下被判为 cheap 的工具调用请求会被 400 `no_capable_model` 拒绝（评测已复现，见 `routing-and-jev.md` §6，作为待决事项） |
+| D7 | Jev 只是分类器：我们定义问题与档位映射，门槛作用在 `probabilities[choice]` 上 | 让 Jev 直接选模型 | 映射表未经离线校准；mock 与静态规则同源，评测一致率有循环性 |
+| D8 | 机器人经 admin REST 管理 VK，确定性命名 + outbox + 条件激活 | 直接写 Bifrost 的库 | 多一次网络往返；换来 Bifrost 内存中的治理状态同步刷新，以及崩溃后可重入 |
+| D9 | 控制面用 bearer token（环境变量注入、内存只存哈希），控制台零构建、同源嵌入 | 会话 Cookie + 登录页；fork Bifrost 的 React UI | 没有 SSO；同源意味着控制台或 Bifrost UI 的 XSS 等同 admin 失陷，因此控制台严格 CSP、只用文本节点渲染 |
+| D10 | 内容不落盘：Bifrost `disable_content_logging=true`，追踪只存元数据 | 保存 prompt 便于排障 | 排障只能看元数据；副作用：Bifrost 在内容隐藏行上会丢失 usage 的估算标记，对账器因此只采纳成功行的 usage |
+| D11 | 单进程本地部署，SQLite | Postgres、多副本、Kafka、Java 控制面 | 不支持水平扩展与高可用（明确不在本期范围） |
+| D12 | 嵌入式 Bifrost 的集成测试只在非 race 一遍运行 | 修补上游数据竞争 | 上游两处已知竞争（`docs/unverified.md`）；我们自己的并发逻辑用不依赖 Bifrost 的单元测试在 `-race` 下覆盖 |
+
+## 5. 运行时边界与关闭顺序
+
+- 启动（KTD23）：迁移 `jev.db`（有待应用迁移时先做 `VACUUM INTO` 快照）→ 同步目录与部门预算账户 → 生成 Bifrost 配置 → Bootstrap → 注册插件 → 安全配置自检 → 只访问数据库的启动清扫（过期 grant、held 预留）→ 监听；就绪后启动机器人（outbox、到期与漂移清扫）与对账器。
+- 关闭（U19）：收到 SIGINT/SIGTERM 立即 draining（新推理请求 503 `gateway_draining`）→ 上游停止 HTTP 服务并关闭 Bifrost client → 在 10 秒内按已收集的证据结算剩余请求 → 停止后台任务 → 最后关闭 store。来不及结算的由下次启动的清扫器处理。
+- 崩溃（U17）：已用真实进程 `kill -9` 验证：重启后启动清扫把流式中断的请求转为 `usage_unknown`（`crash_no_evidence`），宽限期后按整个预留临时结算，账本零漂移。
+
+## 6. 范围外（本期不做）
+
+Java 控制面、Kafka、多区域、SSO、TLS 终止、周期性预算重置、真实 provider 与真实 Jev 的联调（没有凭证，见 `docs/unverified.md`）。
+
+## 7. 反馈（feedback）：遗留问题与待验证项
+
+来源：2026-11-27 收尾阶段的代码审查、计划复核与最终验证。逐项细节以 `docs/unverified.md` 为准，这里按类别汇总，供设计迭代时逐条处理。
+
+**需要凭证才能验证（负责人：用户，解除条件：提供凭证）**
+
+- 真实 Jev：适配器按 docs.typesafe.ai 实现，只用文档样例做过解析测试，从未发起真实请求；字段、错误格式与限流以真实服务为准，数据保留与使用条款没有审阅。
+- 真实 provider（`openai/gpt-4o-mini`）：单价没有核对，没有联调。
+
+**与设计不一致或尚未实现**
+
+- `overrun_micros` 指标没有单独输出：计划 KTD5 写明输出该指标，本期没有指标端点，超支只记入账本的 excess，并经部门成本接口的 `excess_micros` 展示。
+- 能力下限（D6）：2026-11-27 已决定增加，按单独的计划实现；完成后同步更新 D6 与 `routing-and-jev.md` §6。
+
+**对账与计费**
+
+- 没有日志证据、长期停留在 provisional 的预留超过一批（默认 200 个）时，排在后面的迟到 usage 检查会被推迟；扣费仍是有上界的估算，运维可在对账页接受。
+- 成本检查对日志迟迟不可见的 attempt 最多重试 10 轮；重试表与游标都在内存中，重启后从头检查。
+- 缓存 token 折扣与分级计价没有建模：账本费用不低于 Bifrost 费用，差额超过 1 µ$ 时打开 `cost_mismatch`，不自动调整。
+- 内容日志关闭后 Bifrost 会丢失 usage 的估算标记，对账器只采纳成功行的 usage，断连与错误行一律走临时结算（偏保守）。
+
+**路由与 Jev**
+
+- 外发标记偏保守：请求发出后的任何失败都记为已外发，连接被拒等可能尚未发出的失败也一样；无效响应没有可靠的 token 数，不记 routing_cost。
+- `task_tier_map` 与复杂度门槛没有经过离线校准；评测中的“与合成标签一致”与 mock 同源，有循环性。
+
+**运维与安全**
+
+- 就绪等待失败时，机器人与对账器不会启动，也不重试，需要重启进程。
+- 幂等键：处理中超过 2 分钟仍未回写的记录视为中断，同一 key 可以接管重做；创建申请若在提交后、回写前崩溃，重做会多出一条待审批申请。
+- principal token 没有有效期，泄露后的轮换方式是修改 `secrets.env` 并重启；以非回环地址监听时只打印明文 HTTP 警告，不做 TLS。
+- Bifrost 管理面与员工推理入口共用同一个监听器，admin 登录没有失败限速；只在单机回环部署下可接受，对外部署前需要独立的管理端口或来源限制。
+
+**计划文档的已知残余（第 3 轮复核的 P2；计划已标记 completed，不再改写）**
+
+- KTD12 与 KTD23 写的是“经回环地址调用”，实现按实际绑定的地址回连（只绑定具体地址时用该地址）。
+- KTD3 的“带 usage 的成功终态立即结算”例外，应限定为此前没有 ambiguous attempt；实现中所有结算都经同一个幂等 Finalize，按终态矩阵判定。
+- U4 执行说明与 KTD9 对准入单元开工门槛的表述不一致（历史排期问题，不影响现有实现）。

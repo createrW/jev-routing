@@ -1,0 +1,53 @@
+# Isolated project environment (toolchains, caches, research clones)
+.devenv/
+
+# Local runtime data
+/data/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# Build output
+/bin/
+/dist/
+node_modules/
+.next/
+out/
+
+# Embedded Bifrost UI build output (scripts/dev/build-bifrost-ui.sh); keep the placeholder
+/internal/bifrostui/ui/*
+!/internal/bifrostui/ui/PLACEHOLDER.md
+
+# Evaluation reports
+/eval/out/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+.DS_Store
+
+# spec-first:start
+# host-local scratch and settings
+.claude/tasks/
+.claude/worktrees/
+.qoder/settings.local.json
+
+# spec-first local setup and workflow runtime artifacts
+.spec-first/*.local.yaml
+.spec-first/config.local.yaml
+.spec-first/config/*.json
+.spec-first/audits/
+.spec-first/governance/
+.spec-first/app-audit/
+.spec-first/workflows/
+.spec-first/workspace/
+.spec-first/sessions/
+
+# optional provider local artifacts
+.codegraph/
+graphify-out/
+.graphify/
+# spec-first:end
