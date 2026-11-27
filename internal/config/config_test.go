@@ -48,6 +48,29 @@ func TestMinimalConfigGetsDefaults(t *testing.T) {
 	if cfg.Policy.MaxFallbacks != 2 || cfg.Jev.Mode != "mock" || cfg.Jev.TaskTierMap["coding"] != "std" {
 		t.Errorf("defaults not applied: %+v", cfg)
 	}
+	if !cfg.Policy.CapabilityFloor {
+		t.Errorf("policy.capability_floor must default to true")
+	}
+}
+
+func TestCapabilityFloorSwitch(t *testing.T) {
+	cfg, err := Parse([]byte("departments: []\nprincipals: []\npolicy:\n  capability_floor: false\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if cfg.Policy.CapabilityFloor {
+		t.Errorf("explicit false must turn the capability floor off")
+	}
+	if _, err := Parse([]byte("departments: []\nprincipals: []\npolicy:\n  capability_floor: sometimes\n")); err == nil {
+		t.Errorf("a non-boolean capability_floor must be rejected")
+	}
+	ex, err := Load(examplePath(t))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !ex.Policy.CapabilityFloor {
+		t.Errorf("the example config must keep the capability floor on")
+	}
 }
 
 // secretKeyRe 匹配疑似凭证的键名；*_tokens 这类计数字段不匹配。

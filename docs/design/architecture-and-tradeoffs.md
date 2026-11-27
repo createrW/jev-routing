@@ -82,7 +82,7 @@
 | D3 | 自建账本（SQLite，单写连接，条件状态迁移 + 只追加分录） | 直接用 Bifrost governance 预算 | Bifrost 预算是事后累计，无法原子预留；我们保留 Bifrost 预算作为 2 倍熔断的第二道防线 |
 | D4 | 预留 W = 整条已批准链的最坏成本；严格准入 `settled + held + W ≤ limit` | 按期望成本或只按主模型预留 | 接近上限时会拒绝实际花费放得下的请求（利用率换“绝不超支”）；超支只会来自 provider 回报超出上限的极端情况，并记为 excess、阻止后续准入 |
 | D5 | attempt 级证据与终态矩阵；断连 / 超时 / usage 缺失进入 `usage_unknown`，宽限期后临时结算 | 断连按只收输入结算；或直接扣满预留 | 宽限期内预算保持冻结；临时结算是估算，需要对账项与人工处理入口 |
-| D6 | auto 路由永不升到期望档位之上（KTD7） | 能力不足时自动升档 | 预算安全且可解释；代价是 jev 策略下被判为 cheap 的工具调用请求会被 400 `no_capable_model` 拒绝（评测已复现，见 `routing-and-jev.md` §6，作为待决事项） |
+| D6 | auto 路由除能力下限外永不升到期望档位之上（KTD7，2026-11-27 修订） | 永不升档、宁可拒绝 | 期望档位及以下没有可服务的模型时只升到范围内可服务的最低档位，预算不足仍不升；代价是单个请求的费用可能高于 Jev 的判断，可用 `policy.capability_floor` 关闭（见 `routing-and-jev.md` §6） |
 | D7 | Jev 只是分类器：我们定义问题与档位映射，门槛作用在 `probabilities[choice]` 上 | 让 Jev 直接选模型 | 映射表未经离线校准；mock 与静态规则同源，评测一致率有循环性 |
 | D8 | 机器人经 admin REST 管理 VK，确定性命名 + outbox + 条件激活 | 直接写 Bifrost 的库 | 多一次网络往返；换来 Bifrost 内存中的治理状态同步刷新，以及崩溃后可重入 |
 | D9 | 控制面用 bearer token（环境变量注入、内存只存哈希），控制台零构建、同源嵌入 | 会话 Cookie + 登录页；fork Bifrost 的 React UI | 没有 SSO；同源意味着控制台或 Bifrost UI 的 XSS 等同 admin 失陷，因此控制台严格 CSP、只用文本节点渲染 |
@@ -112,7 +112,8 @@ Java 控制面、Kafka、多区域、SSO、TLS 终止、周期性预算重置、
 **与设计不一致或尚未实现**
 
 - `overrun_micros` 指标没有单独输出：计划 KTD5 写明输出该指标，本期没有指标端点，超支只记入账本的 excess，并经部门成本接口的 `excess_micros` 展示。
-- 能力下限（D6）：2026-11-27 已决定增加，按单独的计划实现；完成后同步更新 D6 与 `routing-and-jev.md` §6。
+- 能力下限（D6）：2026-11-27 已实现（`docs/plans/2026-11-27-002-feat-capability-floor-plan.md`），规则见 `routing-and-jev.md` §6。遗留：真实 Jev 分布下的触发频率与多花的费用未知；评测校验只对工具类需求独立核对“最低可服务档位”。
+- 能力下限关闭且期望档位及以下没有范围内的模型时，网关返回 403 `model_not_permitted`，错误信息却提到 `budget_policy=reject`，与实际策略无关（开启时这类请求被能力下限服务，不受影响）。
 
 **对账与计费**
 

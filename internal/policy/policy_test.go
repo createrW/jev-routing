@@ -280,3 +280,186 @@ func TestEffectiveOutputFloorAndDeterministicTies(t *testing.T) {
 		t.Fatalf("equal-price tie must break by id: %v", got)
 	}
 }
+
+// ---- 能力下限（计划 2026-11-27-002 U1） ----
+
+var floorOn = func() Settings { s := settings; s.CapabilityFloor = true; return s }()
+
+// floorScope 与 AE1 一致：便宜档只有不支持工具的 cheap-mini。
+var floorScope = []string{"mockllm/cheap-mini", "mockllm/std-plus", "mockllm/strong-pro"}
+
+func TestCapabilityFloorRaisesToLowestServableTier(t *testing.T) { // AE1
+	all := registry(t)
+	g := Grant{Models: floorScope, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierStd || fl == nil || fl.FromTier != models.TierCheap || fl.ToTier != models.TierStd ||
+		!slices.Equal(fl.Capabilities, []string{"capability/tools"}) {
+		t.Fatalf("effective=%s floor=%+v, want std with cheap->std [capability/tools]", eff, fl)
+	}
+	cands, ex := p.Plan(eff, g)
+	if got := modelIDs(cands); !slices.Equal(got, []string{"mockllm/std-plus"}) {
+		t.Fatalf("candidates = %v, want only std-plus", got)
+	}
+	if r := excludedReason(ex, "mockllm/strong-pro"); r != "cost_ceiling/above_desired_tier" {
+		t.Fatalf("strong-pro must stay excluded above the floor tier, got %q", r)
+	}
+}
+
+func TestCapabilityFloorSkipsTiersUntilOneCanServe(t *testing.T) {
+	// 只有强档支持图片：从便宜档直接提到强档，记录的能力只含期望档位及以下的排除原因。
+	all := registry(t)
+	g := Grant{Models: allIDs, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsVision: true}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierStrong || fl == nil || fl.ToTier != models.TierStrong || !slices.Equal(fl.Capabilities, []string{"capability/vision"}) {
+		t.Fatalf("effective=%s floor=%+v", eff, fl)
+	}
+}
+
+func TestCapabilityFloorNotNeededWhenPrepareRejects(t *testing.T) { // AE2
+	all := registry(t)
+	g := Grant{Models: []string{"mockllm/cheap-mini"}, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	if p.Rejection == nil || p.Rejection.Code != CodeNoCapableModel {
+		t.Fatalf("rejection = %+v, want no_capable_model", p.Rejection)
+	}
+	if eff, fl := p.EffectiveTier(models.TierCheap); eff != models.TierCheap || fl != nil {
+		t.Fatalf("a rejected request must not get a floor: %s %+v", eff, fl)
+	}
+}
+
+func TestCapabilityFloorKeepsDowngradeWhenALowerTierCanServe(t *testing.T) { // AE3
+	all := registry(t)
+	g := Grant{Models: []string{"mockllm/cheap-plus", "mockllm/strong-pro"}, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierStd)
+	if eff != models.TierStd || fl != nil {
+		t.Fatalf("effective=%s floor=%+v, want std and no floor", eff, fl)
+	}
+	cands, _ := p.Plan(eff, g)
+	if got := modelIDs(cands); !slices.Equal(got, []string{"mockllm/cheap-plus"}) {
+		t.Fatalf("candidates = %v, want the cheaper capable model (downgrade)", got)
+	}
+}
+
+func TestCapabilityFloorOffKeepsRejecting(t *testing.T) { // AE5
+	all := registry(t)
+	g := Grant{Models: floorScope, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, settings, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierCheap || fl != nil {
+		t.Fatalf("floor off: effective=%s floor=%+v", eff, fl)
+	}
+	if cands, _ := p.Plan(eff, g); len(cands) != 0 {
+		t.Fatalf("floor off must keep the empty plan, got %v", modelIDs(cands))
+	}
+}
+
+func TestCapabilityFloorCoversTiersWithoutScopedModels(t *testing.T) { // AE7
+	all := registry(t)
+	g := Grant{Models: []string{"mockllm/std-plus", "mockllm/strong-pro"}, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierStd || fl == nil || fl.FromTier != models.TierCheap || fl.Capabilities == nil || len(fl.Capabilities) != 0 {
+		t.Fatalf("effective=%s floor=%+v, want std with an empty (non-nil) capability list", eff, fl)
+	}
+}
+
+func TestCapabilityFloorIgnoresUnknownTier(t *testing.T) {
+	all := registry(t)
+	g := Grant{Models: floorScope, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	if eff, fl := p.EffectiveTier(models.Tier("bogus")); eff != models.Tier("bogus") || fl != nil {
+		t.Fatalf("an unknown tier must pass through untouched: %s %+v", eff, fl)
+	}
+}
+
+func TestCapabilityFloorNeverTriggersForStrong(t *testing.T) {
+	all := registry(t)
+	g := Grant{Models: allIDs, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsVision: true}, floorOn, unlimited)
+	if eff, fl := p.EffectiveTier(models.TierStrong); eff != models.TierStrong || fl != nil {
+		t.Fatalf("effective=%s floor=%+v", eff, fl)
+	}
+}
+
+func TestCapabilityFloorUnderRejectPolicy(t *testing.T) {
+	all := registry(t)
+	// 便宜档没有可服务的模型：提到标准档后，reject 策略只保留生效档位。
+	g := Grant{Models: floorScope, BudgetPolicy: "reject"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierStd || fl == nil {
+		t.Fatalf("effective=%s floor=%+v", eff, fl)
+	}
+	if cands, _ := p.Plan(eff, g); !slices.Equal(modelIDs(cands), []string{"mockllm/std-plus"}) {
+		t.Fatalf("reject policy after floor: %v", modelIDs(cands))
+	}
+	// 更低档位有可服务的模型、只是被 reject 策略排除：不触发下限（KTD2），沿用空候选。
+	g = Grant{Models: []string{"mockllm/cheap-plus", "mockllm/strong-pro"}, BudgetPolicy: "reject"}
+	p = Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	eff, fl = p.EffectiveTier(models.TierStd)
+	if eff != models.TierStd || fl != nil {
+		t.Fatalf("effective=%s floor=%+v, want no floor", eff, fl)
+	}
+	cands, ex := p.Plan(eff, g)
+	if len(cands) != 0 || excludedReason(ex, "mockllm/cheap-plus") != "budget/budget_policy_reject" {
+		t.Fatalf("candidates=%v exclusions=%+v", modelIDs(cands), ex)
+	}
+}
+
+func TestCapabilityFloorFallbacksStayWithinRules(t *testing.T) {
+	all := append(registry(t), models.Model{ID: "mockllm/std-lite", Provider: "mockllm", Name: "std-lite", Tier: models.TierStd,
+		Price: cheapPlusPrice(t), ContextWindow: 64000, MaxOutputTokens: 8192, Supports: models.Supports{Stream: true, Tools: true, JSON: true}})
+	g := Grant{Models: append(slices.Clone(floorScope), "mockllm/std-lite"), BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true}, floorOn, unlimited)
+	eff, _ := p.EffectiveTier(models.TierCheap)
+	cands, _ := p.Plan(eff, g)
+	if got := modelIDs(cands); !slices.Equal(got, []string{"mockllm/std-lite", "mockllm/std-plus"}) {
+		t.Fatalf("candidates = %v", got)
+	}
+	if fb := cands[0].Fallbacks(); len(fb) != 0 {
+		t.Fatalf("the cheapest candidate must not get a pricier fallback: %v", fb)
+	}
+	if fb := cands[1].Fallbacks(); !slices.Equal(fb, []string{"mockllm/std-lite"}) {
+		t.Fatalf("std-plus fallbacks = %v, want only the cheaper capable std-lite (never cheap-mini)", fb)
+	}
+}
+
+// cheapPlusPrice 返回 cheap-plus 的价格，用作一个比 std-plus 便宜的标准档模型的价格。
+func cheapPlusPrice(t *testing.T) pricing.Price {
+	t.Helper()
+	for _, m := range registry(t) {
+		if m.ID == "mockllm/cheap-plus" {
+			return m.Price
+		}
+	}
+	t.Fatal("cheap-plus missing")
+	return pricing.Price{}
+}
+
+func TestCapabilityFloorForContextWindow(t *testing.T) {
+	all := registry(t)
+	g := Grant{Models: floorScope, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 20_000}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierStd || fl == nil || !slices.Equal(fl.Capabilities, []string{"capability/context"}) {
+		t.Fatalf("effective=%s floor=%+v", eff, fl)
+	}
+}
+
+func TestCapabilityFloorRecordsOnlyReasonsAtOrBelowTheDesiredTier(t *testing.T) {
+	// 工具加图片：cheap-mini 因工具被排除，std-plus 因图片被排除，只有 strong-pro 可服务。
+	// 记录的触发能力只含期望档位（便宜档）及以下的原因；标准档的排除原因留在排除列表里。
+	all := registry(t)
+	g := Grant{Models: floorScope, BudgetPolicy: "downgrade"}
+	p := Prepare(all, g, Features{PromptTokensEst: 100, NeedsTools: true, NeedsVision: true}, floorOn, unlimited)
+	eff, fl := p.EffectiveTier(models.TierCheap)
+	if eff != models.TierStrong || fl == nil || !slices.Equal(fl.Capabilities, []string{"capability/tools"}) {
+		t.Fatalf("effective=%s floor=%+v", eff, fl)
+	}
+	if r := excludedReason(p.Excluded, "mockllm/std-plus"); r != "capability/vision" {
+		t.Fatalf("std-plus exclusion = %q", r)
+	}
+}

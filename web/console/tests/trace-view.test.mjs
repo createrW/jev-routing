@@ -70,3 +70,52 @@ test("rejected and unknown-usage requests", () => {
   assert.equal(unknown.attempts[0].estimated, true);
   assert.equal(unknown.attempts[0].delivered, "已交付约 20 tokens");
 });
+
+// ---- 能力下限（计划 2026-11-27-002 U3） ----
+
+function floorDetail(floor, overrides = {}) {
+  const d = structuredClone(detail);
+  d.trace = { ...d.trace, route_source: "fixed", route_reason: "fixed_cheap", desired_tier: "cheap", target_model: "mockllm/std-plus", ...overrides };
+  d.candidates = {
+    candidates: [{ model: "mockllm/std-plus", tier: "std", reserve_micros: 9000 }],
+    excluded: [
+      { model: "mockllm/cheap-mini", reason: "capability/tools", detail: "model does not support tools" },
+      { model: "mockllm/strong-pro", reason: "cost_ceiling/above_desired_tier", detail: "never upgrade above the desired tier" },
+    ],
+    budget_downgrade: false,
+    capability_floor: floor,
+  };
+  return d;
+}
+
+test("capability floor is explained next to the desired tier", () => {
+  const vm = traceViewModel(floorDetail({ from_tier: "cheap", to_tier: "std", capabilities: ["capability/tools"] }), { role: "engineer" });
+  assert.equal(vm.routeText, "固定策略 · fixed_cheap · 期望档位 便宜档 · 能力下限：便宜档及以下没有满足要求的模型（不支持工具调用），已提高到标准档");
+  assert.deepEqual(vm.excludedByReason["高于能力下限档位（不再升档）"], ["mockllm/strong-pro"]);
+  assert.equal(vm.excludedByReason["比期望档位更贵（禁止升级）"], undefined, "a raised request must not also say upgrades are forbidden");
+});
+
+test("capability floor joins several capabilities and covers tiers without scoped models", () => {
+  const two = traceViewModel(floorDetail({ from_tier: "cheap", to_tier: "strong", capabilities: ["capability/tools", "capability/vision"] }), { role: "engineer" });
+  assert.match(two.routeText, /能力下限：便宜档及以下没有满足要求的模型（不支持工具调用、不支持图像输入），已提高到强档$/);
+  const none = traceViewModel(floorDetail({ from_tier: "cheap", to_tier: "std", capabilities: [] }), { role: "engineer" });
+  assert.match(none.routeText, /能力下限：期望档位及以下没有 Key 范围内的模型，已提高到标准档$/);
+});
+
+test("a rejected request still shows the floor it went through", () => {
+  const vm = traceViewModel(floorDetail({ from_tier: "cheap", to_tier: "std", capabilities: ["capability/tools"] },
+    { decision: "rejected", reject_code: "budget_insufficient", target_model: null }), { role: "engineer" });
+  assert.equal(vm.routeText, "已拒绝：budget_insufficient · 能力下限：便宜档及以下没有满足要求的模型（不支持工具调用），已提高到标准档");
+});
+
+test("without a floor record the old wording stays", () => {
+  for (const floor of [null, undefined]) {
+    const d = floorDetail(floor);
+    if (floor === undefined) delete d.candidates.capability_floor;
+    const vm = traceViewModel(d, { role: "engineer" });
+    assert.doesNotMatch(vm.routeText, /能力下限/);
+    assert.deepEqual(vm.excludedByReason["比期望档位更贵（禁止升级）"], ["mockllm/strong-pro（never upgrade above the desired tier）"]);
+  }
+  const rejected = traceViewModel(floorDetail(null, { decision: "rejected", reject_code: "no_capable_model" }), { role: "engineer" });
+  assert.equal(rejected.routeText, "已拒绝：no_capable_model");
+});

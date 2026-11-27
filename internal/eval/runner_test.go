@@ -3,6 +3,7 @@ package eval
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,8 +49,15 @@ func TestRunFourStrategiesOnInProcessStack(t *testing.T) {
 	for _, o := range res.Observations {
 		obs[o.Strategy+"/"+o.ItemID] = o
 	}
-	if o := obs["fixed_cheap/tools-01"]; o.Status != 400 || o.ErrorCode != "no_capable_model" || len(o.Mock) != 0 {
-		t.Fatalf("fixed_cheap must reject a tool request it cannot serve without upgrading: %+v", o)
+	// 能力下限（计划 2026-11-27-002）：便宜档没有支持工具的模型，fixed_cheap 的工具请求升到范围内支持工具的最低档位。
+	if o := obs["fixed_cheap/tools-01"]; o.Status != 200 || o.Trace == nil || o.Trace.ServedModel != "mockllm/std-plus" ||
+		o.Trace.DesiredTier != "cheap" || o.Trace.CapabilityFloor == nil || o.Trace.CapabilityFloor.FromTier != "cheap" || o.Trace.CapabilityFloor.ToTier != "std" {
+		t.Fatalf("fixed_cheap must serve a tool request through the capability floor: %+v %+v", o, o.Trace)
+	}
+	for _, st := range rep.Strategies {
+		if st.Strategy == "fixed_cheap" && st.CapabilityFloors == 0 {
+			t.Fatalf("the report must count capability floors: %+v", st)
+		}
 	}
 	for _, id := range []string{"chit-01", "qa-02", "tools-01", "rsn-01"} {
 		if o := obs["fixed_strong/"+id]; o.Trace == nil || o.Trace.ServedModel != "mockllm/strong-pro" {
@@ -73,5 +81,30 @@ func TestRunFourStrategiesOnInProcessStack(t *testing.T) {
 	}
 	if md := rep.Markdown(); len(md) == 0 {
 		t.Fatal("empty report")
+	}
+}
+
+// 关闭能力下限的栈恢复“宁可拒绝也不升档”（计划 2026-11-27-002 AE5 的端到端证明）。
+func TestRunWithCapabilityFloorOff(t *testing.T) {
+	if testutil.RaceEnabled {
+		t.Skip("embedded Bifrost has known upstream data races; integration tests run in the non-race pass")
+	}
+	env := apptest.Start(t, apptest.Options{DevMode: true, ConfigPatch: func(s string) string {
+		out := strings.Replace(s, "capability_floor: true", "capability_floor: false", 1)
+		if out == s {
+			t.Fatal("example config no longer carries capability_floor: true")
+		}
+		return out
+	}})
+	res, err := Run(context.Background(), Config{BaseURL: env.BaseURL, MockURL: env.MockURL,
+		ApplicantToken: env.Tokens["alice"], ApproverToken: env.Tokens["bob"]}, []Item{{ID: "tools-01", Prompt: "帮我查询订单 A1024 的物流状态。", Tier: "std", Tools: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range res.Observations {
+		if o.Strategy == "fixed_cheap" && (o.Status != 400 || o.ErrorCode != "no_capable_model" || len(o.Mock) != 0 ||
+			o.Trace == nil || o.Trace.CapabilityFloor != nil) {
+			t.Fatalf("floor off: fixed_cheap must reject the tool request: %+v %+v", o, o.Trace)
+		}
 	}
 }

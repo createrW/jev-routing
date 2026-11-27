@@ -65,6 +65,15 @@ type Trace struct {
 	HasReservation  bool      `json:"has_reservation"`
 	ReserveMicros   int64     `json:"reserve_micros"`
 	Attempts        []Attempt `json:"attempts"`
+	// CapabilityFloor 来自请求详情的 candidates.capability_floor；未触发时为 nil。
+	CapabilityFloor *CapabilityFloor `json:"capability_floor,omitempty"`
+}
+
+// CapabilityFloor 是请求追踪中的能力下限记录（计划 2026-11-27-002 KTD6）。
+type CapabilityFloor struct {
+	FromTier     string   `json:"from_tier"`
+	ToTier       string   `json:"to_tier"`
+	Capabilities []string `json:"capabilities"`
 }
 
 // MockRecord 是 mockllm 按 jev_request_id 记录的实际收到的调用。
@@ -327,13 +336,16 @@ func (c *client) trace(ctx context.Context, id string) (*Trace, error) {
 				State         string `json:"state"`
 				ReserveMicros int64  `json:"reserve_micros"`
 			} `json:"reservation"`
-			Attempts []Attempt `json:"attempts"`
+			Attempts   []Attempt `json:"attempts"`
+			Candidates struct {
+				CapabilityFloor *CapabilityFloor `json:"capability_floor"`
+			} `json:"candidates"`
 		}
 		if _, err := c.api(ctx, c.cfg.ApplicantToken, "GET", "/requests/"+url.PathEscape(id), nil, &d); err != nil {
 			return nil, err
 		}
 		t := d.Trace
-		t.Attempts = d.Attempts
+		t.Attempts, t.CapabilityFloor = d.Attempts, d.Candidates.CapabilityFloor
 		if d.Reservation != nil {
 			t.HasReservation, t.ReserveMicros = true, d.Reservation.ReserveMicros
 		}

@@ -10,18 +10,30 @@ export const JEV_DISCLAIMER =
 export function traceViewModel(detail, me) {
   const t = detail.trace;
   const cand = detail.candidates || {};
+  // capability_floor：期望档位及以下没有可服务的模型，生效档位被提高（计划 2026-11-27-002）。旧追踪没有该键。
+  const floor = cand.capability_floor && typeof cand.capability_floor === "object" ? cand.capability_floor : null;
   const excludedByReason = {};
   for (const e of cand.excluded || []) {
-    const key = exclusionReason(e.reason);
-    (excludedByReason[key] = excludedByReason[key] || []).push(e.model + (e.detail ? "（" + e.detail + "）" : ""));
+    // 提高之后，高于生效档位的模型仍被排除；此时“禁止升级”与“已提高”并列会让人误读，改用相对下限档位的说法。
+    const aboveFloor = floor !== null && e.reason === "cost_ceiling/above_desired_tier";
+    const key = aboveFloor ? "高于能力下限档位（不再升档）" : exclusionReason(e.reason);
+    (excludedByReason[key] = excludedByReason[key] || []).push(e.model + (!aboveFloor && e.detail ? "（" + e.detail + "）" : ""));
   }
+  const floorText = floor
+    ? "能力下限：" +
+      (Array.isArray(floor.capabilities) && floor.capabilities.length
+        ? label("tier", floor.from_tier) + "及以下没有满足要求的模型（" + floor.capabilities.map((c) => exclusionReason(c)).join("、") + "）"
+        : "期望档位及以下没有 Key 范围内的模型") +
+      "，已提高到" + label("tier", floor.to_tier)
+    : "";
   const jev = detail.jev && typeof detail.jev === "object" ? detail.jev : null;
   const routeText = (() => {
     const src = label("routeSource", t.route_source);
-    if (t.decision === "rejected") return "已拒绝：" + (t.reject_code || "—");
+    if (t.decision === "rejected") return "已拒绝：" + (t.reject_code || "—") + (floorText ? " · " + floorText : "");
     const parts = [src];
     if (t.route_reason) parts.push(t.route_reason);
     if (t.desired_tier) parts.push("期望档位 " + label("tier", t.desired_tier));
+    if (floorText) parts.push(floorText);
     // budget_downgrade 表示选中的档位低于期望档位；原因可能是范围、能力或预算，见排除列表。
     if (cand.budget_downgrade) parts.push("已降到低于期望的档位（原因见排除列表）");
     return parts.join(" · ");

@@ -64,12 +64,20 @@ func Validate(res *Results) (violations, inconsistencies []Violation) {
 		if t.Decision == "admitted" && t.AttemptsCount != len(o.Mock) {
 			add(&inconsistencies, "attempts", "追踪有 %d 次 attempt，mockllm 收到 %d 次", t.AttemptsCount, len(o.Mock))
 		}
+		if f := t.CapabilityFloor; f != nil {
+			checkCapabilityFloor(res, inScope, o, f, func(format string, args ...any) { add(&inconsistencies, "ktd7_capability_floor", format, args...) })
+		}
 		if t.Decision == "admitted" {
 			target, ok := res.Models[t.TargetModel]
+			// 能力下限（计划 2026-11-27-002 KTD7）把上限从期望档位换成下限档位；检查名沿用旧计划 KTD7 的编号。
+			ceiling, ceilingName := t.DesiredTier, "期望档位"
+			if f := t.CapabilityFloor; f != nil {
+				ceiling, ceilingName = f.ToTier, "能力下限档位"
+			}
 			if !ok || !inScope[t.TargetModel] {
 				add(&inconsistencies, "ktd7_scope", "目标模型 %q 不在 grant 的模型范围内", t.TargetModel)
-			} else if d, ok := tierRank[t.DesiredTier]; ok && tierRank[target.Tier] > d {
-				add(&inconsistencies, "ktd7_no_upgrade", "目标档位 %s 高于期望档位 %s", target.Tier, t.DesiredTier)
+			} else if d, ok := tierRank[ceiling]; ok && tierRank[target.Tier] > d {
+				add(&inconsistencies, "ktd7_no_upgrade", "目标档位 %s 高于%s %s", target.Tier, ceilingName, ceiling)
 			}
 			for _, fb := range t.Fallbacks {
 				if f, ok := res.Models[fb]; ok && (f.Input > target.Input || f.Output > target.Output) {
@@ -79,4 +87,34 @@ func Validate(res *Results) (violations, inconsistencies []Violation) {
 		}
 	}
 	return violations, inconsistencies
+}
+
+// checkCapabilityFloor 核对追踪中的能力下限记录是否自洽：来源档位等于期望档位、确实升了档；
+// 需要工具的请求还要核对下限档位恰好是范围内支持工具的最低档位（其他能力由策略层单元测试覆盖）。
+func checkCapabilityFloor(res *Results, inScope map[string]bool, o Observation, f *CapabilityFloor, flag func(format string, args ...any)) {
+	from, fromOK := tierRank[f.FromTier]
+	to, toOK := tierRank[f.ToTier]
+	switch {
+	case !fromOK || !toOK:
+		flag("能力下限档位无效：%s → %s", f.FromTier, f.ToTier)
+		return
+	case f.FromTier != o.Trace.DesiredTier:
+		flag("能力下限的来源档位 %s 与期望档位 %s 不一致", f.FromTier, o.Trace.DesiredTier)
+	case to <= from:
+		flag("能力下限没有升档：%s → %s", f.FromTier, f.ToTier)
+	}
+	if !o.NeedsTools {
+		return
+	}
+	lowest, lowestTier := -1, "（无）"
+	for id := range inScope {
+		if m, ok := res.Models[id]; ok && m.Supports["tools"] {
+			if r, ok := tierRank[m.Tier]; ok && (lowest < 0 || r < lowest) {
+				lowest, lowestTier = r, m.Tier
+			}
+		}
+	}
+	if lowest != to {
+		flag("需要工具的请求被提到 %s，但范围内支持工具的最低档位是 %s", f.ToTier, lowestTier)
+	}
 }

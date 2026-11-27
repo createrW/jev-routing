@@ -138,7 +138,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	a.Plugin = gateway.New(gateway.Deps{
 		Store: st, Ledger: a.Ledger, Registry: reg, Router: router.New(cls, cfg.Router, cfg.Jev),
 		Policy: policy.Settings{MaxFallbacks: cfg.Policy.MaxFallbacks, DefaultMaxOutputTokens: int64(cfg.Policy.DefaultMaxOutputTokens),
-			TailAllowanceTokens: cfg.Reconcile.TailAllowanceTokens},
+			TailAllowanceTokens: cfg.Reconcile.TailAllowanceTokens, CapabilityFloor: cfg.Policy.CapabilityFloor},
 		DefaultStrategy: router.Strategy(cfg.Router.DefaultStrategy), DevMode: o.DevMode, Logger: o.Logger,
 		MaxInFlightPerGrant: cfg.Policy.MaxInFlightPerGrant,
 		// 与清扫阈值使用同一组上限（不含宽限期）：超过它仍未终态的 attempt 不可能还在正常进行。

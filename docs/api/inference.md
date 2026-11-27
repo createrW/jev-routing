@@ -45,10 +45,11 @@ jevgw 在嵌入的 Bifrost 推理接口上做增量扩展：Gate（`HTTPTranspor
 
 1. 可行性：按权限（grant 范围）→ 能力（工具、视觉、上下文、输出上限）→ 预算的顺序过滤候选；错误优先级同此顺序。
 2. 档位：`auto` 时由策略给出期望档位。Jev 的阈值作用在 `probabilities[choice]` 上，不是 P(便宜模型答对)；Jev 超时或出错回退到静态规则（`route_source=static_fallback`），回退结果同样受权限、能力与预算约束。
-3. 选模型：期望档位内最便宜的模型优先，其次是更低档位（`budget_policy=downgrade` 时）。**预算不足时绝不升级到更贵的模型**；`budget_policy=reject` 只尝试期望档位。
-4. fallback：至多 `policy.max_fallbacks` 个，每个都不比主模型贵，并且同样满足权限、能力与预算。
-5. 准入：按“settled + held + W ≤ limit”原子预留，W 是主模型与 fallback 链的最坏成本（输入估算 + 输出上限）。并发请求的准入结果等价于某个串行顺序。
-6. 一旦向客户端输出了任何内容，就不再切换模型（中途出错不 fallback）。
+3. 能力下限：期望档位及以下没有可服务的模型（范围内且满足能力）时，生效档位提到范围内可服务模型的最低档位；否则生效档位等于期望档位。可用 `policy.capability_floor: false` 关闭。
+4. 选模型：生效档位内最便宜的模型优先，其次是更低档位（`budget_policy=downgrade` 时）。**预算不足时绝不升级到更贵的模型**；`budget_policy=reject` 只尝试生效档位。
+5. fallback：至多 `policy.max_fallbacks` 个，每个都不比主模型贵，并且同样满足权限、能力与预算。
+6. 准入：按“settled + held + W ≤ limit”原子预留，W 是主模型与 fallback 链的最坏成本（输入估算 + 输出上限）。并发请求的准入结果等价于某个串行顺序。
+7. 一旦向客户端输出了任何内容，就不再切换模型（中途出错不 fallback）。
 
 ## 响应头
 
@@ -73,11 +74,11 @@ jevgw 在嵌入的 Bifrost 推理接口上做增量扩展：Gate（`HTTPTranspor
 | HTTP | code | 场景 |
 |---|---|---|
 | 400 | `invalid_request` | 请求体不合法、禁用字段、`n ≠ 1`、不允许的控制头、请求体为空 |
-| 400 | `no_capable_model` | 期望档位存在能力排除，且没有可用模型（reject 策略或所有档位都不满足能力） |
+| 400 | `no_capable_model` | 显式模型不满足能力；或 auto 请求在 Key 范围内没有任何满足能力的模型；或能力下限关闭（`policy.capability_floor: false`）且期望档位及以下没有可服务的模型；或 reject 策略下生效档位存在能力排除 |
 | 401 | `invalid_api_key` | 缺少 Key、未知 Key、凭证冲突 |
 | 402 | `budget_insufficient` | 预算不足以覆盖任何可行候选的预留；响应体附带 account、remaining、held、required、limit |
 | 403 | `key_revoked` / `key_expired` | grant 已撤销 / 已过期 |
-| 403 | `model_not_permitted` | 请求的模型不在 grant 范围内，或范围内没有可行模型 |
+| 403 | `model_not_permitted` | 请求的模型不在 grant 范围内；或范围内没有可行模型（reject 策略下生效档位没有范围内模型，或能力下限关闭时期望档位及以下没有范围内模型） |
 | 403 | `endpoint_not_permitted` | 非 chat completions 端点 |
 | 403 | `route_not_approved` | Attempt Guard 拦截了不在已批准路由内的调用（不触发 fallback） |
 | 429 | `rate_limited` | 该 Key 同时进行的请求数达到 `policy.max_in_flight_per_grant`（默认 16）；不做预留 |

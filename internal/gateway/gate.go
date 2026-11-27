@@ -135,6 +135,8 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 
 	var cands []policy.Candidate
 	var decision router.Decision
+	// admitTier 是传给账本准入的期望档位：auto 分支为能力下限之后的生效档位（KTD9），显式模型为该模型的档位。
+	var admitTier models.Tier
 	if cr.Model == "auto" {
 		prep := policy.Prepare(all, grantPolicy, features, p.d.Policy, budget)
 		snap.Excluded = prep.Excluded
@@ -145,17 +147,19 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		decision = p.d.Router.Decide(ctx, strategy, router.Signals{PromptTokensEst: features.PromptTokensEst, HasTools: cr.NeedsTools,
 			LastUserMessage: cr.LastUserMessage}, jev.Input{LastUserMessage: cr.LastUserMessage, HasAttachments: cr.HasImages, MockFault: mockFault})
 		snap.Decision = decision
+		// 能力下限：期望档位及以下没有可服务的模型时提高生效档位；追踪的 desired_tier 仍是路由策略的原始档位。
+		admitTier, snap.Floor = prep.EffectiveTier(decision.DesiredTier)
 		var ex []policy.Exclusion
-		cands, ex = prep.Plan(decision.DesiredTier, grantPolicy)
+		cands, ex = prep.Plan(admitTier, grantPolicy)
 		snap.Excluded = append(snap.Excluded, ex...)
 		if len(cands) == 0 {
-			return p.reject(ctx, id, &g, emptyPlanError(decision.DesiredTier, snap.Excluded, all), snap)
+			return p.reject(ctx, id, &g, emptyPlanError(admitTier, snap.Excluded, all), snap)
 		}
 	} else {
 		c, rej := policy.PlanExplicit(all, cr.Model, grantPolicy, features, p.d.Policy, budget)
 		decision = router.Decision{Strategy: "explicit", Source: "explicit", Reason: "explicit_model"}
 		if c != nil {
-			decision.DesiredTier = c.Tier
+			decision.DesiredTier, admitTier = c.Tier, c.Tier
 		}
 		snap.Decision = decision
 		if rej != nil {
@@ -177,7 +181,7 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		ReservationID:       id,
 		GrantID:             g.ID,
 		Candidates:          toLedgerCandidates(cands),
-		DesiredTier:         string(decision.DesiredTier),
+		DesiredTier:         string(admitTier),
 		PromptTokensEst:     features.PromptTokensEst,
 		MaxOutputTokens:     cands[0].Chain[0].MaxOutputTokens,
 		TailAllowanceTokens: p.d.Policy.TailAllowanceTokens,
@@ -202,10 +206,15 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		p.releaseAfterAdmission(id, "trace write failed")
 		return p.reject(ctx, id, nil, errLedgerUnavailable("trace write failed"), nil)
 	}
-	ctx.AppendRoutingEngineLog("jev-router", schemas.LogLevelInfo, fmt.Sprintf(
+	routeLog := fmt.Sprintf(
 		"route_source=%s reason=%s strategy=%s desired=%s target=%s fallbacks=%s reserve_micros=%d budget_downgrade=%t",
 		decision.Source, decision.Reason, decision.Strategy, decision.DesiredTier, chosen.Model, strings.Join(chosen.Fallbacks(), ","),
-		chosen.ReserveMicros, adm.Downgraded))
+		chosen.ReserveMicros, adm.Downgraded)
+	if f := snap.Floor; f != nil {
+		// 只在触发能力下限时附带，其余请求的日志行格式不变；否则 desired=cheap target=std-plus 会被误读为升档违规。
+		routeLog += fmt.Sprintf(" capability_floor=%s->%s(%s)", f.FromTier, f.ToTier, strings.Join(f.Capabilities, ","))
+	}
+	ctx.AppendRoutingEngineLog("jev-router", schemas.LogLevelInfo, routeLog)
 	return nil
 }
 

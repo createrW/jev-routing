@@ -392,7 +392,9 @@ components:
         strategy: {type: [string, "null"]}
         route_source: {type: [string, "null"], description: "jev | static | static_fallback | fixed | explicit"}
         route_reason: {type: [string, "null"]}
-        desired_tier: {type: [string, "null"]}
+        desired_tier:
+          type: [string, "null"]
+          description: 路由策略给出的期望档位。触发能力下限时目标模型的档位可以高于它，生效档位见请求详情的 candidates.capability_floor.to_tier
         target_model: {type: [string, "null"]}
         fallbacks: {description: 已批准的 fallback 链}
         decision: {type: string, enum: [admitted, rejected]}
@@ -414,7 +416,20 @@ components:
       type: object
       properties:
         trace: {$ref: "#/components/schemas/Trace"}
-        candidates: {description: 候选模型与排除原因}
+        candidates:
+          description: 候选模型、排除原因、budget_downgrade（选中档位低于生效档位）与 capability_floor（能力下限记录）
+          type: [object, "null"]
+          properties:
+            capability_floor:
+              description: 期望档位及以下没有可服务的模型时的升档记录；未触发或旧追踪时为 null。desired_tier 仍是路由策略的原始档位，生效档位为 to_tier；存在该记录时，excluded 中的 cost_ceiling/above_desired_tier 指高于生效档位
+              type: [object, "null"]
+              properties:
+                from_tier: {type: string, enum: [cheap, std, strong]}
+                to_tier: {type: string, enum: [cheap, std, strong]}
+                capabilities:
+                  description: 期望档位及以下被能力排除的原因码（如 capability/tools），去重排序；为空表示期望档位及以下没有 Key 范围内的模型
+                  type: array
+                  items: {type: string}
         jev: {description: Jev 的结构化答案（无内容）}
         jev_content_sent: {type: boolean}
         jev_chars_sent: {type: [integer, "null"]}

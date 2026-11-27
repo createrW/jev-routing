@@ -12,25 +12,26 @@ const Disclaimer = "mock provider 结果，只证明工程行为，不代表回�
 
 // StrategyStats 是一种策略的汇总。
 type StrategyStats struct {
-	Strategy        string         `json:"strategy"`
-	Total           int            `json:"total"`
-	Admitted        int            `json:"admitted"`
-	Rejected        int            `json:"rejected"`
-	Succeeded       int            `json:"succeeded"`
-	RejectCodes     map[string]int `json:"reject_codes"`
-	Fallbacks       int            `json:"fallback_requests"`
-	CostMicros      int64          `json:"cost_micros"`
-	UnknownUsage    int            `json:"unknown_usage"`
-	LatencyP50MS    int64          `json:"gateway_latency_p50_ms"`
-	LatencyP95MS    int64          `json:"gateway_latency_p95_ms"`
-	ClientP50MS     int64          `json:"client_latency_p50_ms"`
-	ClientP95MS     int64          `json:"client_latency_p95_ms"`
-	ServedModels    map[string]int `json:"served_models"`
-	RouteSources    map[string]int `json:"route_sources"`
-	LabelAgreement  int            `json:"label_agreement"`
-	LabelCompared   int            `json:"label_compared"`
-	Violations      int            `json:"violations"`
-	Inconsistencies int            `json:"inconsistencies"`
+	Strategy         string         `json:"strategy"`
+	Total            int            `json:"total"`
+	Admitted         int            `json:"admitted"`
+	Rejected         int            `json:"rejected"`
+	Succeeded        int            `json:"succeeded"`
+	RejectCodes      map[string]int `json:"reject_codes"`
+	Fallbacks        int            `json:"fallback_requests"`
+	CapabilityFloors int            `json:"capability_floors"` // 追踪中带能力下限记录的请求数（含之后被拒绝的）
+	CostMicros       int64          `json:"cost_micros"`
+	UnknownUsage     int            `json:"unknown_usage"`
+	LatencyP50MS     int64          `json:"gateway_latency_p50_ms"`
+	LatencyP95MS     int64          `json:"gateway_latency_p95_ms"`
+	ClientP50MS      int64          `json:"client_latency_p50_ms"`
+	ClientP95MS      int64          `json:"client_latency_p95_ms"`
+	ServedModels     map[string]int `json:"served_models"`
+	RouteSources     map[string]int `json:"route_sources"`
+	LabelAgreement   int            `json:"label_agreement"`
+	LabelCompared    int            `json:"label_compared"`
+	Violations       int            `json:"violations"`
+	Inconsistencies  int            `json:"inconsistencies"`
 }
 
 // Report 是评测报告。
@@ -51,6 +52,7 @@ var Notes = []string{
 	"约束违规以独立观察为准：mockllm 按 jev_request_id 记录的实际收到的模型，对照 grant 范围、能力、fallback 价格与账本预留；对追踪的 KTD7 复核只作一致性检查（与路由器同源）。",
 	"“与合成标签一致”比较的是期望档位与数据集的合成档位标签。static 规则与 Jev mock 使用同一类关键词启发式，标签也由人工按相近直觉给出，存在循环，不能说明真实 Jev 的分类质量。",
 	"fixed_cheap / fixed_strong 的期望档位恒定，其一致率只反映数据集的档位分布。",
+	"“能力下限”列是期望档位及以下没有可服务的模型、被提到范围内可服务的最低档位的请求数（policy.capability_floor），包含提升后又因预算被拒绝的请求；“与合成标签一致”仍按路由策略的原始期望档位计算，fixed_cheap 的费用包含这部分升档。",
 	"费用来自账本（模型注册表价格 × mockllm 回报的 usage）；mockllm 的 token 数是确定性的合成值。",
 	"延迟是本机回环上的工程延迟（网关测得的 latency_ms 与客户端测得的往返时间），不代表真实 provider。",
 }
@@ -83,6 +85,9 @@ func Build(res *Results, violations, inconsistencies []Violation, now time.Time)
 			st.Total++
 			client = append(client, o.ClientLatencyMS)
 			t := o.Trace
+			if t != nil && t.CapabilityFloor != nil {
+				st.CapabilityFloors++
+			}
 			if t != nil && t.Decision == "admitted" {
 				st.Admitted++
 				if t.CostMicros != nil {
@@ -176,11 +181,11 @@ func (r *Report) Markdown() string {
 	fmt.Fprintf(&b, "- 生成时间：%s\n- 数据集：%d 条合成请求 × %d 种策略\n- 评测 grant：`%s`，模型范围：%s\n\n",
 		r.GeneratedAt.Format(time.RFC3339), r.DatasetSize, len(r.Strategies), r.GrantID, "`"+strings.Join(r.Scope, "`、`")+"`")
 	b.WriteString("## 汇总\n\n")
-	b.WriteString("| 策略 | 准入 / 拒绝 | 成功 | fallback 请求 | 总费用 | usage 未知 | 网关延迟 p50 / p95 | 客户端延迟 p50 / p95 | 与合成标签一致 | 约束违规 | 追踪不一致 |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| 策略 | 准入 / 拒绝 | 成功 | fallback 请求 | 能力下限 | 总费用 | usage 未知 | 网关延迟 p50 / p95 | 客户端延迟 p50 / p95 | 与合成标签一致 | 约束违规 | 追踪不一致 |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, s := range r.Strategies {
-		fmt.Fprintf(&b, "| %s | %d / %d | %d | %d | %s | %d | %d / %d ms | %d / %d ms | %s | %d | %d |\n",
-			s.Strategy, s.Admitted, s.Rejected, s.Succeeded, s.Fallbacks, usd(s.CostMicros), s.UnknownUsage,
+		fmt.Fprintf(&b, "| %s | %d / %d | %d | %d | %d | %s | %d | %d / %d ms | %d / %d ms | %s | %d | %d |\n",
+			s.Strategy, s.Admitted, s.Rejected, s.Succeeded, s.Fallbacks, s.CapabilityFloors, usd(s.CostMicros), s.UnknownUsage,
 			s.LatencyP50MS, s.LatencyP95MS, s.ClientP50MS, s.ClientP95MS, rate(s.LabelAgreement, s.LabelCompared), s.Violations, s.Inconsistencies)
 	}
 	b.WriteString("\n## 各策略明细\n")

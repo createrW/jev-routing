@@ -21,3 +21,4 @@
 - v0.1.0 2026-11-27 06:29:28 zy (Claude Code): 修复独立代码审查确认的问题：冻结中的对账项不可接受且审计与调整同事务、幂等键回写与崩溃接管、流式 fallback 的兜底结算、对账批次与成本检查游标、熔断器半开探测、Jev 外发标记、领取拒绝审计、漂移清扫分页、非回环监听、控制台登录与领取对话框、评测校验与 dev 脚本 (user-visible)
 - v0.1.0 2026-11-27 11:56:49 zy (Claude Code): 隔离环境加入固定版本、sha256 校验的 Python（仅供 spec-first 审查脚本使用），scripts/devenv 注释改为中文
 - v0.1.0 2026-11-27 11:56:49 zy (Claude Code): 修复正式代码审查确认的问题：model 字符串长度上限、Key 哈希统一为 store.KeyHash、finalize 失败后退避重试与心跳过期后由清扫器接管、已结算或已释放预留经人工调整后转为 reconciled、控制台焦点环对比度、列表加载乱序与重载后焦点保持 (user-visible)
+- v0.1.0 2026-11-27 12:39:35 zy (Claude Code): 新增能力下限：auto 路由下期望档位及以下没有可服务的模型时，升到 Key 范围内可服务的最低档位，预算不足仍不升档；请求追踪、控制台与评测报告记录升档原因，可用 policy.capability_floor 关闭 (user-visible)

@@ -47,6 +47,7 @@ policy:
   max_grant_validity: 720h               # 单个 grant 的有效期上限：30 天
   default_budget_policy: downgrade       # downgrade（预算不足时降档）或 reject（只尝试期望档位）
   max_in_flight_per_grant: 16            # 每个 Key 同时进行的请求数上限（0 表示不限），超出返回 429
+  capability_floor: true                 # 期望档位及以下没有可服务的模型时，升到 Key 范围内可服务的最低档位；false 恢复“宁可拒绝也不升档”
 
 router:
   default_strategy: jev                  # jev | static | fixed_cheap | fixed_strong

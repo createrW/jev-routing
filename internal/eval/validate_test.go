@@ -128,3 +128,49 @@ func TestValidateNoUpgradeBaselineWhenFirstCallOutOfScope(t *testing.T) {
 		t.Fatalf("应仅有一条 scope 违规，实际 %+v", violations)
 	}
 }
+
+// 能力下限（计划 2026-11-27-002 KTD7）：合规的下限不算升档；下限记录本身也要自洽。
+func TestValidateCapabilityFloor(t *testing.T) {
+	res := &Results{Scope: []string{"mockllm/cheap-mini", "mockllm/std-plus", "mockllm/strong-pro"}, Models: fixtureModels(), Strategies: []string{"fixed_cheap"}}
+	floor := func(from, to string) *CapabilityFloor {
+		return &CapabilityFloor{FromTier: from, ToTier: to, Capabilities: []string{"capability/tools"}}
+	}
+	admitted := func(desired, target string, f *CapabilityFloor) *Trace {
+		return &Trace{Decision: "admitted", DesiredTier: desired, TargetModel: target, ServedModel: target, AttemptsCount: 1, HasReservation: true, CapabilityFloor: f}
+	}
+	res.Observations = []Observation{
+		{Strategy: "fixed_cheap", ItemID: "floor-ok", RequestID: "r0", NeedsTools: true, Status: 200,
+			Trace: admitted("cheap", "mockllm/std-plus", floor("cheap", "std")), Mock: []MockRecord{{Model: "std-plus"}}},
+		{Strategy: "fixed_cheap", ItemID: "floor-then-budget", RequestID: "r1", NeedsTools: true, Status: 402,
+			Trace: &Trace{Decision: "rejected", RejectCode: "budget_insufficient", DesiredTier: "cheap", CapabilityFloor: floor("cheap", "std")}, Mock: []MockRecord{}},
+		{Strategy: "fixed_cheap", ItemID: "above-floor", RequestID: "r2", NeedsTools: true, Status: 200,
+			Trace: admitted("cheap", "mockllm/strong-pro", floor("cheap", "std")), Mock: []MockRecord{{Model: "strong-pro"}}},
+		{Strategy: "fixed_cheap", ItemID: "from-mismatch", RequestID: "r3", NeedsTools: true, Status: 200,
+			Trace: admitted("std", "mockllm/std-plus", floor("cheap", "std")), Mock: []MockRecord{{Model: "std-plus"}}},
+		{Strategy: "fixed_cheap", ItemID: "not-lowest", RequestID: "r4", NeedsTools: true, Status: 200,
+			Trace: admitted("cheap", "mockllm/strong-pro", floor("cheap", "strong")), Mock: []MockRecord{{Model: "strong-pro"}}},
+		{Strategy: "fixed_cheap", ItemID: "not-needed", RequestID: "r5", NeedsTools: true, Status: 200,
+			Trace: admitted("std", "mockllm/strong-pro", floor("std", "strong")), Mock: []MockRecord{{Model: "strong-pro"}}},
+		{Strategy: "fixed_cheap", ItemID: "no-raise", RequestID: "r6", Status: 200,
+			Trace: admitted("cheap", "mockllm/cheap-mini", &CapabilityFloor{FromTier: "cheap", ToTier: "cheap", Capabilities: []string{}}), Mock: []MockRecord{{Model: "cheap-mini"}}},
+		{Strategy: "fixed_cheap", ItemID: "no-floor-upgrade", RequestID: "r7", Status: 200,
+			Trace: admitted("cheap", "mockllm/std-plus", nil), Mock: []MockRecord{{Model: "std-plus"}}},
+	}
+	violations, inconsistencies := Validate(res)
+	if len(violations) != 0 {
+		t.Fatalf("independent observations are all in scope and capable: %+v", violations)
+	}
+	got := map[string]bool{}
+	for _, v := range inconsistencies {
+		got[v.ItemID+"/"+v.Rule] = true
+		if v.ItemID == "floor-ok" || v.ItemID == "floor-then-budget" {
+			t.Fatalf("a compliant floor must not be flagged: %+v", v)
+		}
+	}
+	for _, want := range []string{"above-floor/ktd7_no_upgrade", "from-mismatch/ktd7_capability_floor", "not-lowest/ktd7_capability_floor",
+		"not-needed/ktd7_capability_floor", "no-raise/ktd7_capability_floor", "no-floor-upgrade/ktd7_no_upgrade"} {
+		if !got[want] {
+			t.Errorf("inconsistency %s not detected (got %v)", want, got)
+		}
+	}
+}

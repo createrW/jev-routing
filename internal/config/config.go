@@ -86,6 +86,8 @@ type Policy struct {
 	MaxInFlightPerGrant int      `yaml:"max_in_flight_per_grant"`
 	MaxGrantValidity    Duration `yaml:"max_grant_validity"`
 	DefaultBudgetPolicy string   `yaml:"default_budget_policy"`
+	// CapabilityFloor 开启能力下限：期望档位及以下没有可服务的模型时，升到 Key 范围内可服务的最低档位。
+	CapabilityFloor bool `yaml:"capability_floor"`
 }
 
 // Router 是路由策略与静态规则。
@@ -150,6 +152,7 @@ func Defaults() Config {
 			MaxGrantValidity:       Duration(720 * time.Hour),
 			DefaultBudgetPolicy:    "downgrade",
 			MaxInFlightPerGrant:    16,
+			CapabilityFloor:        true,
 		},
 		Router: Router{DefaultStrategy: "jev", StaticDefaultTier: "cheap"},
 		Jev: Jev{

@@ -675,3 +675,203 @@ func TestFinalizeFailureIsRetriedWithBackoff(t *testing.T) {
 	}
 	u.verify()
 }
+
+// ---- 能力下限（计划 2026-11-27-002 U2） ----
+
+var floorScope = []string{"mockllm/cheap-mini", "mockllm/std-plus", "mockllm/strong-pro"}
+
+const toolsBody = `{"model":"auto","messages":[{"role":"user","content":"look this up"}],
+	"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]}`
+
+func floorUnit(t *testing.T) *unit {
+	u := newUnit(t, 0, false)
+	u.p.d.Policy.CapabilityFloor = true
+	return u
+}
+
+type floorTrace struct {
+	Decision, RejectCode, DesiredTier, Target string
+	Floor                                     *policy.Floor
+	Candidates                                []string
+	Excluded                                  map[string]string
+	BudgetDowngrade                           bool
+}
+
+// lastTrace 读取某个 grant 最近一条请求追踪中与路由有关的字段。
+func (u *unit) lastTrace(grantID string) floorTrace {
+	u.t.Helper()
+	var ft floorTrace
+	var reject, desired, target sql.NullString
+	var cand string
+	if err := u.st.R.QueryRow(`SELECT decision, reject_code, desired_tier, target_model, candidates_json FROM request_traces
+		WHERE grant_id = ? ORDER BY received_at DESC, rowid DESC LIMIT 1`, grantID).Scan(&ft.Decision, &reject, &desired, &target, &cand); err != nil {
+		u.t.Fatalf("trace for %s: %v", grantID, err)
+	}
+	ft.RejectCode, ft.DesiredTier, ft.Target = reject.String, desired.String, target.String
+	var c struct {
+		Candidates []struct {
+			Model string `json:"model"`
+		} `json:"candidates"`
+		Excluded []struct {
+			Model  string `json:"model"`
+			Reason string `json:"reason"`
+		} `json:"excluded"`
+		BudgetDowngrade bool          `json:"budget_downgrade"`
+		CapabilityFloor *policy.Floor `json:"capability_floor"`
+	}
+	if err := json.Unmarshal([]byte(cand), &c); err != nil {
+		u.t.Fatalf("candidates_json %q: %v", cand, err)
+	}
+	if !strings.Contains(cand, `"capability_floor":`) {
+		u.t.Fatalf("candidates_json must always carry the capability_floor key: %s", cand)
+	}
+	ft.Floor, ft.BudgetDowngrade, ft.Excluded = c.CapabilityFloor, c.BudgetDowngrade, map[string]string{}
+	for _, x := range c.Candidates {
+		ft.Candidates = append(ft.Candidates, x.Model)
+	}
+	for _, x := range c.Excluded {
+		ft.Excluded[x.Model] = x.Reason
+	}
+	return ft
+}
+
+// routerLog 返回 Gate 写入的 jev-router 路由日志行。
+func routerLog(ctx *schemas.BifrostContext) string {
+	for _, e := range ctx.GetRoutingEngineLogs() {
+		if e.Engine == "jev-router" {
+			return e.Message
+		}
+	}
+	return ""
+}
+
+func (u *unit) gateCode(key, body string) (int, string) {
+	u.t.Helper()
+	resp, err := u.p.HTTPTransportPreHook(schemas.NewBifrostContext(context.Background(), schemas.NoDeadline), httpReq(key, body, nil))
+	if err != nil {
+		u.t.Fatalf("hook error: %v", err)
+	}
+	if resp == nil {
+		return 0, ""
+	}
+	var e struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(resp.Body, &e)
+	return resp.StatusCode, e.Error.Code
+}
+
+func TestCapabilityFloorAdmitsOnTheLowestServableTier(t *testing.T) { // AE1
+	u := floorUnit(t)
+	gid := u.grant("sk-bf-tools", "active", floorScope, 10_000_000, time.Hour)
+	tctx, id, req := u.admit("sk-bf-tools", toolsBody)
+	if log := routerLog(tctx); !strings.HasSuffix(log, " capability_floor=cheap->std(capability/tools)") {
+		t.Fatalf("routing log must carry the floor when it was applied: %q", log)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(req.Body, &body); err != nil || body["model"] != "mockllm/std-plus" {
+		t.Fatalf("rewritten model = %v (%v)", body["model"], err)
+	}
+	if u.state(id) != ledger.StateHeld {
+		t.Fatalf("state = %s", u.state(id))
+	}
+	tr := u.lastTrace(gid)
+	if tr.Decision != "admitted" || tr.DesiredTier != "cheap" || tr.Target != "mockllm/std-plus" || tr.BudgetDowngrade {
+		t.Fatalf("trace = %+v (desired_tier keeps the strategy's tier; no downgrade relative to the effective tier)", tr)
+	}
+	if tr.Floor == nil || tr.Floor.FromTier != models.TierCheap || tr.Floor.ToTier != models.TierStd ||
+		strings.Join(tr.Floor.Capabilities, ",") != "capability/tools" {
+		t.Fatalf("capability_floor = %+v", tr.Floor)
+	}
+	if strings.Join(tr.Candidates, ",") != "mockllm/std-plus" || tr.Excluded["mockllm/strong-pro"] != "cost_ceiling/above_desired_tier" {
+		t.Fatalf("candidates = %v excluded = %v", tr.Candidates, tr.Excluded)
+	}
+	u.verify()
+}
+
+func TestCapabilityFloorAdmitsUnderRejectBudgetPolicy(t *testing.T) {
+	// 账本在 budget_policy=reject 时只接受期望档位的候选：网关必须把生效档位传给账本，否则这里会准入失败。
+	u := floorUnit(t)
+	gid := u.grant("sk-bf-reject", "active", floorScope, 10_000_000, time.Hour)
+	if _, err := u.st.W.Exec(`UPDATE grants SET budget_policy = 'reject' WHERE id = ?`, gid); err != nil {
+		t.Fatal(err)
+	}
+	_, id, req := u.admit("sk-bf-reject", toolsBody)
+	var body map[string]any
+	if err := json.Unmarshal(req.Body, &body); err != nil || body["model"] != "mockllm/std-plus" {
+		t.Fatalf("rewritten model = %v (%v)", body["model"], err)
+	}
+	if tr := u.lastTrace(gid); tr.Floor == nil || tr.BudgetDowngrade || u.state(id) != ledger.StateHeld {
+		t.Fatalf("trace = %+v", tr)
+	}
+	u.verify()
+}
+
+func TestCapabilityFloorDoesNotUpgradeFurtherWhenTheFloorTierDoesNotFit(t *testing.T) { // AE4
+	u := floorUnit(t)
+	// grant 余额充足，预检查通过；部门上限放不下标准档的预留，由账本准入拒绝。
+	gid := u.grant("sk-bf-dept", "active", floorScope, 10_000_000, time.Hour)
+	deptLimit := int64(1)
+	if _, err := u.led.SyncDepartmentAccounts(u.ctx, map[string]*int64{"platform": &deptLimit}); err != nil {
+		t.Fatal(err)
+	}
+	if status, code := u.gateCode("sk-bf-dept", toolsBody); status != http.StatusPaymentRequired || code != CodeBudgetInsufficient {
+		t.Fatalf("status=%d code=%s, want 402 budget_insufficient", status, code)
+	}
+	tr := u.lastTrace(gid)
+	if tr.Decision != "rejected" || tr.RejectCode != CodeBudgetInsufficient || tr.Floor == nil || tr.Floor.ToTier != models.TierStd {
+		t.Fatalf("trace = %+v", tr)
+	}
+	if strings.Join(tr.Candidates, ",") != "mockllm/std-plus" {
+		t.Fatalf("only the floor tier may be tried, got %v", tr.Candidates)
+	}
+	// 预检查失败（grant 余额连标准档都放不下）时不调用路由策略，也就不计算下限。
+	poor := u.grant("sk-bf-poor-tools", "active", floorScope, 1, time.Hour)
+	if status, code := u.gateCode("sk-bf-poor-tools", toolsBody); status != http.StatusPaymentRequired || code != CodeBudgetInsufficient {
+		t.Fatalf("precheck: status=%d code=%s", status, code)
+	}
+	if tr := u.lastTrace(poor); tr.Floor != nil {
+		t.Fatalf("a precheck rejection must not carry a floor: %+v", tr.Floor)
+	}
+	var n int
+	u.st.R.QueryRow(`SELECT count(*) FROM reservations`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d reservations written by rejected requests", n)
+	}
+}
+
+func TestCapabilityFloorLeavesExplicitAndServableRequestsAlone(t *testing.T) { // AE6
+	u := floorUnit(t)
+	gid := u.grant("sk-bf-explicit", "active", floorScope, 10_000_000, time.Hour)
+	explicit := strings.Replace(toolsBody, `"model":"auto"`, `"model":"mockllm/cheap-mini"`, 1)
+	if status, code := u.gateCode("sk-bf-explicit", explicit); status != http.StatusBadRequest || code != CodeNoCapableModel {
+		t.Fatalf("explicit model: status=%d code=%s", status, code)
+	}
+	if tr := u.lastTrace(gid); tr.Floor != nil {
+		t.Fatalf("explicit requests never get a floor: %+v", tr.Floor)
+	}
+	tctx, _, req := u.admit("sk-bf-explicit", `{"model":"auto","messages":[{"role":"user","content":"hi"}]}`)
+	if log := routerLog(tctx); log == "" || strings.Contains(log, "capability_floor") {
+		t.Fatalf("routing log must keep its old shape when no floor was applied: %q", log)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(req.Body, &body); err != nil || body["model"] != "mockllm/cheap-mini" {
+		t.Fatalf("a request the desired tier can serve stays there: %v (%v)", body["model"], err)
+	}
+	if tr := u.lastTrace(gid); tr.Floor != nil {
+		t.Fatalf("no floor expected: %+v", tr.Floor)
+	}
+}
+
+func TestCapabilityFloorOffKeepsTheOldRejection(t *testing.T) { // AE5
+	u := newUnit(t, 0, false) // Settings 零值：能力下限关闭
+	gid := u.grant("sk-bf-off", "active", floorScope, 10_000_000, time.Hour)
+	if status, code := u.gateCode("sk-bf-off", toolsBody); status != http.StatusBadRequest || code != CodeNoCapableModel {
+		t.Fatalf("status=%d code=%s, want 400 no_capable_model", status, code)
+	}
+	if tr := u.lastTrace(gid); tr.Floor != nil {
+		t.Fatalf("floor off: %+v", tr.Floor)
+	}
+}

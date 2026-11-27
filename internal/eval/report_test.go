@@ -19,8 +19,10 @@ func fixtureResults() *Results {
 			Trace: &Trace{Decision: "admitted", RouteSource: "fixed", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini", ServedModel: "mockllm/cheap-mini",
 				AttemptsCount: 1, LatencyMS: i64(4), CostMicros: i64(8), SettlementState: "settled", HasReservation: true},
 			Mock: []MockRecord{{Model: "cheap-mini"}}},
-		{Strategy: "fixed_cheap", ItemID: "tools", Label: "std", NeedsTools: true, Status: 400, ErrorCode: "no_capable_model", ClientLatencyMS: 3, RequestID: "r2",
-			Trace: &Trace{Decision: "rejected", RejectCode: "no_capable_model", DesiredTier: "cheap"}, Mock: []MockRecord{}},
+		// 能力下限把便宜档提到标准档后，标准档的预留放不进预算（计划 2026-11-27-002 AE4）。
+		{Strategy: "fixed_cheap", ItemID: "tools", Label: "std", NeedsTools: true, Status: 402, ErrorCode: "budget_insufficient", ClientLatencyMS: 3, RequestID: "r2",
+			Trace: &Trace{Decision: "rejected", RejectCode: "budget_insufficient", DesiredTier: "cheap",
+				CapabilityFloor: &CapabilityFloor{FromTier: "cheap", ToTier: "std", Capabilities: []string{"capability/tools"}}}, Mock: []MockRecord{}},
 		{Strategy: "jev", ItemID: "qa", Label: "cheap", Status: 200, ClientLatencyMS: 15, RequestID: "r3",
 			Trace: &Trace{Decision: "admitted", RouteSource: "jev", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini", ServedModel: "mockllm/cheap-mini",
 				AttemptsCount: 1, LatencyMS: i64(5), CostMicros: i64(8), SettlementState: "settled", HasReservation: true},
@@ -54,7 +56,8 @@ func TestReportMatchesGolden(t *testing.T) {
 	if md != string(want) {
 		t.Fatalf("report differs from golden:\n%s", md)
 	}
-	if len(rep.Strategies) != 2 || rep.Strategies[0].Rejected != 1 || rep.Strategies[0].RejectCodes["no_capable_model"] != 1 ||
+	if len(rep.Strategies) != 2 || rep.Strategies[0].Rejected != 1 || rep.Strategies[0].RejectCodes["budget_insufficient"] != 1 ||
+		rep.Strategies[0].CapabilityFloors != 1 || rep.Strategies[1].CapabilityFloors != 0 ||
 		rep.Strategies[1].Fallbacks != 1 || rep.Strategies[1].CostMicros != 98 || rep.Strategies[1].LabelAgreement != 2 {
 		t.Fatalf("stats: %+v", rep.Strategies)
 	}

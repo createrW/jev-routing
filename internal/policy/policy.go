@@ -13,6 +13,17 @@ type Settings struct {
 	MaxFallbacks           int
 	DefaultMaxOutputTokens int64
 	TailAllowanceTokens    int64
+	// CapabilityFloor 开启能力下限。零值为关闭；生产配置缺省开启（policy.capability_floor）。
+	CapabilityFloor bool
+}
+
+// Floor 是一次能力下限的记录：期望档位及以下没有可服务的模型，生效档位被提高到可服务模型中的最低档位。
+type Floor struct {
+	FromTier models.Tier `json:"from_tier"`
+	ToTier   models.Tier `json:"to_tier"`
+	// Capabilities 是期望档位及以下被能力排除的原因码（如 capability/tools），已去重排序；
+	// 为空表示期望档位及以下根本没有范围内的模型。
+	Capabilities []string `json:"capabilities"`
 }
 
 // Grant 是与路由有关的 grant 属性。
@@ -65,6 +76,13 @@ type Prepared struct {
 	requested int64
 	features  Features
 	settings  Settings
+	// capExcluded 是因能力被排除的范围内模型的档位与原因码，供能力下限记录触发原因。
+	capExcluded []tieredReason
+}
+
+type tieredReason struct {
+	tier   models.Tier
+	reason string
 }
 
 // Prepare 过滤候选并做廉价的可行性预检查（KTD7）：候选集非空，且至少一个候选单独放得进剩余预算。
@@ -84,6 +102,7 @@ func Prepare(all []models.Model, g Grant, f Features, s Settings, b Budget) *Pre
 		if sub, detail := capabilityProblem(m, f, p.requested); sub != "" {
 			ex := Exclusion{Model: m.ID, Category: CategoryCapability, Subcode: sub, Detail: detail}
 			p.Excluded = append(p.Excluded, ex)
+			p.capExcluded = append(p.capExcluded, tieredReason{tier: m.Tier, reason: ex.Reason()})
 			// 报告最强（档位最高）的那个被排除模型的原因，最贴近“为什么没有模型能服务”。
 			if r := m.Tier.Rank(); r > capRank {
 				capRank, capProblem = r, &ex
@@ -110,6 +129,35 @@ func Prepare(all []models.Model, g Grant, f Features, s Settings, b Budget) *Pre
 		}
 	}
 	return p
+}
+
+// EffectiveTier 返回 auto 分支用于生成候选与账本准入的生效档位（能力下限，计划 2026-11-27-002 KTD1、KTD2）。
+// 只有当 Capable 中没有档位不高于期望档位的模型时才触发：生效档位取 Capable 中的最低档位，并返回下限记录。
+// 开关关闭、Prepare 已拒绝或未触发时，生效档位等于期望档位、记录为 nil。预算从不触发下限（KTD3）。
+func (p *Prepared) EffectiveTier(desired models.Tier) (models.Tier, *Floor) {
+	if !p.settings.CapabilityFloor || p.Rejection != nil || desired.Rank() < 0 || len(p.Capable) == 0 {
+		return desired, nil
+	}
+	lowest := -1
+	for _, m := range p.Capable {
+		r := m.Tier.Rank()
+		if r <= desired.Rank() {
+			return desired, nil
+		}
+		if lowest < 0 || r < lowest {
+			lowest = r
+		}
+	}
+	fl := &Floor{FromTier: desired, ToTier: models.Tiers[lowest], Capabilities: []string{}}
+	seen := map[string]bool{}
+	for _, c := range p.capExcluded {
+		if c.tier.Rank() <= desired.Rank() && !seen[c.reason] {
+			seen[c.reason] = true
+			fl.Capabilities = append(fl.Capabilities, c.reason)
+		}
+	}
+	sort.Strings(fl.Capabilities)
+	return fl.ToTier, fl
 }
 
 // Plan 按期望档位生成有序候选（auto 分支）：期望档位内最便宜者优先，其次依次为更低的档位（每档内最便宜者优先）；

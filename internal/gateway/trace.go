@@ -28,6 +28,8 @@ type traceSnapshot struct {
 	Reserve         int64
 	MaxOutput       int64
 	Downgraded      bool
+	// Floor 是能力下限记录（计划 2026-11-27-002 KTD6）；未触发时为 nil，写入 candidates_json 为 null。
+	Floor *policy.Floor
 }
 
 type traceCandidate struct {
@@ -67,7 +69,8 @@ func (p *Plugin) insertTrace(ctx context.Context, id string, g *store.GrantInfo,
 	for _, e := range s.Excluded {
 		excl = append(excl, traceExclusion{Model: e.Model, Reason: e.Reason(), Detail: e.Detail})
 	}
-	candJSON, _ := json.Marshal(map[string]any{"candidates": cands, "excluded": excl, "budget_downgrade": s.Downgraded})
+	candJSON, _ := json.Marshal(map[string]any{"candidates": cands, "excluded": excl, "budget_downgrade": s.Downgraded,
+		"capability_floor": s.Floor})
 	var fallbacksJSON, jevJSON any
 	if s.Target != "" {
 		fb := s.Fallbacks

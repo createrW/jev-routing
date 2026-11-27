@@ -57,5 +57,5 @@
 |---|---|
 | 成本下钻（按模型、按 grant）未实现 | 只有部门汇总；按 grant 的余额在 Key 详情中可见。 |
 | overrun_micros 指标未单独输出 | 计划写明输出 overrun_micros 指标；本期没有指标端点，超支只记入账本的 excess，并经部门成本接口的 `excess_micros` 展示。 |
-| 能力下限未实现 | jev 与 fixed_cheap 策略下，需要工具调用但被判为 cheap 的请求返回 400 `no_capable_model`（KTD7 永不升档）；是否加入能力下限待产品决定（`docs/design/routing-and-jev.md` §6）。 |
+| 能力下限的实际触发频率与费用增幅未知 | 能力下限已实现（`docs/design/routing-and-jev.md` §6），但只在 mock 评测中观察过；真实 Jev 分类分布下有多少请求被提升、多花多少费用未知。需要 Jev 凭证后做离线评测，或上线后按追踪中的 `capability_floor` 统计。评测校验只对工具类需求独立核对“最低可服务档位”，其他能力依赖策略层单元测试。 |
 | principal token 由环境变量传入 | jevgw 进程环境中有 token 明文（同一用户的其他进程在部分系统上可读取进程环境）；内存中只保留哈希。token 没有有效期，泄露后的轮换方式是修改 `secrets.env` 中对应的值并重启 jevgw。只适用于单机回环部署。 |
