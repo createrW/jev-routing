@@ -5,7 +5,7 @@
 所有工具链都装在项目内的 `.devenv/`（已 gitignore），不会写入全局环境。
 
 ```bash
-scripts/devenv/bootstrap.sh   # 下载并校验固定版本的 Node 与 Go，安装 spec-first
+scripts/devenv/bootstrap.sh   # 下载并校验固定版本的 Node、Go 与 Python（Python 只供 spec-first 审查脚本使用），安装 spec-first
 scripts/devenv/doctor.sh      # 检查所有工具都解析到 .devenv 内
 ```
 

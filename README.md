@@ -11,7 +11,7 @@
 ## 快速开始
 
 ```bash
-scripts/devenv/bootstrap.sh   # 一次性：准备隔离的 Go / Node 工具链
+scripts/devenv/bootstrap.sh   # 一次性：准备隔离的 Go / Node / Python 工具链
 scripts/dev/up.sh             # 构建并启动 mockllm + jevgw（http://127.0.0.1:8080）
 scripts/dev/e2e.sh            # 闭环：申请 → 审批 → 机器人签发受限 Key → 调用 → 追踪 → 撤销 → 部门成本 → 账本校验
 scripts/dev/down.sh           # 停止

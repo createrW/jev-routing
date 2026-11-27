@@ -19,3 +19,4 @@
 - v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增四策略评测、jevctl backup / migrate status / reconcile run 与 dev 脚本（up、down、e2e、demo、eval、e2e-full） (user-visible)
 - v0.1.0 2026-11-27 05:52:16 zy (Claude Code): 新增启动文档、设计取舍、账本与路由设计、威胁模型、贡献边界、API 文档与未验证项清单
 - v0.1.0 2026-11-27 06:29:28 zy (Claude Code): 修复独立代码审查确认的问题：冻结中的对账项不可接受且审计与调整同事务、幂等键回写与崩溃接管、流式 fallback 的兜底结算、对账批次与成本检查游标、熔断器半开探测、Jev 外发标记、领取拒绝审计、漂移清扫分页、非回环监听、控制台登录与领取对话框、评测校验与 dev 脚本 (user-visible)
+- v0.1.0 2026-11-27 11:56:49 zy (Claude Code): 隔离环境加入固定版本、sha256 校验的 Python（仅供 spec-first 审查脚本使用），scripts/devenv 注释改为中文

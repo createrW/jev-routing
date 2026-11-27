@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Run one command inside the isolated project environment.
+# 在项目隔离环境中执行一条命令。
 #   scripts/devenv/run.sh go test ./...
-#   scripts/devenv/run.sh npm --prefix console run build
+#   scripts/devenv/run.sh node --test 'web/console/tests/*.test.mjs'
 set -euo pipefail
 # shellcheck source=activate.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/activate.sh"
