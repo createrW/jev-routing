@@ -91,7 +91,7 @@ function floorDetail(floor, overrides = {}) {
 test("capability floor is explained next to the desired tier", () => {
   const vm = traceViewModel(floorDetail({ from_tier: "cheap", to_tier: "std", capabilities: ["capability/tools"] }), { role: "engineer" });
   assert.equal(vm.routeText, "固定策略 · fixed_cheap · 期望档位 便宜档 · 能力下限：便宜档及以下没有满足要求的模型（不支持工具调用），已提高到标准档");
-  assert.deepEqual(vm.excludedByReason["高于能力下限档位（不再升档）"], ["mockllm/strong-pro"]);
+  assert.deepEqual(vm.excludedByReason["高于能力下限档位（不再升档）"], ["mockllm/strong-pro（never upgrade above the desired tier）"]);
   assert.equal(vm.excludedByReason["比期望档位更贵（禁止升级）"], undefined, "a raised request must not also say upgrades are forbidden");
 });
 

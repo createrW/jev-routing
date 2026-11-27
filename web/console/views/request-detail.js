@@ -17,7 +17,7 @@ export function traceViewModel(detail, me) {
     // 提高之后，高于生效档位的模型仍被排除；此时“禁止升级”与“已提高”并列会让人误读，改用相对下限档位的说法。
     const aboveFloor = floor !== null && e.reason === "cost_ceiling/above_desired_tier";
     const key = aboveFloor ? "高于能力下限档位（不再升档）" : exclusionReason(e.reason);
-    (excludedByReason[key] = excludedByReason[key] || []).push(e.model + (!aboveFloor && e.detail ? "（" + e.detail + "）" : ""));
+    (excludedByReason[key] = excludedByReason[key] || []).push(e.model + (e.detail ? "（" + e.detail + "）" : ""));
   }
   const floorText = floor
     ? "能力下限：" +
