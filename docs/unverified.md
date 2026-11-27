@@ -47,6 +47,7 @@
 | 浏览器覆盖 | 用本机 Chrome（无头）完成了固定清单走查（`docs/validation/console-walkthrough.md`）；没有测试屏幕阅读器的实际朗读、Safari、Firefox 与触屏。 |
 | Bifrost 管理面操作 | 在 Bifrost OSS 中不可归因；break-glass 使用只能人工登记。 |
 | 信号处理并存 | wrapper 与上游 `Start` 同时订阅 SIGINT/SIGTERM：已用真实进程验证 SIGINT 后正常退出、账本零漂移，`down.sh` 的 SIGTERM 在多次运行中正常退出；没有在高并发长流下压测关闭顺序。draining 的 503 只覆盖仍打开的连接上到达的请求，新连接在上游关闭监听后直接被拒绝。 |
+| 关闭可能被空连接卡住 | 生产模式（`jevgw` 收到 SIGTERM）走上游 Bifrost 的 `Start()`，其中的 `Server.Shutdown()` 不带期限。fasthttp 把尚未发送首个请求的连接算作活跃连接，所以只要有客户端握着一条没发过请求的连接（浏览器预连接、连接池里预拨号但没用上的连接等），进程就不会退出；`scripts/dev/down.sh` 20 秒后 SIGKILL，drain 与 store 关闭被跳过，遗留的冻结预留由下次启动的清扫处理。已用一次真实启停确认：握着一条空连接时 20 秒后被强杀，不握连接时 1 秒正常退出。测试用的 Serve 模式已改为受调用方期限约束（`bifrostboot.Gateway.Shutdown`），生产模式没有处理。可选的处理方式：在 `App.Run` 里加关闭看门狗（收到信号后超过期限就先完成 drain 与 store 关闭再退出），或在 drain 完成后主动断开剩余连接。 |
 | 依赖许可证清单 | 没有生成第三方许可证清单（`docs/contribution-boundary.md` §5）。 |
 | 后台任务的就绪等待 | 机器人与对账器在健康检查就绪后才启动；就绪等待失败时后台任务不会启动，只打印错误日志，需要重启进程。 |
 | 幂等键的崩溃窗口 | 处理中超过 2 分钟仍未回写的记录视为中断，同一 key 可以重做；创建申请若在提交后、回写前崩溃，重做会多出一条待审批申请。 |
