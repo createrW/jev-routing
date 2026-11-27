@@ -40,7 +40,15 @@ func (p *Plugin) finalize(id, trigger string) {
 	if err != nil {
 		// 预留保持 held，由清扫器兜底；允许后续触发点重试。
 		p.errorf("finalize %s (%s) failed: %v", id, trigger, err)
+		st.mu.Lock()
+		delay := st.retryDelay
+		if delay <= 0 {
+			delay = p.d.FinalizeRetryInitial
+		}
+		st.retryDelay = min(delay*2, p.d.FinalizeRetryMax)
+		st.mu.Unlock()
 		st.finalizing.Store(false)
+		p.scheduleFinalizeRetry(id, delay)
 		return
 	}
 	st.mu.Lock()
@@ -108,4 +116,16 @@ func (p *Plugin) finalizeWithRetry(ctx context.Context, id string, ev []ledger.A
 			return nil, err
 		}
 	}
+}
+
+// scheduleFinalizeRetry 在 Finalize 失败后退避重试。状态已结算、已被删除或插件已停止时 finalize 自行退出，不再重试。
+func (p *Plugin) scheduleFinalizeRetry(id string, delay time.Duration) {
+	time.AfterFunc(delay, func() {
+		select {
+		case <-p.stop:
+			return
+		default:
+		}
+		p.finalize(id, "retry")
+	})
 }

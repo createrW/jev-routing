@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"strconv"
 	"sync"
 	"time"
 
@@ -165,7 +166,7 @@ func (p *ProbePlugin) HTTPTransportPreAuthHook(ctx *schemas.BifrostContext, req 
 func (p *ProbePlugin) HTTPTransportPreHook(ctx *schemas.BifrostContext, req *schemas.HTTPRequest) (*schemas.HTTPResponse, error) {
 	p.mu.Lock()
 	p.nextID++
-	marker := "m" + itoa(p.nextID)
+	marker := "m" + strconv.FormatInt(p.nextID, 10)
 	p.mu.Unlock()
 	ctx.SetValue(p.markerKey(), marker)
 	ev := ProbeEvent{Hook: "http_pre", Path: req.Path, Marker: marker, RequestID: req.CaseInsensitiveHeaderLookup("x-request-id")}
@@ -313,19 +314,4 @@ func (p *ProbePlugin) PostLLMHook(ctx *schemas.BifrostContext, resp *schemas.Bif
 	}
 	p.record(ev)
 	return resp, bifrostErr, nil
-}
-
-func itoa(n int64) string {
-	const digits = "0123456789"
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = digits[n%10]
-		n /= 10
-	}
-	return string(b[i:])
 }

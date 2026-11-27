@@ -26,15 +26,34 @@ export function errorBox(err, retry) {
     retry ? h("button", { type: "button", on: { click: retry } }, "重试") : null);
 }
 
+// 每个容器最近一次加载的序号；乱序返回的旧响应据此丢弃。
+const loadSeq = new WeakMap();
+
+// swapContent 替换容器内容；若焦点原本在容器内且该节点被移除，则把焦点交给容器本身
+// （容器不会被移除，tabindex=-1 使其可聚焦），避免键盘与读屏用户的焦点掉回 body。
+function swapContent(container, node) {
+  const active = document.activeElement;
+  const hadFocus = Boolean(active) && active !== container && typeof container.contains === "function" && container.contains(active);
+  replace(container, node);
+  if (!hadFocus || document.contains(active)) return;
+  container.setAttribute("tabindex", "-1");
+  container.focus();
+}
+
 // withStates 运行 producer，并按结果切换加载中 / 成功 / 无权限 / 错误（带重试）状态。
+// 同一容器并发加载时只呈现最新一次的结果。
 export async function withStates(container, producer) {
-  replace(container, loading());
+  const seq = (loadSeq.get(container) || 0) + 1;
+  loadSeq.set(container, seq);
+  swapContent(container, loading());
   try {
     const node = await producer();
-    replace(container, node);
+    if (loadSeq.get(container) !== seq) return;
+    swapContent(container, node);
   } catch (err) {
-    if (err && err.status === 403) replace(container, forbidden());
-    else replace(container, errorBox(err, () => withStates(container, producer)));
+    if (loadSeq.get(container) !== seq) return;
+    if (err && err.status === 403) swapContent(container, forbidden());
+    else swapContent(container, errorBox(err, () => withStates(container, producer)));
   }
 }
 

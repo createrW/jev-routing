@@ -2,7 +2,9 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +44,13 @@ func scanGrant(row interface{ Scan(...any) error }) (GrantInfo, error) {
 	}
 	g.AllowStrategyOverride, g.ExpiresAt = override == 1, FromMillis(exp)
 	return g, nil
+}
+
+// KeyHash 是 grant 中保存的 Key 指纹：Key 明文的 SHA-256 十六进制。签发、领取校验与准入查找都必须用它，
+// 改动编码或加盐只能改这一处。
+func KeyHash(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
 }
 
 // GrantByKeyHash 按 Key 的 sha256（hex）查找 grant；网关据此识别员工凭证。

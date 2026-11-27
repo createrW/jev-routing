@@ -556,3 +556,122 @@ func TestFinalizeRetriesWhileTheDatabaseIsBusy(t *testing.T) {
 	}
 	u.verify()
 }
+
+// 超长 model 在解析阶段即被拒绝（400），不进入追踪库。
+func TestOverlongModelIsRejected(t *testing.T) {
+	u := newUnit(t, 0, false)
+	u.grant("sk-bf-longmodel", "active", []string{"mockllm/cheap-mini"}, 10_000_000, time.Hour)
+	long := strings.Repeat("m", maxModelBytes+1)
+	resp, err := u.p.HTTPTransportPreHook(schemas.NewBifrostContext(context.Background(), schemas.NoDeadline),
+		httpReq("sk-bf-longmodel", `{"model":"`+long+`","messages":[{"role":"user","content":"hi"}]}`, nil))
+	if err != nil || resp == nil || resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("overlong model: %+v %v", resp, err)
+	}
+	if _, e := parseCanonical([]byte(`{"model":"` + strings.Repeat("m", maxModelBytes) + `","messages":[]}`)); e != nil && strings.Contains(e.Message, "too long") {
+		t.Fatalf("model at the limit must not be rejected as too long: %+v", e)
+	}
+	var n int
+	u.st.R.QueryRow(`SELECT count(*) FROM request_traces WHERE length(requested_model) > ?`, maxModelBytes).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d traces hold an overlong requested_model", n)
+	}
+}
+
+// 纵深防御：即使调用方绕过解析，写入追踪的 requested_model 也不超过上限，且不切断多字节字符。
+func TestTraceTruncatesRequestedModel(t *testing.T) {
+	u := newUnit(t, 0, false)
+	gid := u.grant("sk-bf-trunc", "active", []string{"mockllm/cheap-mini"}, 10_000_000, time.Hour)
+	g := store.GrantInfo{ID: gid, PrincipalID: "alice", DepartmentID: "platform"}
+	// 127 个 ASCII + 多字节字符：第 128 字节落在字符中间，必须回退到字符边界。
+	model := strings.Repeat("a", maxModelBytes-1) + strings.Repeat("中", 50)
+	id := store.NewID()
+	snap := &traceSnapshot{Endpoint: ChatCompletionsPath, RequestedModel: model, ReceivedAt: time.Now()}
+	if err := u.p.insertTrace(u.ctx, id, &g, snap, errInvalidRequest("x")); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := u.st.R.QueryRow(`SELECT requested_model FROM request_traces WHERE jev_request_id = ?`, id).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) > maxModelBytes || got != strings.Repeat("a", maxModelBytes-1) {
+		t.Fatalf("requested_model = %d bytes %q", len(got), got)
+	}
+}
+
+// 心跳过期的未结算请求不再算作进行中，清扫器得以接管（Finalize 持续失败时预留不会永久冻结）。
+func TestManagerActiveHonorsHeartbeat(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	m := NewManager(0, 30*time.Second, time.Minute, func() time.Time { return now })
+	s := &reqState{ID: "r1", Grant: store.GrantInfo{ID: "g"}}
+	if err := m.Add(s, 0); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(59 * time.Second)
+	if !m.Active("r1") {
+		t.Fatal("fresh heartbeat must be active")
+	}
+	m.Touch(s)
+	now = now.Add(59 * time.Second)
+	if !m.Active("r1") {
+		t.Fatal("Touch must renew the heartbeat")
+	}
+	now = now.Add(2 * time.Second)
+	if m.Active("r1") {
+		t.Fatal("stale heartbeat must not be active")
+	}
+}
+
+// 心跳过期超过 staleAfter+linger 且未结算的状态被清扫，释放容量与每 grant 在途名额；未过期的保留。
+func TestManagerSweepDropsStuckUnfinalized(t *testing.T) {
+	now := time.Unix(1_000_000, 0)
+	m := NewManager(1, 30*time.Second, time.Minute, func() time.Time { return now })
+	s := &reqState{ID: "r1", Grant: store.GrantInfo{ID: "g"}}
+	if err := m.Add(s, 1); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(80 * time.Second) // 已过期但未超过 staleAfter+linger
+	m.Sweep()
+	if m.Len() != 1 {
+		t.Fatal("unfinalized state swept before staleAfter+linger")
+	}
+	now = now.Add(11 * time.Second)
+	m.Sweep()
+	if m.Len() != 0 {
+		t.Fatal("stuck unfinalized state must be swept")
+	}
+	if err := m.Add(&reqState{ID: "r2", Grant: store.GrantInfo{ID: "g"}}, 1); err != nil {
+		t.Fatalf("swept state must free capacity and the per-grant slot: %v", err)
+	}
+}
+
+// Finalize 失败后按退避自动重试直到成功，预留不会停留在 held。
+func TestFinalizeFailureIsRetriedWithBackoff(t *testing.T) {
+	u := newUnit(t, 0, false)
+	u.p.d.FinalizeRetryInitial, u.p.d.FinalizeRetryMax = 30*time.Millisecond, 100*time.Millisecond
+	u.grant("sk-bf-retry", "active", []string{"mockllm/cheap-mini"}, 100_000_000, time.Hour)
+	tctx, id, _ := u.admit("sk-bf-retry", `{"model":"mockllm/cheap-mini","messages":[{"role":"user","content":"hi"}]}`)
+	lctx := llmCtx(id, 0)
+	u.p.PreLLMHook(lctx, chatReq("cheap-mini", false))
+	u.p.PostLLMHook(lctx, usageResp(10, 4), nil)
+	// 触发器让结算写入失败（非 busy 错误，不走内部重试）。
+	if _, err := u.st.W.Exec(`CREATE TRIGGER fail_settle BEFORE INSERT ON ledger_entries WHEN NEW.kind = 'settle'
+		BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	u.p.HTTPTransportPostHook(tctx, nil, nil)
+	if u.state(id) != ledger.StateHeld {
+		t.Fatalf("finalize should have failed: %s", u.state(id))
+	}
+	time.Sleep(100 * time.Millisecond) // 让至少一次重试也失败，确认失败后仍会继续重试
+	if _, err := u.st.W.Exec(`DROP TRIGGER fail_settle`); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for u.state(id) == ledger.StateHeld && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if u.state(id) != ledger.StateSettled {
+		t.Fatalf("failed finalize was not retried: %s", u.state(id))
+	}
+	u.verify()
+}

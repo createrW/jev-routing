@@ -476,6 +476,14 @@ func (l *Ledger) ResolveItem(ctx context.Context, a ItemAction) (string, error) 
 				return err
 			}
 			resolution = ResolutionAdjusted
+			// 已结算或已释放的预留经运维调整后不再满足 Verify 对这两个状态的约束，转为 reconciled 按 charge 分录总额校验。
+			if r.State == StateSettled || r.State == StateReleased {
+				if _, err := tx.ExecContext(ctx, `UPDATE reservations SET state = 'reconciled', updated_at = ? WHERE id = ? AND state IN ('settled', 'released')`,
+					nowMs, r.ID); err != nil {
+					return err
+				}
+				state = StateReconciled
+			}
 		}
 		details, _ := json.Marshal(map[string]any{"reason": a.Reason, "adjust_micros": a.AdjustMicros})
 		res, err := tx.ExecContext(ctx, `UPDATE reconciliation_items SET status = 'resolved', resolution = ?, resolved_at = ?, resolved_by_kind = ?,

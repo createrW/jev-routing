@@ -174,3 +174,10 @@ func TestSyncDirectoryDeactivatesButNeverDeletes(t *testing.T) {
 		t.Errorf("unknown principal err = %v, want ErrNotFound", err)
 	}
 }
+
+// KeyHash 的编码是签发、领取与准入三处共同依赖的契约，用已知向量固定下来。
+func TestKeyHashIsHexSHA256(t *testing.T) {
+	if got, want := KeyHash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; got != want {
+		t.Fatalf("KeyHash(abc) = %s, want %s", got, want)
+	}
+}

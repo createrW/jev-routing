@@ -2,9 +2,7 @@ package robot
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -62,8 +60,7 @@ func (r *Robot) issue(ctx context.Context, grantID string) error {
 	if vk.ID == "" || vk.Value == "" {
 		return fmt.Errorf("robot: Bifrost returned a virtual key without id or value")
 	}
-	sum := sha256.Sum256([]byte(vk.Value))
-	hash := hex.EncodeToString(sum[:])
+	hash := store.KeyHash(vk.Value)
 	prefix := vk.Value
 	if len(prefix) > keyPrefixLen {
 		prefix = prefix[:keyPrefixLen]

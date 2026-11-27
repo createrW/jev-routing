@@ -65,6 +65,8 @@ type reqState struct {
 	settled      int64
 	finalizedAt  time.Time
 	rejectReason string
+	// retryDelay 是下一次 finalize 失败后退避重试的间隔（受 mu 保护）。
+	retryDelay time.Duration
 }
 
 func (s *reqState) attempt(no int) *attemptState {
@@ -106,21 +108,26 @@ type Manager struct {
 	states   map[string]*reqState
 	capacity int
 	linger   time.Duration
-	now      func() time.Time
+	// staleAfter 是心跳过期时间：未结算的请求超过它没有任何活动就不再视为进行中。
+	staleAfter time.Duration
+	now        func() time.Time
 }
 
-// NewManager 创建 Manager。
-func NewManager(capacity int, linger time.Duration, now func() time.Time) *Manager {
+// NewManager 创建 Manager。staleAfter <= 0 时取 10 分钟。
+func NewManager(capacity int, linger, staleAfter time.Duration, now func() time.Time) *Manager {
 	if capacity <= 0 {
 		capacity = 10000
 	}
 	if linger <= 0 {
 		linger = 30 * time.Second
 	}
+	if staleAfter <= 0 {
+		staleAfter = 10 * time.Minute
+	}
 	if now == nil {
 		now = time.Now
 	}
-	return &Manager{states: map[string]*reqState{}, capacity: capacity, linger: linger, now: now}
+	return &Manager{states: map[string]*reqState{}, capacity: capacity, linger: linger, staleAfter: staleAfter, now: now}
 }
 
 // Add 登记新请求；容量已满时返回 ErrCapacity，同一 grant 的在途请求数达到 perGrant（> 0）时返回 ErrGrantBusy。
@@ -189,7 +196,8 @@ func (m *Manager) Touch(s *reqState) {
 	s.mu.Unlock()
 }
 
-// Active 报告请求是否仍在本进程中进行（未结算）。
+// Active 报告请求是否仍在本进程中进行：未结算且心跳未过期。
+// 心跳过期（例如 Finalize 持续失败）后返回 false，让清扫器接管，避免预留永久冻结。
 func (m *Manager) Active(id string) bool {
 	s := m.Get(id)
 	if s == nil {
@@ -197,18 +205,24 @@ func (m *Manager) Active(id string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return !s.finalized
+	return !s.finalized && m.now().Sub(s.lastSeen) < m.staleAfter
 }
 
-// Sweep 删除结算完成超过 linger 的状态。
+// Sweep 删除结算完成超过 linger 的状态，以及心跳过期超过 staleAfter+linger 仍未结算的状态
+// （后者的预留由对账清扫器接管，不再占用容量与每 grant 在途名额）。
 func (m *Manager) Sweep() {
-	cutoff := m.now().Add(-m.linger)
+	now := m.now()
+	cutoff := now.Add(-m.linger)
+	staleCutoff := now.Add(-(m.staleAfter + m.linger))
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, s := range m.states {
 		s.mu.Lock()
 		done := s.finalized && s.finalizedAt.Before(cutoff)
+		// 正在结算的状态不删，避免与进行中的 Finalize 竞争。
+		stuck := !s.finalized && !s.finalizing.Load() && s.lastSeen.Before(staleCutoff)
 		s.mu.Unlock()
+		done = done || stuck
 		if done {
 			delete(m.states, id)
 		}

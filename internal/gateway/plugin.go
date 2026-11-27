@@ -50,6 +50,10 @@ type Deps struct {
 	// StreamFinalizeMaxWait 是兜底定时器为在途 attempt 顺延的上限：超过后照常 Finalize，
 	// 未终态的 attempt 按账本规则判定并交给对账，避免某个 attempt 永不终态时定时器无限顺延。
 	StreamFinalizeMaxWait time.Duration
+	// FinalizeRetryInitial 是 Finalize 失败后退避重试的起始间隔（倍增，上限 FinalizeRetryMax）。
+	FinalizeRetryInitial time.Duration
+	// FinalizeRetryMax 是退避重试间隔的上限。
+	FinalizeRetryMax time.Duration
 }
 
 // Plugin 同时实现 schemas.HTTPTransportPlugin 与 schemas.LLMPlugin，以 pre_builtin、order 0 注册。
@@ -78,10 +82,16 @@ func New(d Deps) *Plugin {
 	if d.StreamFinalizeMaxWait <= 0 {
 		d.StreamFinalizeMaxWait = 10 * time.Minute
 	}
+	if d.FinalizeRetryInitial <= 0 {
+		d.FinalizeRetryInitial = time.Second
+	}
+	if d.FinalizeRetryMax <= 0 {
+		d.FinalizeRetryMax = 30 * time.Second
+	}
 	if d.DefaultStrategy == "" {
 		d.DefaultStrategy = router.StrategyStatic
 	}
-	p := &Plugin{d: d, mgr: NewManager(d.ManagerCapacity, 30*time.Second, d.Now), stop: make(chan struct{})}
+	p := &Plugin{d: d, mgr: NewManager(d.ManagerCapacity, 30*time.Second, d.StreamFinalizeMaxWait+30*time.Second, d.Now), stop: make(chan struct{})}
 	p.wg.Add(1)
 	go func() {
 		defer p.wg.Done()

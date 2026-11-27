@@ -2,10 +2,8 @@ package robot
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -109,8 +107,7 @@ func (r *Robot) readAndVerify(ctx context.Context, vkID, wantHash string) (strin
 	if vk.Value == "" {
 		return "", fmt.Errorf("robot: Bifrost did not return the key value")
 	}
-	sum := sha256.Sum256([]byte(vk.Value))
-	if subtle.ConstantTimeCompare([]byte(hex.EncodeToString(sum[:])), []byte(wantHash)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(store.KeyHash(vk.Value)), []byte(wantHash)) != 1 {
 		return "", fmt.Errorf("robot: Bifrost key value does not match the recorded hash")
 	}
 	return vk.Value, nil

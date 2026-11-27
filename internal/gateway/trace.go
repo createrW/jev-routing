@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+	"unicode/utf8"
 
 	"jevrouting/internal/ledger"
 	"jevrouting/internal/policy"
@@ -98,7 +99,7 @@ func (p *Plugin) insertTrace(ctx context.Context, id string, g *store.GrantInfo,
 		decision, reject_status, reject_code, bifrost_request_id, content_logged)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
 		id, g.ID, g.PrincipalID, g.DepartmentID, store.Millis(s.ReceivedAt),
-		s.Endpoint, stream, nullable(s.RequestedModel), nullable(string(s.Decision.Strategy)), nullable(s.Decision.Source), nullable(s.Decision.Reason),
+		s.Endpoint, stream, nullable(truncateUTF8(s.RequestedModel, maxModelBytes)), nullable(string(s.Decision.Strategy)), nullable(s.Decision.Source), nullable(s.Decision.Reason),
 		nullable(string(s.Decision.DesiredTier)), nullable(s.Target), fallbacksJSON, string(candJSON),
 		jevJSON, sent, s.Decision.JevCharsSent, s.Decision.RoutingCostMicros, nullableInt(s.Reserve), s.PromptBytes, s.PromptTokensEst, nullableInt(s.MaxOutput),
 		decision, rejStatus, rejCode, id)
@@ -154,4 +155,15 @@ func outcomeReason(st *reqState) string {
 		}
 	}
 	return reason
+}
+
+// truncateUTF8 把 s 截断到不超过 n 字节，且不切断多字节字符。
+func truncateUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

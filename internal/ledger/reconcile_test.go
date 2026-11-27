@@ -304,3 +304,45 @@ func TestAcceptRefusedWhileReservationFrozen(t *testing.T) {
 		t.Fatal("the item must stay open")
 	}
 }
+
+// settled 预留上的 cost_mismatch 项：正向与负向调整后转为 reconciled，Verify 零漂移。
+func TestAdjustOnSettledReservationKeepsLedgerClean(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		adjust int64
+	}{{"negative", -300}, {"positive", 700}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, 1_000_000)
+			f.admitBig("r1", 21000)
+			f.register("r1", 0, "mockllm/strong-pro")
+			if r := f.finalize("r1", reported(0, 100, 100)); r.State != StateSettled {
+				t.Fatalf("setup: %+v", r)
+			}
+			before := f.settled("r1")
+			f.exec(`INSERT INTO reconciliation_items (id, reservation_id, attempt_no, kind, reason, status, created_at, updated_at)
+				VALUES ('item-cm', 'r1', 0, 'cost_mismatch', 'cost differs from Bifrost log', 'open', 1, 1)`)
+			state, err := f.l.ResolveItem(f.ctx, ItemAction{ItemID: "item-cm", ActorKind: store.ActorPrincipal, ActorID: "olivia",
+				Reason: "按 Bifrost 日志修正", AdjustMicros: tc.adjust})
+			if err != nil || state != StateReconciled || f.state("r1") != StateReconciled || f.settled("r1") != before+tc.adjust {
+				t.Fatalf("adjust settled: %s %v state %s settled %d", state, err, f.state("r1"), f.settled("r1"))
+			}
+			f.verifyClean()
+		})
+	}
+}
+
+// released 预留（清扫释放）经运维调整记账后同样转为 reconciled，Verify 零漂移。
+func TestAdjustOnReleasedReservationKeepsLedgerClean(t *testing.T) {
+	f := newFixture(t, 1_000_000)
+	f.admitBig("r1", 21000)
+	if r, err := f.l.Finalize(f.ctx, FinalizeRequest{ReservationID: "r1", SweepReason: SweepReasonNoAttempts}); err != nil || r.State != StateReleased {
+		t.Fatalf("sweep: %+v %v", r, err)
+	}
+	var item string
+	f.st.R.QueryRow(`SELECT id FROM reconciliation_items WHERE reservation_id = 'r1'`).Scan(&item)
+	state, err := f.l.ResolveItem(f.ctx, ItemAction{ItemID: item, ActorKind: store.ActorPrincipal, ActorID: "olivia", Reason: "确认已有调用产生费用", AdjustMicros: 2500})
+	if err != nil || state != StateReconciled || f.state("r1") != StateReconciled || f.settled("r1") != 2500 {
+		t.Fatalf("adjust released: %s %v state %s settled %d", state, err, f.state("r1"), f.settled("r1"))
+	}
+	f.verifyClean()
+}

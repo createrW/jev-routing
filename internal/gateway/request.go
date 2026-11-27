@@ -56,6 +56,10 @@ type chatMessage struct {
 
 var validRoles = map[string]bool{"system": true, "developer": true, "user": true, "assistant": true, "tool": true}
 
+// maxModelBytes 是 model 字符串的长度上限：provider/model 标识不会超过它，
+// 同时避免客户端把任意长文本经 requested_model 写入追踪库。
+const maxModelBytes = 128
+
 // parseCanonical 解析并规范化请求体；任何不能在预留额内界定的输入都返回 400 invalid_request。
 func parseCanonical(body []byte) (*canonicalRequest, *gwError) {
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -82,6 +86,9 @@ func parseCanonical(body []byte) (*canonicalRequest, *gwError) {
 	}
 	if err := json.Unmarshal(raw["model"], &c.Model); err != nil || strings.TrimSpace(c.Model) == "" {
 		return nil, errInvalidRequest(`model is required ("auto" or an approved provider/model id)`)
+	}
+	if len(c.Model) > maxModelBytes {
+		return nil, errInvalidRequest(fmt.Sprintf("model is too long (max %d bytes)", maxModelBytes))
 	}
 	if v, ok := raw["n"]; ok {
 		var n int

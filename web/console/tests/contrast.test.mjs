@@ -30,3 +30,19 @@ test("every declared text/background pair has contrast >= 4.5:1", () => {
     assert.ok(ratio >= 4.5, `${pair} contrast ${ratio.toFixed(2)} < 4.5`);
   }
 });
+
+test("focus ring pairs have non-text contrast >= 3:1", () => {
+  const vars = Object.fromEntries([...css.matchAll(/(--[a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g)].map((m) => [m[1], m[2]]));
+  const decl = /focus-pairs:([^\n]*)/.exec(css);
+  assert.ok(decl, "styles.css must declare focus-pairs");
+  const pairs = decl[1].split(",").map((s) => s.trim()).filter(Boolean);
+  assert.deepEqual(pairs, ["--focus-ring/--bg", "--focus-ring/--surface", "--focus/--topbar"]);
+  for (const pair of pairs) {
+    const [fg, bg] = pair.split("/");
+    assert.ok(vars[fg] && vars[bg], `unknown variable in ${pair}`);
+    const ratio = contrast(vars[fg], vars[bg]);
+    assert.ok(ratio >= 3, `${pair} contrast ${ratio.toFixed(2)} < 3`);
+  }
+  assert.match(css, /:focus-visible \{ outline: 3px solid var\(--focus-ring\); outline-offset: 2px; \}/);
+  assert.match(css, /\.topbar :focus-visible \{ outline-color: var\(--focus\); \}/);
+});

@@ -1,5 +1,7 @@
 /*
  * Jev 控制台样式。颜色只通过下列变量使用；tests/contrast.test.mjs 校验下列文字 / 背景组合的对比度 ≥ 4.5:1。
+ * 焦点环按底色配对（WCAG 1.4.11 非文字对比度 ≥ 3:1）：浅色页面与卡片上用深蓝 --focus-ring，深色顶栏内改用琥珀色 --focus。
+ * focus-pairs: --focus-ring/--bg, --focus-ring/--surface, --focus/--topbar
  * contrast-pairs: --fg/--bg, --muted/--bg, --fg/--surface, --muted/--surface, --accent/--bg, --on-accent/--accent,
  *   --on-accent/--danger, --danger/--bg, --ok-fg/--ok-bg, --warn-fg/--warn-bg, --info-fg/--info-bg, --danger-fg/--danger-bg,
  *   --muted-fg/--muted-bg, --fg/--code-bg, --on-accent/--topbar, --nav-fg/--topbar
@@ -27,6 +29,7 @@
   --topbar: #12324f;
   --nav-fg: #e3edf7;
   --focus: #f0a500;
+  --focus-ring: #0b5cad;
   font-size: 15px;
 }
 
@@ -40,7 +43,8 @@ body {
   line-height: 1.55;
 }
 
-:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+.topbar :focus-visible { outline-color: var(--focus); }
 
 .skip { position: absolute; left: -9999px; top: 0; background: var(--accent); color: var(--on-accent); padding: 8px 12px; }
 .skip:focus { left: 8px; top: 8px; z-index: 10; }
@@ -61,7 +65,7 @@ body {
 main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 48px; }
 h1 { font-size: 1.5rem; margin: 8px 0 4px; }
 h1:focus { outline: none; }
-h1:focus-visible { outline: 3px solid var(--focus); }
+h1:focus-visible { outline: 3px solid var(--focus-ring); }
 h2 { font-size: 1.1rem; margin: 20px 0 8px; }
 .intro, .hint { color: var(--muted); }
 .hint { font-size: 0.9rem; margin: 2px 0; }

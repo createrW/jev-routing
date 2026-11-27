@@ -2,8 +2,6 @@ package gateway
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -73,8 +71,7 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 	if e != nil {
 		return p.reject(ctx, id, nil, e, nil)
 	}
-	sum := sha256.Sum256([]byte(cred))
-	g, err := p.d.Store.GrantByKeyHash(ctx, hex.EncodeToString(sum[:]))
+	g, err := p.d.Store.GrantByKeyHash(ctx, store.KeyHash(cred))
 	if errors.Is(err, store.ErrNotFound) {
 		// 没有对应 grant 的 Key（包括在 Bifrost 控制台手工创建的 VK）一律拒绝（KTD4）。
 		return p.reject(ctx, id, nil, errInvalidAPIKey("the API key is not a key issued by the platform"), nil)
