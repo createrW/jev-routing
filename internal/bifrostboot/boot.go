@@ -219,6 +219,8 @@ func (g *Gateway) Serve(ln net.Listener) error {
 
 // Shutdown 按上游 Start() 的关闭顺序释放资源，只使用导出成员（未导出的后台任务随 Ctx 取消而停止）。
 // 用于 Serve 模式与启动失败时的清理。
+// ctx 限定 HTTP 服务器等待连接结束的时间：到期后仍会继续释放其余资源并返回该错误，
+// 期限内没有结束的请求可能被中断。
 func (g *Gateway) Shutdown(ctx context.Context) error {
 	s := g.Server
 	var errs []error
@@ -226,7 +228,10 @@ func (g *Gateway) Shutdown(ctx context.Context) error {
 		s.IntegrationHandler.Close()
 	}
 	if s.Server != nil {
-		if err := s.Server.Shutdown(); err != nil {
+		// 必须带上 ctx：fasthttp 把尚未发送首个请求的连接算作活跃连接，关闭时不会主动断开它；
+		// 不带期限的 Shutdown() 会一直等到客户端自己关闭（例如连接池里预拨号但没用上的连接）。
+		if err := s.Server.ShutdownWithContext(ctx); err != nil {
+			g.logger.Warn("http server shutdown stopped waiting for open connections (%v); releasing the remaining resources anyway", err)
 			errs = append(errs, fmt.Errorf("http server: %w", err))
 		}
 	}

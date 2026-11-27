@@ -61,6 +61,9 @@ func TestNoRouteBypassesTheLedger(t *testing.T) {
 		"max_tokens": 16, "stream": false,
 	})
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, MaxIdleConnsPerHost: 16}}
+	// 结束前关闭连接池：并发加上超时与断连会在池里留下预拨号但从未用过的连接，
+	// 服务端关闭时要等到期限才放弃它们（见 bifrostboot.Gateway.Shutdown）。
+	defer client.CloseIdleConnections()
 	jobs := make(chan target)
 	var mu sync.Mutex
 	statuses := map[int]int{}

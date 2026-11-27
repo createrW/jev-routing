@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,6 +59,7 @@ type Stack struct {
 	port     int
 	served   chan error
 	logFile  *os.File
+	stopMu   sync.Mutex
 }
 
 // RepoRoot 返回仓库根目录。
@@ -186,20 +188,30 @@ func (s *Stack) waitHealthy() {
 
 // Stop 关闭网关（mockllm 保持运行），可重复调用。
 func (s *Stack) Stop() {
-	if s.GW == nil {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if err := s.GW.Shutdown(ctx); err != nil {
+	if err := s.StopWithContext(ctx); err != nil {
 		s.t.Logf("gateway shutdown: %v", err)
 	}
+}
+
+// StopWithContext 关闭网关并等待 Serve 返回；ctx 限定关闭过程等待连接结束的时间。已停止时什么也不做。
+func (s *Stack) StopWithContext(ctx context.Context) error {
+	// 先摘掉 GW：即使这次关闭没有按期返回，之后的 Stop（包括测试清理）也不会对同一个网关再关一次。
+	s.stopMu.Lock()
+	gw := s.GW
+	s.GW = nil
+	s.stopMu.Unlock()
+	if gw == nil {
+		return nil
+	}
+	err := gw.Shutdown(ctx)
 	select {
 	case <-s.served:
 	case <-time.After(10 * time.Second):
 		s.t.Logf("gateway Serve did not return after shutdown")
 	}
-	s.GW = nil
+	return err
 }
 
 // Restart 在同一 app-dir 与端口上重新启动网关。

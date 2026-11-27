@@ -2,14 +2,18 @@ package bifrostboot_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/maximhq/bifrost/core/schemas"
 
@@ -180,6 +184,58 @@ func TestJevMountGuards(t *testing.T) {
 		r.Body.Close()
 		if r.StatusCode != http.StatusForbidden {
 			t.Errorf("DNS-rebinding Host on %s: status %d, want 403", path, r.StatusCode)
+		}
+	}
+}
+
+// TestShutdownHonorsContextWithUnusedConnection 复现 TestNoRouteBypassesTheLedger 偶发的清理卡死：
+// 客户端连接池里一条从未发送过请求的连接（预拨号后没有用上）会让 fasthttp 的关闭一直等待，
+// Shutdown 必须受调用方 ctx 的期限约束，而不是无限等下去。
+func TestShutdownHonorsContextWithUnusedConnection(t *testing.T) {
+	st := testutil.StartStack(t, testutil.StackOptions{})
+	srv := st.GW.Server.Server
+	waitOpen := func(want int32) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for srv.GetOpenConnectionsCount() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("open connections = %d, want %d", srv.GetOpenConnectionsCount(), want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	// 就绪探测留下的 keep-alive 连接也算打开的连接：先关掉，计数才只反映下面这条空连接。
+	http.DefaultClient.CloseIdleConnections()
+	waitOpen(0)
+	conn, err := net.Dial("tcp", strings.TrimPrefix(st.BaseURL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	waitOpen(1) // 服务端已经接受这条连接，正在等它的第一个请求
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	started := time.Now()
+	done := make(chan error, 1)
+	go func() { done <- st.StopWithContext(ctx) }()
+	select {
+	case err := <-done:
+		// 这条连接确实挡住了关闭（没有立刻返回），而关闭是被 ctx 的期限截断的。
+		if elapsed := time.Since(started); !errors.Is(err, context.DeadlineExceeded) || elapsed < 1500*time.Millisecond {
+			t.Fatalf("shutdown returned after %s with %v; want it to wait for the unused connection until the 2s deadline",
+				elapsed.Round(time.Millisecond), err)
+		}
+	case <-time.After(8 * time.Second):
+		// 关闭这条连接应当立刻解除阻塞：它是唯一让关闭等待的原因。
+		closedAt := time.Now()
+		conn.Close()
+		select {
+		case <-done:
+			t.Fatalf("Shutdown ignored its 2s deadline for 8s; it returned %s after the unused connection was closed",
+				time.Since(closedAt).Round(time.Millisecond))
+		case <-time.After(10 * time.Second):
+			t.Fatal("Shutdown ignored its 2s deadline and stayed blocked even after the unused connection was closed")
 		}
 	}
 }
