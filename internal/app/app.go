@@ -2,8 +2,9 @@
 // Jev 分类器与路由器 → 账本 → 网关插件 → 机器人 → 控制面 → 嵌入式 Bifrost。cmd/jevgw 与端到端测试共用这份装配。
 //
 // 启动时在监听之前执行只涉及数据库的启动清扫（KTD23）；监听器就绪后启动机器人（outbox、到期与漂移清扫）与周期对账。
-// 关闭顺序（U19）：收到信号即 draining（新推理请求 503）→ 上游停止 HTTP 服务并关闭 Bifrost client →
-// 在上限时间内按已收集的证据结算剩余请求 → 停止后台任务 → 最后关闭 store。未能结算的留给下次启动的清扫器。
+// 关闭顺序（U19）：收到信号即 draining（新推理请求 503）并停止后台任务 → 上游停止 HTTP 服务并关闭 Bifrost client →
+// 在上限时间内按已收集的证据结算剩余请求 → 最后关闭 store。未能结算的留给下次启动的清扫器。
+// 上游没有按期停完或再次收到信号时走兜底路径（见 Run）：不等上游，先结算再关闭 store，此时请求处理可能还在进行。
 package app
 
 import (
@@ -296,22 +297,111 @@ func waitReady(ctx context.Context, url string) bool {
 // drainTimeout 是关闭时等待剩余请求结算的上限。
 const drainTimeout = 10 * time.Second
 
-// Run 监听并阻塞到收到 SIGINT/SIGTERM。wrapper 自己也订阅信号以立即进入 draining，与上游 Start 的信号处理并存。
+// 生产模式的关闭时序（从收到信号算起）。上游 Start() 收到同一信号后调用不带期限的 Server.Shutdown()，
+// 只要还有没结束的连接就不返回，所以由这里保证关闭有上限。
+const (
+	// shutdownPoll 是关闭期间断开“从未承载过请求”的连接的间隔；这类连接会让上游的关闭一直等下去。
+	shutdownPoll = 100 * time.Millisecond
+	// shutdownBackstop 是等上游 Start() 返回的上限：覆盖它等在途请求结束（Server.Shutdown）加上之后自己的清理。
+	// 到期后不再等它，直接结算并关闭账本，让有序收尾先于进程管理器的强杀。
+	// shutdownBackstop + forcedDrainLimit 必须小于强杀期限（scripts/dev/down.sh 为 30 秒，由测试核对）。
+	shutdownBackstop = 20 * time.Second
+	// forcedDrainLimit 是兜底路径里结算在途请求的上限；没结算完的留给下次启动的清扫。
+	forcedDrainLimit = 5 * time.Second
+)
+
+// errShutdownForced 表示上游的关闭流程没有按期结束（或再次收到了信号）：账本已经关闭，上游自己的清理被跳过。
+// 在途请求是否都结算完由 Run 在返回的错误里另外说明。
+var errShutdownForced = errors.New("shutdown forced: the ledger was closed without waiting for the gateway to finish stopping")
+
+// stopHooks 是 awaitStop 需要的外部动作，拆出来便于单独测试等待逻辑。
+type stopHooks struct {
+	// onSignal 在第一次收到信号时调用一次。
+	onSignal func(os.Signal)
+	// closeUnused 断开从未承载过请求的连接。
+	closeUnused func()
+	backstop    time.Duration
+	poll        time.Duration
+}
+
+// awaitStop 等到网关结束并返回它的结果。forced 非空表示不再等它（兜底到期，或再次收到信号），内容是原因。
+func awaitStop(sig <-chan os.Signal, served <-chan error, h stopHooks) (err error, forced string) {
+	select {
+	case err = <-served:
+		return err, "" // 启动失败（例如端口被占用），或上游已经先处理完信号
+	case s := <-sig:
+		h.onSignal(s)
+	}
+	backstop := time.NewTimer(h.backstop)
+	defer backstop.Stop()
+	tick := time.NewTicker(h.poll)
+	defer tick.Stop()
+	for {
+		select {
+		case err = <-served:
+			return err, ""
+		case <-tick.C:
+			h.closeUnused()
+		case s := <-sig:
+			return nil, fmt.Sprintf("received %v again", s)
+		case <-backstop.C:
+			return nil, fmt.Sprintf("the gateway is still running %s after the signal", h.backstop)
+		}
+	}
+}
+
+// Run 监听并阻塞到收到 SIGINT/SIGTERM。wrapper 自己也订阅信号：立即进入 draining，并保证关闭有上限
+// （上游 Start 的信号处理与之并存）。再次收到信号时不再等上游，直接走兜底路径。
 func (a *App) Run() error {
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
-	go func() {
-		if s, ok := <-sig; ok {
+	a.startBackground()
+	served := make(chan error, 1)
+	go func() { served <- a.Gateway.Run() }()
+	err, forced := awaitStop(sig, served, stopHooks{
+		onSignal: func(s os.Signal) {
 			a.opts.Logger.Info("received %v: draining, new inference requests get 503", s)
 			a.Plugin.SetDraining()
+			a.cancel() // 后台任务现在就停：监听即将关闭，它们的回环调用只会失败
+		},
+		closeUnused: func() {
+			if n := a.Gateway.CloseUnusedConnections(); n > 0 {
+				a.opts.Logger.Info("closed %d connection(s) that never sent a request so the HTTP server can stop", n)
+			}
+		},
+		backstop: shutdownBackstop,
+		poll:     shutdownPoll,
+	})
+	if forced != "" {
+		// 原因可能是请求卡住、上游清理耗时，或上游没有收到信号；这里不做推断，只记录触发条件。
+		a.opts.Logger.Error("shutdown forced (%s): settling in-flight requests and closing the ledger without waiting for the gateway to stop", forced)
+		if !a.finishForced() {
+			return fmt.Errorf("%w; in-flight requests were not all settled within %s and are left to the startup sweep", errShutdownForced, forcedDrainLimit)
 		}
-	}()
-	a.startBackground()
-	err := a.Gateway.Run()
+		return errShutdownForced
+	}
 	a.drain()
 	a.close()
 	return err
+}
+
+// finishForced 是兜底路径的收尾：上游还卡着，但账本必须先结算并关闭。返回在途请求是否在期限内结算完；
+// 没结算完时照样关闭 store，剩下的由下次启动的清扫处理。
+func (a *App) finishForced() (settled bool) {
+	done := make(chan struct{})
+	go func() {
+		a.drain()
+		close(done)
+	}()
+	select {
+	case <-done:
+		settled = true
+	case <-time.After(forcedDrainLimit):
+		a.opts.Logger.Warn("settling in-flight requests is still running after %s; closing the store anyway, the startup sweep settles what is left", forcedDrainLimit)
+	}
+	a.close()
+	return settled
 }
 
 func (a *App) drain() {

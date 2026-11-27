@@ -56,6 +56,13 @@ type Gateway struct {
 	ConfigBytes []byte
 	SelfCheck   SelfCheckReport
 	logger      schemas.Logger
+	unused      *unusedConns
+}
+
+// CloseUnusedConnections 断开 HTTP 服务器上已经建立、但还没有承载过任何请求的连接，返回断开的数量。
+// 只在关闭流程中使用：这类连接会让上游不带期限的 Server.Shutdown() 一直等下去（见 unusedConns）。
+func (g *Gateway) CloseUnusedConnections() int {
+	return g.unused.closeAll()
 }
 
 // SetLoggers 设置上游 lib、server、handlers 三个包的 logger。
@@ -116,7 +123,7 @@ func Boot(ctx context.Context, opts BootOptions) (*Gateway, error) {
 	if err := s.Bootstrap(ctx); err != nil {
 		return nil, fmt.Errorf("bootstrap bifrost: %w", err)
 	}
-	g := &Gateway{Server: s, ConfigBytes: cfgBytes, logger: opts.Logger}
+	g := &Gateway{Server: s, ConfigBytes: cfgBytes, logger: opts.Logger, unused: newUnusedConns()}
 	for _, p := range opts.Plugins {
 		placement, order := p.Placement, p.Order
 		if err := s.SyncLoadedPlugin(ctx, p.Plugin.GetName(), p.Plugin, &placement, &order); err != nil {
@@ -125,6 +132,9 @@ func Boot(ctx context.Context, opts BootOptions) (*Gateway, error) {
 		}
 	}
 	g.mount(opts)
+	// 必须在 mount 之后：标记“已使用”的处理函数要包在最外层。/jev 路由与 Host 校验的拒绝都不经过上游的根处理函数，
+	// 挂在里层会把先发过这类请求的连接误判为从未使用。
+	g.unused.install(s.Server)
 
 	g.SelfCheck = SelfCheck(ctx, s, opts.Registry)
 	for _, p := range g.SelfCheck.Problems {

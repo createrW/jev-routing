@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 停止 scripts/dev/up.sh 启动的 jevgw 与 mockllm（SIGTERM，20 秒后仍未退出则 SIGKILL）。
+# 停止 scripts/dev/up.sh 启动的 jevgw 与 mockllm（SIGTERM，30 秒后仍未退出则 SIGKILL）。
+# jevgw 自己保证关闭有上限：最多等在途请求 20 秒，之后再用几秒结算并关闭账本；30 秒留出了余量。
 #
 #   scripts/dev/down.sh           停止进程，保留运行时状态
 #   scripts/dev/down.sh --purge   另外删除 jev.db、Bifrost app-dir 与日志（保留 secrets.env）
@@ -24,7 +25,7 @@ stop() {
   fi
   if kill -0 "$pid" 2>/dev/null; then
     kill -TERM "$pid"
-    for _ in $(seq 1 40); do
+    for _ in $(seq 1 60); do
       kill -0 "$pid" 2>/dev/null || break
       sleep 0.5
     done

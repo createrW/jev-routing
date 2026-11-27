@@ -33,12 +33,7 @@ func TestCrashMidStreamIsRecovered(t *testing.T) {
 	}
 	root := t.TempDir()
 	repo := testutil.RepoRoot()
-	bin := filepath.Join(root, "jevgw")
-	build := exec.Command("go", "build", "-tags", "sqlite_static", "-o", bin, "./cmd/jevgw")
-	build.Dir = repo
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build jevgw: %v\n%s", err, out)
-	}
+	bin := builtJevgw(t)
 
 	mock := mockllm.New(mockllm.Config{})
 	mockHTTP := httptest.NewServer(mock.Handler())

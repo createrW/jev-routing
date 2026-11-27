@@ -61,7 +61,9 @@ type Plugin struct {
 	d    Deps
 	mgr  *Manager
 	stop chan struct{}
-	wg   sync.WaitGroup
+	// stopOnce 保证 stop 只关闭一次：Cleanup 会被上游和 wrapper 各调用一次，兜底路径下可能同时发生。
+	stopOnce sync.Once
+	wg       sync.WaitGroup
 	// draining 在进程收到关闭信号后置位：新的推理请求以 503 拒绝（KTD23）。
 	draining atomic.Bool
 }
@@ -112,8 +114,11 @@ func New(d Deps) *Plugin {
 // SetDraining 进入 draining：之后的新推理请求在 Gate 处以 503 gateway_draining 拒绝，不做任何预留。
 func (p *Plugin) SetDraining() { p.draining.Store(true) }
 
-// Drain 在 HTTP 服务已经停止（所有请求处理都已结束）之后调用：按已收集的证据结算所有已准入但尚未结算的请求，
-// 不等流式兜底定时器（KTD23）。ctx 到期时剩余的请求留给下次启动的清扫器。返回结算的请求数。
+// Drain 按已收集的证据结算所有已准入但尚未结算的请求，不等流式兜底定时器（KTD23）。ctx 到期时剩余的请求留给
+// 下次启动的清扫器。返回结算的请求数。
+//
+// 正常关闭时在 HTTP 服务已经停止（所有请求处理都已结束）之后调用。兜底路径（关闭超时或再次收到信号）会在请求处理
+// 还在进行时调用：尚未结束的 attempt 没有终态证据，账本按未知处理；finalize 自身幂等，之后处理函数再触发的结算是空操作。
 func (p *Plugin) Drain(ctx context.Context) int {
 	ids := p.mgr.Pending()
 	n := 0
@@ -133,13 +138,9 @@ func (p *Plugin) Manager() *Manager { return p.mgr }
 // GetName 实现 schemas.BasePlugin。
 func (p *Plugin) GetName() string { return PluginName }
 
-// Cleanup 实现 schemas.BasePlugin，在 Bifrost 关闭时调用。
+// Cleanup 实现 schemas.BasePlugin，在 Bifrost 关闭时调用。可以重复调用，也可以并发调用。
 func (p *Plugin) Cleanup() error {
-	select {
-	case <-p.stop:
-	default:
-		close(p.stop)
-	}
+	p.stopOnce.Do(func() { close(p.stop) })
 	p.wg.Wait()
 	return nil
 }

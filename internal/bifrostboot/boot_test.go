@@ -193,17 +193,7 @@ func TestJevMountGuards(t *testing.T) {
 // Shutdown 必须受调用方 ctx 的期限约束，而不是无限等下去。
 func TestShutdownHonorsContextWithUnusedConnection(t *testing.T) {
 	st := testutil.StartStack(t, testutil.StackOptions{})
-	srv := st.GW.Server.Server
-	waitOpen := func(want int32) {
-		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
-		for srv.GetOpenConnectionsCount() != want {
-			if time.Now().After(deadline) {
-				t.Fatalf("open connections = %d, want %d", srv.GetOpenConnectionsCount(), want)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
+	waitOpen := func(want int32) { t.Helper(); waitOpenConns(t, st, want) }
 	// 就绪探测留下的 keep-alive 连接也算打开的连接：先关掉，计数才只反映下面这条空连接。
 	http.DefaultClient.CloseIdleConnections()
 	waitOpen(0)
@@ -237,5 +227,63 @@ func TestShutdownHonorsContextWithUnusedConnection(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("Shutdown ignored its 2s deadline and stayed blocked even after the unused connection was closed")
 		}
+	}
+}
+
+// waitOpenConns 等到 HTTP 服务器当前打开的连接数等于 want。
+func waitOpenConns(t *testing.T, st *testutil.Stack, want int32) {
+	t.Helper()
+	srv := st.GW.Server.Server
+	deadline := time.Now().Add(3 * time.Second)
+	for srv.GetOpenConnectionsCount() != want {
+		if time.Now().After(deadline) {
+			t.Fatalf("open connections = %d, want %d", srv.GetOpenConnectionsCount(), want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestCloseUnusedConnectionsLeavesUsedConnectionsAlone：关闭流程只断开从未承载过请求的连接，
+// 用过的 keep-alive 连接留给 fasthttp 自己的关闭逻辑，不打断任何请求。
+func TestCloseUnusedConnectionsLeavesUsedConnectionsAlone(t *testing.T) {
+	st := testutil.StartStack(t, testutil.StackOptions{})
+	http.DefaultClient.CloseIdleConnections()
+	waitOpenConns(t, st, 0)
+
+	client := &http.Client{Transport: &http.Transport{Proxy: nil}}
+	defer client.CloseIdleConnections()
+	get := func() {
+		t.Helper()
+		// 走 /jev 路由：它不经过上游的根处理函数，“已使用”的标记必须挂在最外层才看得到这类请求。
+		resp, err := client.Get(st.BaseURL + "/jev/healthz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("healthz: %d", resp.StatusCode)
+		}
+	}
+	get() // 这条连接已经承载过请求，现在在客户端连接池里空闲
+	waitOpenConns(t, st, 1)
+	raw, err := net.Dial("tcp", strings.TrimPrefix(st.BaseURL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	waitOpenConns(t, st, 2)
+
+	if n := st.GW.CloseUnusedConnections(); n != 1 {
+		t.Fatalf("closed %d connections, want only the one that never sent a request", n)
+	}
+	waitOpenConns(t, st, 1)
+	raw.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := raw.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the unused connection must have been closed by the server, read err = %v", err)
+	}
+	get() // 用过的连接不受影响
+	if n := st.GW.CloseUnusedConnections(); n != 0 {
+		t.Fatalf("second call closed %d connections, want 0", n)
 	}
 }
