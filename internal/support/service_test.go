@@ -270,6 +270,10 @@ func TestUnknownQuestionsOfferHandoffAndAdminsHandItOff(t *testing.T) {
 	if err != nil || done.Status != "handed_off" || done.ExternalRef != "TICKET-123" || done.HandedOffBy != "olivia" {
 		t.Fatalf("handoff = %+v err %v", done, err)
 	}
+	// 管理员的转交备注单独保存，不能覆盖员工转人工时写的补充说明。
+	if done.Note != "报销问题" || done.HandoffNote != "已转给行政" {
+		t.Fatalf("notes after handoff: employee %q, admin %q", done.Note, done.HandoffNote)
+	}
 	if _, err := f.svc.Handoff(f.ctx, person("olivia"), esc.ID, "", ""); !errors.Is(err, ErrHandedOff) {
 		t.Fatalf("second handoff: %v", err)
 	}

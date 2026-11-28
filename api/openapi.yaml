@@ -656,7 +656,8 @@ components:
         thread_id: {type: string}
         principal_id: {type: string}
         status: {type: string, enum: [pending, handed_off]}
-        note: {type: string}
+        note: {type: string, description: 员工转人工时写的补充说明}
+        handoff_note: {type: string, description: AI 管理员登记转交时的备注}
         external_ref: {type: string}
         created_at: {type: string, format: date-time}
         handed_off_at: {type: string, format: date-time}

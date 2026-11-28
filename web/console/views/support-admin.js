@@ -60,12 +60,13 @@ function node(data, ctx, reload) {
     Object.keys(data.by_intent || {}).length ? table("按意图统计", ["意图", "次数"], countRows(data.by_intent, intentLabel)) : empty("这段时间没有提问。"),
     h("h3", null, "转人工队列"),
     escalations.length
-      ? table("转人工", ["员工", "时间" + tzNote(), "状态", "员工补充", "外部单号", "操作"], escalations.map((e) => [
+      ? table("转人工", ["员工", "时间" + tzNote(), "状态", "员工补充", "外部单号", "转交备注", "操作"], escalations.map((e) => [
         e.principal_id,
         datetime(e.created_at),
         badge(label("escalation", e.status), e.status === "pending" ? "warn" : "ok"),
         e.note ? h("span", { class: "pre" }, e.note) : "—",
-        e.external_ref || (e.handed_off_by ? "（" + e.handed_off_by + " 已登记）" : "—"),
+        e.external_ref || "—",
+        e.handoff_note ? h("span", { class: "pre" }, e.handoff_note) : e.handed_off_by ? "（" + e.handed_off_by + " 已登记）" : "—",
         e.status === "pending" ? h("button", { type: "button", class: "primary", on: { click: () => handoffFlow(ctx, e, reload) } }, "登记已转交") : datetime(e.handed_off_at),
       ]))
       : empty("没有转人工的对话。"),

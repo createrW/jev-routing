@@ -157,24 +157,27 @@ type Thread struct {
 
 // Escalation 是一条转人工记录。
 type Escalation struct {
-	ID          string     `json:"id"`
-	ThreadID    string     `json:"thread_id"`
-	PrincipalID string     `json:"principal_id"`
-	Status      string     `json:"status"`
+	ID          string `json:"id"`
+	ThreadID    string `json:"thread_id"`
+	PrincipalID string `json:"principal_id"`
+	Status      string `json:"status"`
+	// Note 是员工转人工时写的补充说明；HandoffNote 是 AI 管理员登记转交时的备注（两者分开保存）。
 	Note        string     `json:"note,omitempty"`
+	HandoffNote string     `json:"handoff_note,omitempty"`
 	ExternalRef string     `json:"external_ref,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	HandedOffAt *time.Time `json:"handed_off_at,omitempty"`
 	HandedOffBy string     `json:"handed_off_by,omitempty"`
 }
 
-const escalationCols = `id, thread_id, principal_id, status, coalesce(note, ''), coalesce(external_ref, ''), created_at, handed_off_at, coalesce(handed_off_by, '')`
+const escalationCols = `id, thread_id, principal_id, status, coalesce(note, ''), coalesce(handoff_note, ''), coalesce(external_ref, ''), created_at,
+	handed_off_at, coalesce(handed_off_by, '')`
 
 func scanEscalation(row interface{ Scan(...any) error }) (*Escalation, error) {
 	var e Escalation
 	var created int64
 	var handed sql.NullInt64
-	if err := row.Scan(&e.ID, &e.ThreadID, &e.PrincipalID, &e.Status, &e.Note, &e.ExternalRef, &created, &handed, &e.HandedOffBy); err != nil {
+	if err := row.Scan(&e.ID, &e.ThreadID, &e.PrincipalID, &e.Status, &e.Note, &e.HandoffNote, &e.ExternalRef, &created, &handed, &e.HandedOffBy); err != nil {
 		return nil, err
 	}
 	e.CreatedAt = store.FromMillis(created)
@@ -311,7 +314,7 @@ func (s *Service) Handoff(ctx context.Context, actor store.Principal, escalation
 		}
 		now := s.now()
 		res, err := tx.ExecContext(ctx, `UPDATE support_escalations SET status = 'handed_off', handed_off_at = ?, handed_off_by = ?,
-			external_ref = ?, note = coalesce(?, note) WHERE id = ? AND status = 'pending'`,
+			external_ref = ?, handoff_note = ? WHERE id = ? AND status = 'pending'`,
 			store.Millis(now), actor.ID, nullStr(externalRef), nullStr(note), escalationID)
 		if err != nil {
 			return err
