@@ -12,9 +12,9 @@ export function usageText(u) {
   return "今天已用 " + usd(used(u.today || {})) + " / 上限 " + usd((u.today || {}).limit_micros) + "；近 7 天合计 " + usd(week);
 }
 
-// isFinalStep 报告当前步骤是否是最后一级（通过即生效）。
+// isFinalStep 报告当前步骤是否是最后一级（通过即生效）。current_step 从 0 开始。
 export function isFinalStep(req) {
-  return req.current_step === req.total_steps;
+  return req.current_step === req.total_steps - 1;
 }
 
 // decideErrorText 把审批失败映射为提示文案。

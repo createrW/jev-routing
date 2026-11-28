@@ -30,9 +30,9 @@ func usage() {
   jevctl ledger verify [-db .devenv/run/jev.db] [-json]      校验账户余额、冻结额与分录是否一致（零漂移时退出码 0）
   jevctl backup [-db .devenv/run/jev.db] [-out PATH]          用 VACUUM INTO 生成一致快照并做 integrity_check
   jevctl migrate status [-db .devenv/run/jev.db] [-json]     显示已应用与内置的迁移
-  jevctl reconcile run [-base URL] [-as olivia]               立即执行一轮清扫与对账（运维 token 取自 JEV_TOKEN_<ID>）
+  jevctl reconcile run [-base URL] [-as olivia]               立即执行一轮清扫与对账（AI 管理员 token 取自 JEV_TOKEN_<ID>）
   jevctl principals [-config config/jev.yaml]                 列出 principal 及其 token 环境变量名（不输出 token）
-  jevctl eval [-base URL] [-mock URL] [-dataset eval/dataset.jsonl] [-out eval/out] [-applicant alice] [-approver bob]
+  jevctl eval [-base URL] [-mock URL] [-dataset eval/dataset.jsonl] [-out eval/out] [-applicant alice] [-approver erin] [-trace-reader devin]
                                                               四策略对比评测（需要 jevgw 运行在 JEV_DEV_MODE=1）`)
 }
 

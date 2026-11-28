@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 打印某个人员的登录 token（用来登录控制台或调用控制面 API）。这是密钥，只在你明确要求时输出。
-#   docker compose exec jevgw jev-token alice
+#   docker compose exec jevgw jev-token alice    员工；示例配置里还有 erin（团队负责人）、bob（部门负责人）、
+#                                                grace（企业管理层）、olivia（AI 管理员）、devin（开发人员）、frank（财务）、root（平台管理员）
 set -euo pipefail
 [[ $# -eq 1 && "$1" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: jev-token <principal-id>   (for example: jev-token alice)" >&2; exit 2; }
 secrets="${JEV_DATA_DIR:-/data}/secrets.env"

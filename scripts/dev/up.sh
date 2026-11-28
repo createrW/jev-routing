@@ -61,10 +61,12 @@ log "starting jevgw on 127.0.0.1:$PORT (config: $CONFIG)"
 ) &
 echo $! >"$JEV_RUN/jevgw.pid"
 
+# 等就绪检查（/jev/readyz）而不只是存活检查：后台机器人在监听器可用之后才启动，跑完第一轮
+# （到期清扫、自动开通默认 Key、签发）之前 readyz 返回 503；这时开始调用会看不到默认 Key。
 for _ in $(seq 1 120); do
-  if curl -fsS --noproxy '*' "http://127.0.0.1:$PORT/jev/healthz" >/dev/null 2>&1; then
+  if curl -fsS --noproxy '*' "http://127.0.0.1:$PORT/jev/readyz" >/dev/null 2>&1; then
     log "jevgw ready: http://127.0.0.1:$PORT"
-    log "  推理接口:      POST http://127.0.0.1:$PORT/v1/chat/completions（Key 经申请、审批、领取获得）"
+    log "  推理接口:      POST http://127.0.0.1:$PORT/v1/chat/completions（Key 由系统自动开通，在控制台“我的 AI”查看）"
     log "  控制面 API:    http://127.0.0.1:$PORT/jev/api/v1/（token 为 $SECRETS 中的 JEV_TOKEN_<ID>）"
     log "  Bifrost 控制台: http://127.0.0.1:$PORT/（break-glass，admin 凭证见 ${SECRETS}）"
     log "  日志:          $JEV_RUN/jevgw.log、$JEV_RUN/mockllm.log"

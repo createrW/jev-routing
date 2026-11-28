@@ -46,7 +46,8 @@ WORKDIR /app
 ENV JEV_DATA_DIR=/data
 VOLUME /data
 EXPOSE 8080
+# 就绪检查：网关在服务、数据库可读、后台机器人（签发、自动开通、清扫）在运行；只看进程存活用 /jev/healthz。
 HEALTHCHECK --interval=5s --timeout=3s --start-period=30s --retries=12 \
-    CMD curl -fsS http://127.0.0.1:8080/jev/healthz || exit 1
+    CMD curl -fsS http://127.0.0.1:8080/jev/readyz || exit 1
 # tini 作为 1 号进程：转发信号并回收子进程；网关自己负责有序关闭。
 ENTRYPOINT ["tini", "--", "jev-entrypoint"]

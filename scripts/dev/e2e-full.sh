@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# 完整 e2e（U16 加固阶段）：以 dev 模式和较短的对账宽限期启动，依次运行
+# 完整 e2e：以 dev 模式和较短的对账宽限期、清扫周期启动，依次运行
 #   1) L1 闭环（e2e.sh）；
-#   2) 断连后的未知 usage → 宽限期后临时结算（对账）；
+#   2) 断连后的未知 usage → 宽限期后临时结算（对账；用 carol 的默认 Key，不影响 alice 的额度）；
 #   3) 控制台关键页面与资源可访问、带严格 CSP；
 #   4) 四策略评测（违规必须为 0）；
 #   5) jevctl ledger verify 零漂移。
@@ -18,7 +18,10 @@ sed -e 's/grace_period: 10m/grace_period: 3s/' -e 's/sweep_interval: 1m/sweep_in
 
 "$JEV_ROOT/scripts/dev/down.sh"
 JEV_DEV_MODE=1 JEV_CONFIG="$CFG" "$JEV_ROOT/scripts/dev/up.sh"
-trap '"$JEV_ROOT/scripts/dev/down.sh"' EXIT
+# macOS 自带的 bash 3.2 有个坑：设置了 EXIT trap 时，set -u 触发的“unbound variable”会让脚本以 0 退出，
+# trap 里看到的 $? 也是 0。因此只在最后一步把完成标记置 1，trap 发现没完成就以非零退出，失败不会被当成通过。
+FULL_DONE=0
+trap 'rc=$?; "$JEV_ROOT/scripts/dev/down.sh"; [[ "$FULL_DONE" == 1 ]] || exit $((rc == 0 ? 1 : rc))' EXIT
 
 fail() { log "FAIL: $*"; exit 1; }
 
@@ -27,10 +30,9 @@ log "== 1/5 L1 闭环"
 
 umask 077
 TMP="$(mktemp -d "$JEV_RUN/e2e-full.XXXXXX")"
-trap 'rm -rf "$TMP"; "$JEV_ROOT/scripts/dev/down.sh"' EXIT
+trap 'rc=$?; rm -rf "$TMP"; "$JEV_ROOT/scripts/dev/down.sh"; [[ "$FULL_DONE" == 1 ]] || exit $((rc == 0 ? 1 : rc))' EXIT
 hdr() { printf 'Authorization: Bearer %s\n' "$(grep "^$1=" "$JEV_RUN/secrets.env" | cut -d= -f2-)" >"$TMP/h-$2"; }
-hdr JEV_TOKEN_ALICE alice
-hdr JEV_TOKEN_BOB bob
+hdr JEV_TOKEN_CAROL carol
 api() {
   local args=(-sS --noproxy '*' -o "$TMP/body" -w '%{http_code}' -X "$2" -H @"$TMP/h-$1")
   if [[ $# -ge 4 ]]; then args+=(-H 'Content-Type: application/json' --data "$4"); fi
@@ -41,11 +43,20 @@ jget() {
 }
 
 log "== 2/5 断连后的对账"
-[[ "$(api alice POST /applications '{"models":["mockllm/cheap-mini"],"budget_micros":1000000,"validity_seconds":3600,"reason":"e2e-full：断连对账"}')" == 201 ]] || fail "apply"
-APP="$(jget id)"
-[[ "$(api bob POST "/applications/$APP/approve" '{}')" == 200 ]] || fail "approve"
-GRANT="$(jget grant.id)"
-[[ "$(api alice POST "/grants/$GRANT/reveal")" == 200 ]] || fail "reveal"
+GRANT=""
+for _ in $(seq 1 60); do
+  if [[ "$(api carol GET /me/keys)" == 200 ]]; then
+    i=0
+    while kind="$(jget "items.$i.kind")"; do
+      if [[ "$kind" == default && "$(jget "items.$i.effective_status")" == active ]]; then GRANT="$(jget "items.$i.id")"; break; fi
+      i=$((i + 1))
+    done
+  fi
+  [[ -n "$GRANT" ]] && break
+  sleep 0.5
+done
+[[ -n "$GRANT" ]] || fail "carol has no active default key"
+[[ "$(api carol POST "/grants/$GRANT/reveal")" == 200 ]] || fail "reveal"
 printf 'Authorization: Bearer %s\n' "$(jget key)" >"$TMP/h-key"
 : >"$TMP/body"
 curl -sS --noproxy '*' -N --max-time 2 -D "$TMP/hdr" -o /dev/null -H @"$TMP/h-key" -H 'Content-Type: application/json' \
@@ -55,7 +66,7 @@ REQ="$(grep -i '^x-jev-request-id:' "$TMP/hdr" | head -n1 | cut -d' ' -f2 | tr -
 [[ -n "$REQ" ]] || fail "no request id for the disconnected stream"
 state=""
 for _ in $(seq 1 60); do
-  if [[ "$(api alice GET "/requests/$REQ")" == 200 ]]; then
+  if [[ "$(api carol GET "/requests/$REQ")" == 200 ]]; then
     state="$(jget reservation.state 2>/dev/null || true)"
     [[ "$state" == provisional ]] && break
   fi
@@ -72,7 +83,8 @@ code=$(curl -sS --noproxy '*' -D "$TMP/chdr" -o "$TMP/index.html" -w '%{http_cod
 [[ "$code" == 200 ]] || fail "console index HTTP $code"
 grep -qi "^content-security-policy:.*script-src 'self'" "$TMP/chdr" || fail "console CSP missing"
 grep -q '/jev/assets/app.js' "$TMP/index.html" || fail "console index does not load app.js"
-for asset in app.js styles.css views/request-detail.js views/reconciliation.js; do
+for asset in app.js styles.css views/my-ai.js views/my-requests.js views/approvals.js views/team-usage.js views/admin-keys.js \
+  views/anomalies.js views/support.js views/support-admin.js views/dev-overview.js views/request-detail.js views/reconciliation.js; do
   code=$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "$BASE/jev/assets/$asset")
   [[ "$code" == 200 ]] || fail "console asset $asset HTTP $code"
 done
@@ -89,4 +101,5 @@ log "== 4/5 四策略评测"
 
 log "== 5/5 jevctl ledger verify"
 "$JEV_BIN/jevctl" ledger verify -db "$JEV_RUN/jev.db" || fail "ledger drift"
+FULL_DONE=1
 log "完整 e2e 通过"

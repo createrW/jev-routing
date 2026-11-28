@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Docker 路径的验收。使用独立的 compose 项目、数据卷与端口，不影响正在运行的 jev-routing。
 #
-#   构建镜像并启动 → 等待健康 → 容器内业务闭环（jev-e2e）→ 从宿主机访问控制台与控制面
+#   构建镜像并启动 → 等待健康（就绪检查）→ 容器内业务闭环（jev-e2e）→ 从宿主机访问健康、就绪、控制台与控制面
 #   → 运行身份、密钥文件权限、mock provider 拿不到密钥、端口只发布到回环地址
 #   → 配置文件找不到时拒绝启动 → 重启后密钥与账本仍在
 #   → 握着一条空连接停止，应在几秒内正常退出 → 清理容器、网络与数据卷（镜像保留，下次构建更快）
@@ -52,7 +52,15 @@ wait_healthy() {
 
 docker compose version >/dev/null 2>&1 || { log "docker compose is not available; see the header of this script"; exit 1; }
 dc down -v --remove-orphans >/dev/null 2>&1 || true
-trap cleanup EXIT
+# macOS 自带的 bash 3.2 有个坑：设置了 EXIT trap 时，set -u 触发的“unbound variable”会让脚本以 0 退出，
+# trap 里看到的 $? 也是 0。因此只在最后一步把完成标记置 1，trap 发现没完成就以非零退出，失败不会被当成通过。
+DOCKER_E2E_DONE=0
+finish() {
+  local rc="$1"
+  cleanup
+  [[ "$DOCKER_E2E_DONE" == 1 ]] || exit $((rc == 0 ? 1 : rc))
+}
+trap 'finish $?' EXIT
 
 log "[1/8] 构建镜像并启动（compose 项目 ${PROJECT}，端口 ${JEV_PORT}）"
 dc up -d --build
@@ -61,14 +69,15 @@ wait_healthy
 log "[2/8] 容器内业务闭环（与 scripts/dev/e2e.sh 是同一个脚本）"
 inside jev-e2e || fail "the closed loop failed inside the container"
 
-log "[3/8] 从宿主机访问：健康检查、控制台、控制面 API、Host 头校验"
+log "[3/8] 从宿主机访问：健康与就绪检查、控制台、控制面 API、Host 头校验"
 curl -fsS --noproxy '*' "$BASE/jev/healthz" >/dev/null || fail "healthz is not reachable from the host"
+curl -fsS --noproxy '*' "$BASE/jev/readyz" >/dev/null || fail "readyz is not ready from the host"
 headers="$(curl -sS --noproxy '*' -o /dev/null -D - "$BASE/jev/")"
 grep -q '^HTTP/[0-9.]* 200' <<<"$headers" || fail "the console did not return 200"
 grep -qi '^content-security-policy:' <<<"$headers" || fail "the console response has no Content-Security-Policy header"
 umask 077
 hdr="$(mktemp "${TMPDIR:-/tmp}/jev-docker-e2e.XXXXXX")"
-trap 'rm -f "$hdr"; cleanup' EXIT
+trap 'rc=$?; rm -f "$hdr"; finish "$rc"' EXIT
 # token 只写进 0600 的临时请求头文件，不出现在命令行与输出里。
 printf 'Authorization: Bearer %s\n' "$(inside jev-token alice)" >"$hdr"
 me="$(curl -sS --noproxy '*' -H @"$hdr" "$BASE/jev/api/v1/me")"
@@ -78,6 +87,7 @@ code="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' -H 'Host: other.ex
 
 log "[4/8] 运行身份、密钥文件权限、mock provider 的环境、发布地址"
 [[ "$(inside id -u)" == 10001 ]] || fail "the gateway must not run as root"
+[[ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$(container)")" == unless-stopped ]] || fail "the restart policy must be unless-stopped"
 [[ "$(inside stat -c %a /data/secrets.env)" == 600 ]] || fail "secrets.env must be 0600"
 # 数一数某个进程的环境里有多少条密钥：网关应当有，mock provider 应当一条都没有。
 probe='for p in /proc/[0-9]*; do
@@ -129,4 +139,5 @@ grep -q 'cleanup completed' <<<"$logs" || fail "the upstream cleanup did not com
 grep -q 'shutdown forced' <<<"$logs" && fail "the forced shutdown path ran; expected the normal path"
 
 log "[8/8] 清理"
+DOCKER_E2E_DONE=1
 log "Docker 路径验收通过"

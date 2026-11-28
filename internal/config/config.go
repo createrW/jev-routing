@@ -14,6 +14,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	// 内嵌时区数据库：精简容器镜像（Debian 12 起基础镜像不带 tzdata）里也能解析 org.timezone，
+	// 企业时区决定每日额度的刷新时刻，解析失败会让网关拒绝启动。
+	_ "time/tzdata"
 	// 内嵌时区数据库：容器的精简镜像可能没有 /usr/share/zoneinfo，企业时区仍能解析（计划 003 的 KTD2）。
 	_ "time/tzdata"
 

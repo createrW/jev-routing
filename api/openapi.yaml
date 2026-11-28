@@ -554,7 +554,7 @@ components:
       properties:
         comment: {type: string, maxLength: 2000}
         reason: {type: string, maxLength: 2000, description: 驳回时必填}
-        step: {type: integer, description: 页面上看到的步骤号；与当前步骤不一致时返回 409}
+        step: {type: integer, description: 页面上看到的步骤号（从 0 开始，即 current_step）；与当前步骤不一致时返回 409}
     ApprovalRequest:
       type: object
       properties:
@@ -569,7 +569,7 @@ components:
         amount_micros: {type: integer, description: 提额总额 = 每天增加额 × 天数；新 Key 为 0}
         reason: {type: string}
         status: {type: string, enum: [pending, approved, rejected, cancelled]}
-        current_step: {type: integer}
+        current_step: {type: integer, description: 当前等待的步骤号，从 0 开始；已结束的申请停在最后处理的那一步}
         total_steps: {type: integer}
         result: {type: object, description: 生效结果（覆盖记录或新 Key 的 grant id）}
         created_at: {type: string, format: date-time}
@@ -582,7 +582,7 @@ components:
           items:
             type: object
             properties:
-              step_no: {type: integer}
+              step_no: {type: integer, description: 从 0 开始}
               level: {type: integer, enum: [1, 2, 3]}
               scope_kind: {type: string, enum: [team, department, enterprise]}
               scope_id: {type: string}

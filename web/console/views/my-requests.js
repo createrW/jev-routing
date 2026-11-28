@@ -56,11 +56,11 @@ export function levelName(level) {
   return label("level", level);
 }
 
-// waitingText 说明申请当前停在哪一级。
+// waitingText 说明申请当前停在哪一级。step_no 与 current_step 从 0 开始，显示时加 1。
 export function waitingText(req) {
   if (req.status !== "pending") return "";
   const cur = (req.steps || []).find((s) => s.step_no === req.current_step);
-  return cur ? "等待" + levelName(cur.level) + "审批（第 " + req.current_step + " / " + req.total_steps + " 级）" : "审批中";
+  return cur ? "等待" + levelName(cur.level) + "审批（第 " + (req.current_step + 1) + " / " + req.total_steps + " 级）" : "审批中";
 }
 
 // submitErrorText 把提交失败映射为提示文案。

@@ -2,7 +2,7 @@
 #
 #   docker compose up -d --build              构建镜像并启动（首次构建需要几分钟）
 #   docker compose exec jevgw jev-e2e         在容器内跑一遍业务闭环
-#   docker compose exec jevgw jev-token alice 取某个人员的登录 token（用来登录控制台）
+#   docker compose exec jevgw jev-token alice 取某个人员的登录 token（用来登录控制台；olivia 是 AI 管理员、devin 是开发人员）
 #   docker compose down                       停止；加 -v 同时删除数据卷
 #
 # 启动后：推理接口 http://127.0.0.1:8080/v1/chat/completions，控制台 http://127.0.0.1:8080/jev/
@@ -30,6 +30,8 @@ services:
       # - ./config/jev.yaml:/app/config/jev.yaml:ro
     # 网关收到停止信号后最多等在途请求 20 秒，再用 5 秒结算并关闭账本；留足时间，别让它被强杀打断。
     stop_grace_period: 30s
+    # 进程意外退出（或宿主机重启）后自动拉起；docker compose stop / down 停止的不会被拉起。
+    restart: unless-stopped
 
 volumes:
   jev-data:

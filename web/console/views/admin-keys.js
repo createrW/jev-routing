@@ -73,7 +73,7 @@ function principalAction(ctx, vm, action, reload) {
 }
 
 function revokeKey(ctx, key, vm, reload) {
-  reasonDialog("撤销 Key", "撤销立即生效，网关拒绝这个 Key 的后续调用。撤销的若是默认 Key，机器人会在下一轮为 " + vm.name + " 换发新的默认 Key（已停用的除外）。",
+  reasonDialog("撤销 Key", "撤销立即生效，网关拒绝这个 Key 的后续调用。撤销的若是默认 Key，系统会立即为 " + vm.name + " 换发新的默认 Key（已停用的除外）。",
     "确认撤销",
     async (reason, dlg) => {
       await ctx.api("POST", "/grants/" + encodeURIComponent(key.id) + "/revoke", { reason });

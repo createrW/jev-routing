@@ -97,6 +97,72 @@ func TestComposeKeepsTheLocalSafetyDefaults(t *testing.T) {
 	}
 }
 
+// TestContainerHealthAndRestart：容器健康检查用就绪检查（机器人停了也算不健康），compose 意外退出后自动拉起；
+// 精简镜像没有系统时区数据库，企业时区靠二进制内嵌的 time/tzdata 解析。
+func TestContainerHealthAndRestart(t *testing.T) {
+	health := submatch(t, "Dockerfile", readRepoFile(t, "Dockerfile"), `(?m)^\s+CMD curl -fsS (http://127\.0\.0\.1:8080/jev/[a-z]+) \|\| exit 1$`)
+	if health != "http://127.0.0.1:8080/jev/readyz" {
+		t.Fatalf("the container health check must probe /jev/readyz, got %s", health)
+	}
+	if !regexp.MustCompile(`(?m)^\s+restart: unless-stopped\s*$`).MatchString(readRepoFile(t, "compose.yaml")) {
+		t.Fatal("compose.yaml must set restart: unless-stopped")
+	}
+	if !strings.Contains(readRepoFile(t, "internal", "config", "config.go"), `_ "time/tzdata"`) {
+		t.Fatal("internal/config must embed time/tzdata so org.timezone resolves in slim images")
+	}
+}
+
+// TestScriptsDoNotHideFailures：macOS 自带的 bash 3.2 在设置了 EXIT trap 时，set -u 触发的“unbound variable”
+// 会让脚本以 0 退出（trap 里的 $? 也是 0），失败的验收会被当成通过。因此：
+//  1. 带 EXIT trap 的脚本必须有完成标记（最后一步置 1，trap 没看到就以非零退出）；
+//  2. 变量后面紧跟非 ASCII 字符时必须写成 ${var}：某些 locale 下 bash 会把多字节字符的首字节当成变量名的一部分。
+func TestScriptsDoNotHideFailures(t *testing.T) {
+	trap := regexp.MustCompile(`(?m)^\s*trap .*EXIT\s*$`)
+	flagSet := regexp.MustCompile(`(?m)^\s*([A-Z0-9_]+_DONE)=1\s*$`)
+	unbraced := regexp.MustCompile(`\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]`)
+	var scripts []string
+	for _, dir := range []string{filepath.Join("scripts", "dev"), filepath.Join("scripts", "devenv"), "docker"} {
+		entries, err := os.ReadDir(filepath.Join(testutil.RepoRoot(), dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if !e.IsDir() && (strings.HasSuffix(e.Name(), ".sh") || dir == "docker") {
+				scripts = append(scripts, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	checked := 0
+	for _, rel := range scripts {
+		text := readRepoFile(t, rel)
+		for i, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			if m := unbraced.FindString(line); m != "" {
+				t.Errorf("%s:%d: write %q with braces (${...}) before non-ASCII text", rel, i+1, m)
+			}
+		}
+		if !trap.MatchString(text) {
+			continue
+		}
+		checked++
+		m := flagSet.FindStringSubmatch(text)
+		if m == nil {
+			t.Errorf("%s sets an EXIT trap but has no completion flag (NAME_DONE=1 as the last step)", rel)
+			continue
+		}
+		for _, tr := range trap.FindAllString(text, -1) {
+			if !strings.Contains(tr, m[1]) && !strings.Contains(tr, "finish") {
+				t.Errorf("%s: the EXIT trap %q does not check %s", rel, strings.TrimSpace(tr), m[1])
+			}
+		}
+	}
+	if checked < 4 {
+		t.Fatalf("expected at least 4 scripts with EXIT traps (e2e, e2e-full, eval, docker-e2e), checked %d", checked)
+	}
+}
+
 // TestEnsureSecretsOnlyAppendsAndNeverPrints：密钥文件由 up.sh 与容器入口共用的脚本生成。
 // 它必须把权限固定为 0600、只追加缺失的条目、不改动已有的值，并且不向输出打印任何取值。
 func TestEnsureSecretsOnlyAppendsAndNeverPrints(t *testing.T) {

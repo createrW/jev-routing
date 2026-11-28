@@ -12,10 +12,10 @@ setTimeZone("Asia/Shanghai");
 const pendingQuota = {
   id: "ar1", kind: "quota_increase", requester_id: "alice", requester_name: "Alice", team_name: "平台基础设施",
   payload: { extra_micros_per_day: 10_000_000, days: 3 }, amount_micros: 30_000_000, reason: "季度评测", status: "pending",
-  current_step: 2, total_steps: 2, created_at: "2026-11-28T01:00:00Z", can_decide: true, can_cancel: false,
+  current_step: 1, total_steps: 2, created_at: "2026-11-28T01:00:00Z", can_decide: true, can_cancel: false,
   steps: [
-    { step_no: 1, level: 1, scope_kind: "team", decision: "approved", decided_by: "erin", comment: "同意" },
-    { step_no: 2, level: 2, scope_kind: "department" },
+    { step_no: 0, level: 1, scope_kind: "team", decision: "approved", decided_by: "erin", comment: "同意" },
+    { step_no: 1, level: 2, scope_kind: "department" },
   ],
   requester_usage: {
     today: { day: "2026-11-28", limit_micros: 25_000_000, settled_micros: 20_000_000, held_micros: 0 },
@@ -53,9 +53,11 @@ test("submit errors map to guidance", () => {
   assert.match(mine.submitErrorText({ code: "too_many_pending" }), /撤回/);
 });
 
-test("approver sees the requester's usage", () => {
+test("approver sees the requester's usage; step numbers start at 0", () => {
   assert.equal(approvals.usageText(pendingQuota.requester_usage), "今天已用 $20.00 / 上限 $25.00；近 7 天合计 $30.00");
   assert.equal(approvals.isFinalStep(pendingQuota), true);
+  assert.equal(approvals.isFinalStep({ ...pendingQuota, current_step: 0 }), false);
+  assert.equal(mine.waitingText({ ...pendingQuota, current_step: 0 }), "等待团队负责人审批（第 1 / 2 级）");
 });
 
 function decideSetup(apiImpl, approve) {
@@ -78,7 +80,7 @@ test("approving sends the visible step and closes on success", async () => {
   const s = decideSetup(async () => ({}), true);
   s.d.reason.value = "  同意，注意用量 ";
   await click(button(s.d.el, "确认通过"));
-  assert.deepEqual(s.calls[0], ["POST", "/approval-requests/ar1/approve", { step: 2, comment: "同意，注意用量" }]);
+  assert.deepEqual(s.calls[0], ["POST", "/approval-requests/ar1/approve", { step: 1, comment: "同意，注意用量" }]);
   assert.equal(s.d.el.open, false);
   assert.equal(s.reloads(), 1);
 });
@@ -87,7 +89,7 @@ test("a 409 conflict keeps the dialog open, explains and refreshes the list", as
   const s = decideSetup(async () => { throw Object.assign(new Error("changed"), { status: 409, code: "conflict" }); }, false);
   s.d.reason.value = "预算不足";
   await click(button(s.d.el, "确认驳回"));
-  assert.deepEqual(s.calls[0][2], { step: 2, reason: "预算不足" });
+  assert.deepEqual(s.calls[0][2], { step: 1, reason: "预算不足" });
   assert.match(s.d.err.textContent, /状态已变化/);
   assert.equal(s.d.el.open, true);
   assert.equal(s.reloads(), 1);
@@ -117,7 +119,7 @@ test("the submit button is disabled while the request is in flight", async () =>
 test("the quota form validates before submitting and submits the payload", async () => {
   const calls = [];
   let reloads = 0;
-  const ctx = { api: async (...a) => { calls.push(a); return { status: "pending", current_step: 1, total_steps: 1, steps: [{ step_no: 1, level: 1 }] }; }, announce(t) { this.said = t; } };
+  const ctx = { api: async (...a) => { calls.push(a); return { status: "pending", current_step: 0, total_steps: 1, steps: [{ step_no: 0, level: 1 }] }; }, announce(t) { this.said = t; } };
   const d = mine.quotaForm(ctx, () => { reloads++; });
   const [amount, days] = [find(d.el, (n) => n.tagName === "INPUT" && n.getAttribute("type") === "text"), find(d.el, (n) => n.getAttribute("type") === "number")];
   const reason = find(d.el, (n) => n.tagName === "TEXTAREA");

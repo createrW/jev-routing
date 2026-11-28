@@ -7,7 +7,10 @@ cd "$JEV_ROOT"
 
 "$JEV_ROOT/scripts/dev/down.sh"
 JEV_DEV_MODE=1 "$JEV_ROOT/scripts/dev/up.sh"
-trap '"$JEV_ROOT/scripts/dev/down.sh"' EXIT
+# macOS 自带的 bash 3.2 有个坑：设置了 EXIT trap 时，set -u 触发的“unbound variable”会让脚本以 0 退出，
+# trap 里看到的 $? 也是 0。因此只在最后一步把完成标记置 1，trap 发现没完成就以非零退出，失败不会被当成通过。
+EVAL_DONE=0
+trap 'rc=$?; "$JEV_ROOT/scripts/dev/down.sh"; [[ "$EVAL_DONE" == 1 ]] || exit $((rc == 0 ? 1 : rc))' EXIT
 
 status=0
 (
@@ -24,4 +27,5 @@ if [[ $status -ne 0 ]]; then
   log "evaluation finished with failures (exit $status); see eval/out/report.md"
   exit "$status"
 fi
+EVAL_DONE=1
 log "report: eval/out/report.md（服务已停止；需要时重新运行 scripts/dev/up.sh）"
