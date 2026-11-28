@@ -2,7 +2,7 @@
 title: Role Portals, Daily Quota and Tiered Approval - Plan
 type: feat
 date: 2026-11-27
-status: active
+status: completed
 artifact_contract: spec-unified-plan/v1
 artifact_readiness: implementation-ready
 product_contract_source: spec-plan-bootstrap
