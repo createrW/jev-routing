@@ -45,8 +45,9 @@ var breakerFailures = map[ErrorKind]bool{
 	KindInvalidResponse: true, KindAuth: true,
 }
 
-// Classify 实现 Classifier。
-func (g *Guarded) Classify(ctx context.Context, in Input) (*Result, error) {
+// Classify 实现 Classifier。分类器 panic 时转成“服务端错误”并计入熔断：否则半开探测的标记永远不会复位，
+// 熔断器会一直拒绝（KTD15）。
+func (g *Guarded) Classify(ctx context.Context, in Input) (res *Result, err error) {
 	select {
 	case g.sem <- struct{}{}:
 	default:
@@ -57,7 +58,13 @@ func (g *Guarded) Classify(ctx context.Context, in Input) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.inner.Classify(ctx, in)
+	defer func() {
+		if p := recover(); p != nil {
+			res, err = nil, &Error{Kind: KindServer, Detail: "classifier panicked"}
+			g.record(probe, err)
+		}
+	}()
+	res, err = g.inner.Classify(ctx, in)
 	// 调用方取消不代表 Jev 故障，不计入熔断失败。
 	recorded := err
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
@@ -98,6 +105,24 @@ func (g *Guarded) record(probe bool, err error) {
 	if probe || g.failures >= g.threshold {
 		g.openUntil = g.now().Add(g.cooldown)
 	}
+}
+
+// GuardSnapshot 是熔断与并发的只读快照（开发者看板，KTD11）。
+type GuardSnapshot struct {
+	State          string `json:"state"`
+	Failures       int    `json:"consecutive_failures"`
+	Threshold      int    `json:"failure_threshold"`
+	InFlight       int    `json:"in_flight"`
+	MaxConcurrency int    `json:"max_concurrency"`
+}
+
+// Snapshot 返回熔断状态与当前并发。
+func (g *Guarded) Snapshot() GuardSnapshot {
+	state := g.State()
+	g.mu.Lock()
+	failures := g.failures
+	g.mu.Unlock()
+	return GuardSnapshot{State: state, Failures: failures, Threshold: g.threshold, InFlight: len(g.sem), MaxConcurrency: cap(g.sem)}
 }
 
 // State 报告熔断状态（closed / open / half_open），供测试与诊断使用。

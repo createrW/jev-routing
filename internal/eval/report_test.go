@@ -62,3 +62,21 @@ func TestReportMatchesGolden(t *testing.T) {
 		t.Fatalf("stats: %+v", rep.Strategies)
 	}
 }
+
+// 没有拿到请求 ID 的评测请求（传输失败等）计为错误，不计为网关拒绝（KTD15）。
+func TestObservationsWithoutRequestIDCountAsErrors(t *testing.T) {
+	res := fixtureResults()
+	res.Observations = append(res.Observations, Observation{Strategy: "jev", ItemID: "lost", Status: 0, ErrorCode: "transport"})
+	rep := Build(res, nil, nil, time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC))
+	for _, s := range rep.Strategies {
+		if s.Strategy != "jev" {
+			continue
+		}
+		if s.Errors != 1 || s.Rejected != 0 || s.Total != 3 || s.Admitted != 2 {
+			t.Fatalf("jev stats = %+v", s)
+		}
+		if _, ok := s.RejectCodes["transport"]; ok {
+			t.Fatal("a transport error must not appear as a reject code")
+		}
+	}
+}

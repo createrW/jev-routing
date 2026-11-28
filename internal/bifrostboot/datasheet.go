@@ -4,6 +4,7 @@ package bifrostboot
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 
@@ -86,9 +87,15 @@ func WriteDatasheet(dir string, reg *models.Registry) (DatasheetFiles, error) {
 	if err := writeFileAtomic(f.ParamsPath, paramsJSON); err != nil {
 		return DatasheetFiles{}, err
 	}
-	f.PricingURL = "file://" + filepath.ToSlash(f.PricingPath)
-	f.ParamsURL = "file://" + filepath.ToSlash(f.ParamsPath)
+	f.PricingURL = fileURL(f.PricingPath)
+	f.ParamsURL = fileURL(f.ParamsPath)
 	return f, nil
+}
+
+// fileURL 把绝对路径转成 file:// URL 并转义路径：Bifrost 用 url.Parse 取 Path，
+// 路径里的 ?、#、% 与空格不转义会被截断或解码错（KTD15）。
+func fileURL(path string) string {
+	return (&url.URL{Scheme: "file", Path: filepath.ToSlash(path)}).String()
 }
 
 // writeFileAtomic 先写临时文件再改名，避免 Bifrost 读到半个文件。

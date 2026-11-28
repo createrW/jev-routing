@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"path/filepath"
 	"sync"
@@ -500,5 +501,25 @@ func TestCostCheckSameMillisecondAcrossBatchBoundary(t *testing.T) {
 	}
 	if total != 3 {
 		t.Fatalf("cost checked %d, want 3", total)
+	}
+}
+
+// 一轮对账正在运行时，手动触发立即返回“正在运行”，不阻塞（KTD15）。
+func TestManualRunDoesNotWaitForARunningOne(t *testing.T) {
+	e := newEnv(t)
+	e.r.mu.Lock()
+	start := time.Now()
+	if _, err := e.r.TryRunOnce(context.Background()); !errors.Is(err, ErrRunning) {
+		t.Fatalf("err = %v, want ErrRunning", err)
+	}
+	if time.Since(start) > time.Second {
+		t.Fatal("TryRunOnce blocked")
+	}
+	e.r.mu.Unlock()
+	if _, err := e.r.TryRunOnce(context.Background()); err != nil {
+		t.Fatalf("run after the lock is released: %v", err)
+	}
+	if last := e.r.Last(); last.At.IsZero() || last.Error != "" {
+		t.Fatalf("last run = %+v", last)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"jevrouting/internal/ledger"
+	"jevrouting/internal/reconcile"
 	"jevrouting/internal/store"
 )
 
@@ -95,7 +96,13 @@ func (s *Server) runReconciliation(w http.ResponseWriter, r *http.Request, p sto
 		s.fail(w, r, errf(http.StatusServiceUnavailable, "unavailable", "the reconciler is not running"))
 		return
 	}
-	rep, err := s.d.Reconciler.RunOnce(r.Context())
+	// 已有一轮在运行时立即返回“正在运行”，不排队阻塞控制面请求（KTD15）。
+	rep, err := s.d.Reconciler.TryRunOnce(r.Context())
+	if errors.Is(err, reconcile.ErrRunning) {
+		w.Header().Set("Retry-After", "5")
+		s.fail(w, r, errf(http.StatusConflict, "reconcile_running", "a reconciliation run is already in progress; retry shortly"))
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -130,6 +137,10 @@ func (s *Server) itemAction(w http.ResponseWriter, r *http.Request, p store.Prin
 	}
 	if adjust && req.AmountMicros == 0 {
 		s.fail(w, r, errf(http.StatusBadRequest, "invalid_request", "amount_micros must be a non-zero signed amount"))
+		return
+	}
+	if req.AmountMicros > ledger.MaxAdjustMicros || req.AmountMicros < -ledger.MaxAdjustMicros {
+		s.fail(w, r, errf(http.StatusBadRequest, "invalid_request", "amount_micros must be within ±%d", ledger.MaxAdjustMicros))
 		return
 	}
 	if !adjust && req.AmountMicros != 0 {

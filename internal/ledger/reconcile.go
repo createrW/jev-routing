@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 
 	"jevrouting/internal/store"
@@ -403,6 +404,9 @@ func (l *Ledger) adjust(ctx context.Context, tx *sql.Tx, r reconReservation, acc
 		ReconciliationItemID: itemID, DepartmentID: r.DepartmentID, GrantID: r.GrantID, Model: model}, nowMs)
 }
 
+// MaxAdjustMicros 是单次人工调整金额的绝对值上限（$10,000）：防止误输入与金额运算溢出（KTD15）。
+const MaxAdjustMicros int64 = 10_000_000_000
+
 // ItemAction 是运维对一个对账项的处理。
 type ItemAction struct {
 	ItemID    string
@@ -420,6 +424,9 @@ type ItemAction struct {
 func (l *Ledger) ResolveItem(ctx context.Context, a ItemAction) (string, error) {
 	if a.Reason == "" || a.ActorID == "" {
 		return "", fmt.Errorf("%w: actor and reason are required", ErrAdjustmentInvalid)
+	}
+	if a.AdjustMicros > MaxAdjustMicros || a.AdjustMicros < -MaxAdjustMicros {
+		return "", fmt.Errorf("%w: the adjustment must be within ±%d micro-USD", ErrAdjustmentInvalid, MaxAdjustMicros)
 	}
 	var state string
 	err := l.st.WriteTx(ctx, func(tx *sql.Tx) error {
@@ -456,6 +463,9 @@ func (l *Ledger) ResolveItem(ctx context.Context, a ItemAction) (string, error) 
 			}
 			if a.ActorKind == store.ActorPrincipal && a.ActorID == r.PrincipalID {
 				return ErrSelfAdjustment
+			}
+			if a.AdjustMicros > 0 && r.SettledMicros > math.MaxInt64-a.AdjustMicros {
+				return fmt.Errorf("%w: adjustment overflows the charge", ErrAdjustmentInvalid)
 			}
 			if r.SettledMicros+a.AdjustMicros < 0 {
 				return fmt.Errorf("%w: adjustment would make the charge negative", ErrAdjustmentInvalid)

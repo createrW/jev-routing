@@ -346,3 +346,17 @@ func TestAdjustOnReleasedReservationKeepsLedgerClean(t *testing.T) {
 	}
 	f.verifyClean()
 }
+
+// 人工调整的金额有上限，超出时不读任何对账项、不写任何分录（KTD15）。
+func TestAdjustmentAmountIsBounded(t *testing.T) {
+	f := newFixture(t, 1_000_000)
+	for _, amount := range []int64{MaxAdjustMicros + 1, -MaxAdjustMicros - 1} {
+		_, err := f.l.ResolveItem(f.ctx, ItemAction{ItemID: "missing", ActorKind: "principal", ActorID: "olivia", Reason: "核对", AdjustMicros: amount})
+		if !errors.Is(err, ErrAdjustmentInvalid) {
+			t.Fatalf("amount %d: err = %v", amount, err)
+		}
+	}
+	if n := f.count(`SELECT count(*) FROM ledger_entries`); n != 0 {
+		t.Fatalf("entries written: %d", n)
+	}
+}

@@ -41,7 +41,8 @@ type Robot interface {
 
 // Reconciler 是控制面手动触发对账所需的能力。
 type Reconciler interface {
-	RunOnce(ctx context.Context) (reconcile.Report, error)
+	// TryRunOnce 执行一轮对账；已有一轮在运行时立即返回 reconcile.ErrRunning。
+	TryRunOnce(ctx context.Context) (reconcile.Report, error)
 }
 
 // Logger 是控制面使用的日志接口。
@@ -258,7 +259,8 @@ func decode(r *http.Request, v any) error {
 		}
 		return errf(http.StatusBadRequest, "invalid_request", "invalid JSON body: %v", err)
 	}
-	if dec.More() {
+	// 不能用 dec.More()：它在下一个字符是 } 或 ] 时返回 false，{"a":1}} 会被当成合法（KTD15）。
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		return errf(http.StatusBadRequest, "invalid_request", "unexpected data after the JSON body")
 	}
 	return nil

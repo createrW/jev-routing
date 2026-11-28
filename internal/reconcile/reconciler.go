@@ -73,6 +73,9 @@ type Reconciler struct {
 	log    Logger
 
 	mu sync.Mutex
+	// last 是最近一次周期运行的结果（开发者看板，KTD11），受 lastMu 保护。
+	lastMu sync.Mutex
+	last   LastRun
 	// 成本检查的复合游标 (finalized_at, reservation_id, attempt_no)，避免同毫秒行在批次边界被跳过。
 	costMark    int64
 	costMarkRes string
@@ -125,11 +128,51 @@ func (r *Reconciler) StartupSweep(ctx context.Context) (Report, error) {
 	}
 }
 
-// RunOnce 执行一轮周期清扫、对账与成本一致性检查。
+// ErrRunning 表示已有一轮对账在运行（手动触发不排队，KTD15）。
+var ErrRunning = errors.New("reconcile: a run is already in progress")
+
+// LastRun 是最近一次运行的摘要。
+type LastRun struct {
+	At       time.Time `json:"at"`
+	Duration string    `json:"duration"`
+	Report   Report    `json:"report"`
+	Error    string    `json:"error,omitempty"`
+}
+
+// Last 返回最近一次运行的摘要（还没运行过时 At 为零值）。
+func (r *Reconciler) Last() LastRun {
+	r.lastMu.Lock()
+	defer r.lastMu.Unlock()
+	return r.last
+}
+
+// TryRunOnce 与 RunOnce 相同，但已有一轮在运行时立即返回 ErrRunning（控制面的手动触发用它）。
+func (r *Reconciler) TryRunOnce(ctx context.Context) (Report, error) {
+	if !r.mu.TryLock() {
+		return Report{}, ErrRunning
+	}
+	defer r.mu.Unlock()
+	return r.runLocked(ctx)
+}
+
+// RunOnce 执行一轮周期清扫、对账与成本一致性检查（等待正在进行的一轮结束）。
 func (r *Reconciler) RunOnce(ctx context.Context) (Report, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var rep Report
+	return r.runLocked(ctx)
+}
+
+func (r *Reconciler) runLocked(ctx context.Context) (rep Report, err error) {
+	start := time.Now()
+	defer func() {
+		lr := LastRun{At: r.now(), Duration: time.Since(start).Round(time.Millisecond).String(), Report: rep}
+		if err != nil {
+			lr.Error = err.Error()
+		}
+		r.lastMu.Lock()
+		r.last = lr
+		r.lastMu.Unlock()
+	}()
 	now := r.now()
 	if err := r.sweep(ctx, now.Add(-r.cfg.SweepThreshold), true, &rep); err != nil {
 		return rep, err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"flag"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -109,5 +110,27 @@ func TestWriteDatasheetIsDeterministic(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 2 {
 		t.Errorf("dir contains %d entries, want exactly the two datasheet files (no temp leftovers)", len(entries))
+	}
+}
+
+// datasheet 的 file:// 地址必须转义：路径里的 ?、#、% 与空格不能让 Bifrost 读错文件（KTD15）。
+func TestDatasheetURLsSurviveSpecialCharactersInThePath(t *testing.T) {
+	reg := loadRegistry(t, nil)
+	dir := filepath.Join(t.TempDir(), "a b?c#d%41e")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	files, err := WriteDatasheet(dir, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, raw := range map[string]string{files.PricingPath: files.PricingURL, files.ParamsPath: files.ParamsURL} {
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "file" || u.RawQuery != "" || u.Fragment != "" || u.Path != filepath.ToSlash(path) {
+			t.Fatalf("url %q parses to %+v (%v), want path %s", raw, u, err, path)
+		}
+		if _, err := os.Stat(u.Path); err != nil {
+			t.Fatalf("the parsed path does not exist: %v", err)
+		}
 	}
 }

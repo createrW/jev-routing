@@ -97,6 +97,10 @@ func (s *Server) departmentCosts(w http.ResponseWriter, r *http.Request, p store
 			}
 			get(id).DepartmentName = name
 		}
+		if err := depts.Err(); err != nil {
+			depts.Close()
+			return err
+		}
 		depts.Close()
 		ledgerRows, err := tx.QueryContext(ctx, `SELECT r.department_id,
 			coalesce(sum(CASE WHEN e.kind = 'settle' THEN e.settled_delta_micros END), 0),
@@ -122,6 +126,10 @@ func (s *Server) departmentCosts(w http.ResponseWriter, r *http.Request, p store
 			row.ExcessMicros, row.InFlightHeldMicros = c.ExcessMicros, c.InFlightHeldMicros
 			row.TotalMicros = c.SettledMicros + c.ProvisionalMicros + c.AdjustedMicros
 		}
+		if err := ledgerRows.Err(); err != nil {
+			ledgerRows.Close()
+			return err
+		}
 		ledgerRows.Close()
 		resRows, err := tx.QueryContext(ctx, `SELECT department_id, count(*), coalesce(sum(state = 'held'), 0), coalesce(sum(state = 'usage_unknown'), 0)
 			FROM reservations WHERE created_at >= ? AND created_at < ? GROUP BY department_id`, fromMs, toMs)
@@ -137,6 +145,10 @@ func (s *Server) departmentCosts(w http.ResponseWriter, r *http.Request, p store
 			}
 			row := get(id)
 			row.RequestsAdmitted, row.RequestsInFlight, row.RequestsUsageUnknown = admitted, held, unknown
+		}
+		if err := resRows.Err(); err != nil {
+			resRows.Close()
+			return err
 		}
 		resRows.Close()
 		traceRows, err := tx.QueryContext(ctx, `SELECT department_id, coalesce(sum(decision = 'rejected'), 0), coalesce(sum(routing_cost_micros), 0)

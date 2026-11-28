@@ -167,3 +167,34 @@ func TestCallerCancelDoesNotCountAsFailure(t *testing.T) {
 		t.Fatalf("caller cancellation must not trip the breaker: %s", g.State())
 	}
 }
+
+type panicking struct{ calls atomic.Int32 }
+
+func (p *panicking) Classify(context.Context, Input) (*Result, error) {
+	p.calls.Add(1)
+	panic("boom")
+}
+
+// 分类器在半开探测时 panic：转成服务端错误、熔断重新打开，冷却后仍可再次探测（不会卡在“探测中”，KTD15）。
+func TestPanicDuringProbeResetsTheBreaker(t *testing.T) {
+	clock := &fakeClock{t: time.Unix(0, 0)}
+	inner := &panicking{}
+	g := NewGuarded(inner, 1, time.Second, 4, clock.Now)
+	if _, err := g.Classify(context.Background(), Input{}); KindOf(err) != KindServer || g.State() != "open" {
+		t.Fatalf("first panic: %v state %s", err, g.State())
+	}
+	clock.Add(2 * time.Second)
+	if _, err := g.Classify(context.Background(), Input{}); KindOf(err) != KindServer {
+		t.Fatalf("panicking probe: %v", err)
+	}
+	if s := g.Snapshot(); s.InFlight != 0 || s.State != "open" || s.Failures != 2 {
+		t.Fatalf("snapshot after a panicking probe = %+v", s)
+	}
+	clock.Add(2 * time.Second)
+	if _, err := g.Classify(context.Background(), Input{}); KindOf(err) == KindCircuitOpen {
+		t.Fatal("the breaker must allow another probe after the cooldown")
+	}
+	if inner.calls.Load() != 3 {
+		t.Fatalf("calls = %d, want 3", inner.calls.Load())
+	}
+}

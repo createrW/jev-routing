@@ -12,10 +12,12 @@ const Disclaimer = "mock provider 结果，只证明工程行为，不代表回�
 
 // StrategyStats 是一种策略的汇总。
 type StrategyStats struct {
-	Strategy         string         `json:"strategy"`
-	Total            int            `json:"total"`
-	Admitted         int            `json:"admitted"`
-	Rejected         int            `json:"rejected"`
+	Strategy string `json:"strategy"`
+	Total    int    `json:"total"`
+	Admitted int    `json:"admitted"`
+	Rejected int    `json:"rejected"`
+	// Errors 是没有拿到请求 ID（因此没有追踪）的请求：传输失败等，不是网关的拒绝（KTD15）。
+	Errors           int            `json:"errors"`
 	Succeeded        int            `json:"succeeded"`
 	RejectCodes      map[string]int `json:"reject_codes"`
 	Fallbacks        int            `json:"fallback_requests"`
@@ -85,10 +87,14 @@ func Build(res *Results, violations, inconsistencies []Violation, now time.Time)
 			st.Total++
 			client = append(client, o.ClientLatencyMS)
 			t := o.Trace
-			if t != nil && t.CapabilityFloor != nil {
+			if o.RequestID == "" || t == nil {
+				st.Errors++
+				continue
+			}
+			if t.CapabilityFloor != nil {
 				st.CapabilityFloors++
 			}
-			if t != nil && t.Decision == "admitted" {
+			if t.Decision == "admitted" {
 				st.Admitted++
 				if t.CostMicros != nil {
 					st.CostMicros += *t.CostMicros
@@ -181,11 +187,11 @@ func (r *Report) Markdown() string {
 	fmt.Fprintf(&b, "- 生成时间：%s\n- 数据集：%d 条合成请求 × %d 种策略\n- 评测 grant：`%s`，模型范围：%s\n\n",
 		r.GeneratedAt.Format(time.RFC3339), r.DatasetSize, len(r.Strategies), r.GrantID, "`"+strings.Join(r.Scope, "`、`")+"`")
 	b.WriteString("## 汇总\n\n")
-	b.WriteString("| 策略 | 准入 / 拒绝 | 成功 | fallback 请求 | 能力下限 | 总费用 | usage 未知 | 网关延迟 p50 / p95 | 客户端延迟 p50 / p95 | 与合成标签一致 | 约束违规 | 追踪不一致 |\n")
+	b.WriteString("| 策略 | 准入 / 拒绝 / 错误 | 成功 | fallback 请求 | 能力下限 | 总费用 | usage 未知 | 网关延迟 p50 / p95 | 客户端延迟 p50 / p95 | 与合成标签一致 | 约束违规 | 追踪不一致 |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, s := range r.Strategies {
-		fmt.Fprintf(&b, "| %s | %d / %d | %d | %d | %d | %s | %d | %d / %d ms | %d / %d ms | %s | %d | %d |\n",
-			s.Strategy, s.Admitted, s.Rejected, s.Succeeded, s.Fallbacks, s.CapabilityFloors, usd(s.CostMicros), s.UnknownUsage,
+		fmt.Fprintf(&b, "| %s | %d / %d / %d | %d | %d | %d | %s | %d | %d / %d ms | %d / %d ms | %s | %d | %d |\n",
+			s.Strategy, s.Admitted, s.Rejected, s.Errors, s.Succeeded, s.Fallbacks, s.CapabilityFloors, usd(s.CostMicros), s.UnknownUsage,
 			s.LatencyP50MS, s.LatencyP95MS, s.ClientP50MS, s.ClientP95MS, rate(s.LabelAgreement, s.LabelCompared), s.Violations, s.Inconsistencies)
 	}
 	b.WriteString("\n## 各策略明细\n")
