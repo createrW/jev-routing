@@ -43,17 +43,7 @@ func TestGracefulShutdownLeavesNoHeldReservations(t *testing.T) {
 		t.Skip("embedded Bifrost has known upstream data races; integration tests run in the non-race pass")
 	}
 	env := apptest.Start(t, apptest.Options{})
-	api := env.BaseURL + "/jev/api/v1"
-	var app, approved, revealed map[string]any
-	_, _, data := call(t, "POST", api+"/applications", env.Tokens["alice"], map[string]any{"models": []string{"mockllm/cheap-mini"},
-		"budget_micros": 1_000_000, "validity_seconds": 3600, "reason": "lifecycle"})
-	json.Unmarshal(data, &app)
-	_, _, data = call(t, "POST", api+"/applications/"+app["id"].(string)+"/approve", env.Tokens["bob"], map[string]any{})
-	json.Unmarshal(data, &approved)
-	gid := approved["grant"].(map[string]any)["id"].(string)
-	_, _, data = call(t, "POST", api+"/grants/"+gid+"/reveal", env.Tokens["alice"], nil)
-	json.Unmarshal(data, &revealed)
-	key := revealed["key"].(string)
+	_, key := apptest.DefaultKey(t, env.BaseURL, env.Tokens["alice"])
 
 	chat := map[string]any{"model": "auto", "stream": true, "messages": []any{map[string]any{"role": "user", "content": "你好"}}}
 	if code, _, body := call(t, "POST", env.BaseURL+"/v1/chat/completions", key, chat); code != 200 || !strings.Contains(string(body), "[DONE]") {

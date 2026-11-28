@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"jevrouting/internal/explain"
 	"jevrouting/internal/store"
 )
 
@@ -39,6 +40,10 @@ type traceView struct {
 	CostMicros      *int64          `json:"cost_micros"`
 	SettlementState *string         `json:"settlement_state"`
 	CompletedAt     *string         `json:"completed_at"`
+	// Explanation 是结果的白话解释（KTD9），对所有能看到这个请求的角色都有。
+	Explanation *explain.Explanation `json:"explanation,omitempty"`
+
+	receivedMs int64
 }
 
 const traceSelect = `SELECT jev_request_id, grant_id, principal_id, team_id, department_id, received_at, endpoint, stream, requested_model, strategy,
@@ -78,7 +83,7 @@ func scanTrace(row rowScanner) (traceView, error) {
 		return v, err
 	}
 	v.GrantID, v.PrincipalID, v.TeamID, v.DepartmentID = nstr(grant), nstr(principal), nstr(team), nstr(dept)
-	v.ReceivedAt, v.Stream = ts(received), stream == 1
+	v.ReceivedAt, v.Stream, v.receivedMs = ts(received), stream == 1, received
 	v.RequestedModel, v.Strategy, v.RouteSource, v.RouteReason = nstr(reqModel), nstr(strategy), nstr(src), nstr(reason)
 	v.DesiredTier, v.TargetModel, v.Fallbacks = nstr(tier), nstr(target), rawJSON(fallbacks)
 	v.RejectStatus, v.RejectCode, v.ServedModel = nint(rejStatus), nstr(rejCode), nstr(served)
@@ -90,12 +95,24 @@ func scanTrace(row rowScanner) (traceView, error) {
 	return v, nil
 }
 
-// filterRouting 去掉非开发角色不应看到的路由细节（KTD10）。
-func filterRouting(v *traceView, p store.Principal) {
+// present 先根据完整的追踪生成白话解释，再去掉非开发角色不应看到的路由细节（KTD9、KTD10）。
+// 解释可以用到路由来源（例如“回退到静态规则”），但不暴露路由原因与候选。
+func (s *Server) present(v *traceView, p store.Principal) {
+	e := explain.Request(explain.Facts{Decision: v.Decision, RejectCode: deref(v.RejectCode), TargetModel: deref(v.TargetModel),
+		ServedModel: deref(v.ServedModel), AttemptsCount: derefInt(v.AttemptsCount), SettlementState: deref(v.SettlementState),
+		RouteSource: deref(v.RouteSource), CostMicros: derefInt(v.CostMicros), ResetAt: s.resetAfter(v.receivedMs), Location: s.location()})
+	v.Explanation = &e
 	if canSeeRouting(p) {
 		return
 	}
 	v.Strategy, v.RouteSource, v.RouteReason, v.DesiredTier, v.Fallbacks = nil, nil, nil, nil, nil
+}
+
+func derefInt(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }
 
 func deref(s *string) string {
@@ -155,7 +172,7 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Pr
 			s.fail(w, r, err)
 			return
 		}
-		filterRouting(&v, p)
+		s.present(&v, p)
 		items = append(items, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -215,7 +232,7 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 		if !sc.contains(deref(v.PrincipalID), deref(v.TeamID), deref(v.DepartmentID)) {
 			return store.ErrNotFound
 		}
-		filterRouting(&v, p)
+		s.present(&v, p)
 		var candidates, jevAnswer sql.NullString
 		var contentSent int
 		var charsSent, reserve, promptBytes, promptEst, maxOut sql.NullInt64

@@ -132,23 +132,15 @@ func TestL1ClosedLoop(t *testing.T) {
 	if code, _ := api("", "GET", "/me", nil); code != 401 {
 		t.Fatalf("unauthenticated /me: %d", code)
 	}
-	if resp, _ := do("POST", "/jev/api/v1/applications", tokens["alice"], map[string]any{}, map[string]string{"Origin": "http://evil.example"}); resp.StatusCode != 403 {
+	if resp, _ := do("POST", "/jev/api/v1/approval-requests", tokens["alice"], map[string]any{}, map[string]string{"Origin": "http://evil.example"}); resp.StatusCode != 403 {
 		t.Fatalf("cross-origin control-plane request: %d", resp.StatusCode)
 	}
 
-	// 1. 申请 → 2. 批准（同步签发）
-	code, app := api("alice", "POST", "/applications", map[string]any{"models": []string{"mockllm/cheap-mini", "mockllm/std-plus"},
-		"budget_micros": 2_000_000, "validity_seconds": 86400, "reason": "接入团队内部问答机器人"})
-	if code != 201 {
-		t.Fatalf("apply: %d %v", code, app)
+	// 1. 员工被分配进系统时自动获得默认 Key（计划 003 的 R5），不需要任何申请。
+	grantID, _ := waitDefaultKey(t, base, tokens["alice"])
+	if code, q := api("alice", "GET", "/me/quota", nil); code != 200 || q["quota"].(map[string]any)["limit_micros"] != float64(25_000_000) {
+		t.Fatalf("today's quota: %d %v", code, q)
 	}
-	appID := app["id"].(string)
-	code, approved := api("bob", "POST", "/applications/"+appID+"/approve", map[string]any{"comment": "同意"})
-	grant, _ := approved["grant"].(map[string]any)
-	if code != 200 || grant["status"] != "active" {
-		t.Fatalf("approve: %d %v", code, approved)
-	}
-	grantID := grant["id"].(string)
 
 	// 3. 领取
 	code, revealed := api("alice", "POST", "/grants/"+grantID+"/reveal", nil)

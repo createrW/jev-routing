@@ -1,20 +1,25 @@
 openapi: 3.1.0
 info:
   title: Jev 控制面 API
-  version: 0.1.0-l1
+  version: 0.3.0
   description: |
     企业 LLM 凭证、预算与路由平台的控制面（/jev/api/v1）。只监听回环地址，与 Bifrost 控制台同源。
 
     - 鉴权：每个 principal 一个 bearer token（`Authorization: Bearer <token>`），由 `scripts/dev/up.sh`
       生成在 `.devenv/run/secrets.env` 中（`JEV_TOKEN_<PRINCIPAL_ID>`）。jevgw 只在内存中保留哈希。
-    - 跨部门或不存在的资源一律返回 404；角色不允许的动作返回 403（在查找资源之前判定，不泄露是否存在）。
+    - 角色：employee、team_lead、dept_head、executive、ai_admin、developer、finance、admin。每条路由声明允许的角色，
+      未声明的角色在查找资源之前返回 403 `forbidden`；数据范围之外或不存在的资源返回 404；没有任何可见数据的人返回 403 `no_data_scope`；
+      个人接口要求属于某个部门（AI 用户），否则返回 403 `not_ai_user`。
+    - 请求追踪的路由细节（策略、原因、期望档位、fallback 链、候选、Jev 分类与外发、路由费用）只返回给 developer 与 admin。
+    - 每个响应带 `X-Request-Id`：合法的传入值（`^[A-Za-z0-9._-]{1,64}$`）被沿用，否则重新生成；访问日志与 5xx 日志带同一个 ID。
+    - 重查询（团队用量、Key 分配总览、异常、审计、部门成本）共享并发上限，饱和或超时时返回 503 并带 `Retry-After`。
     - 所有响应带 `Cache-Control: no-store`；请求体拒绝未知字段与尾随数据。
     - 金额单位为 micro-USD（1 USD = 1,000,000）；时间为 RFC3339（UTC）。
     - 列表使用游标分页：`limit`（1–200，默认 50）与 `cursor`（上一页的 `next_cursor`），按 id 倒序。
-    - 写操作（POST，领取 Key 除外）可带 `Idempotency-Key`（1–128 个可打印 ASCII 字符），按 principal + 路径 + key 存储：
+    - 写操作（POST，查看 Key 除外）可带 `Idempotency-Key`（1–128 个可打印 ASCII 字符），按 principal + 路径 + key 存储：
       相同请求重放已存的响应并带 `Idempotent-Replayed: true`；同一 key 携带不同请求返回 422 `idempotency_key_reused`；
       仍在处理返回 409 `idempotency_in_progress`；5xx 与处理函数 panic 不保存；处理中超过 2 分钟仍未回写的记录视为中断，
-      可用同一 key 重做（创建申请若在提交后、回写前崩溃，重做会多出一条待审批申请）。
+      可用同一 key 重做（提交申请若在提交后、回写前崩溃，重做会多出一条审批中的申请）。
     - 推理接口（`POST /v1/chat/completions`）见 docs/api/inference.md。
 servers:
   - url: http://127.0.0.1:8080
@@ -33,80 +38,166 @@ paths:
       responses:
         "200": {description: 模型列表, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Model"}}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
-  /jev/api/v1/applications:
+  /jev/api/v1/me/quota:
+    get:
+      summary: 今天的 AI 额度（AI 用户；企业时区的 0 点刷新）
+      description: 上限 = 基础额度 + 覆盖今天的临时提额；已用含已结算与临时结算，冻结是在途请求按最坏情况预留的金额。
+      responses:
+        "200": {description: 今天的额度, content: {application/json: {schema: {type: object, properties: {quota: {$ref: "#/components/schemas/Quota"}, timezone: {type: string}, suspended: {type: boolean}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: 不是 AI 用户（not_ai_user）或角色不允许, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /jev/api/v1/me/usage:
+    get:
+      summary: 最近 N 天每天的额度与用量（AI 用户）
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 31, default: 14}}
+      responses:
+        "200": {description: 按天的用量, content: {application/json: {schema: {type: object, properties: {from: {type: string, format: date}, to: {type: string, format: date}, timezone: {type: string}, items: {type: array, items: {$ref: "#/components/schemas/DayUsage"}}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /jev/api/v1/me/keys:
+    get:
+      summary: 我的 Key（默认 Key 与申请所得的 Key，含最近的查看记录；不含明文）
+      responses:
+        "200": {description: Key 列表（有效与签发中的在前，最多 50 个）, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Key"}}, suspended: {type: boolean}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /jev/api/v1/approval-requests:
     post:
-      summary: 提交 Key 申请（engineer / manager）
+      summary: 提交提额或新 Key 申请（AI 用户）；按金额逐级审批，最后一级通过即生效
       requestBody:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/CreateApplication"}
+            schema: {$ref: "#/components/schemas/ApprovalSubmission"}
       responses:
-        "201": {description: 已创建（pending）, content: {application/json: {schema: {$ref: "#/components/schemas/Application"}}}}
+        "201": {description: 已提交, content: {application/json: {schema: {$ref: "#/components/schemas/ApprovalRequest"}}}}
+        "400": {description: 载荷不合法（invalid_request）、增加额合计超过上限（quota_extra_limit）或三级都没有可用审批人（no_approver）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: 角色不允许或不是 AI 用户（not_ai_user）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "429": {description: 审批中的申请数达到上限（too_many_pending）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+    get:
+      summary: 申请列表：mine（我的申请）、pending（轮到我审批的）、history（我决定过的）
+      parameters:
+        - {name: view, in: query, schema: {type: string, enum: [mine, pending, history], default: mine}}
+        - {name: status, in: query, schema: {type: string, enum: [pending, approved, rejected, cancelled]}, description: 只对 mine 生效}
+        - {$ref: "#/components/parameters/Limit"}
+      responses:
+        "200": {description: 申请列表（pending 视图附申请人今天与近 7 天的用量）, content: {application/json: {schema: {type: object, properties: {view: {type: string}, items: {type: array, items: {$ref: "#/components/schemas/ApprovalRequest"}}}}}}}
         "400": {$ref: "#/components/responses/Invalid"}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403": {description: mine 需要是 AI 用户；pending 与 history 需要是审批人, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /jev/api/v1/approval-requests/{id}:
     get:
-      summary: 列出可见的申请（本人 / 本部门 / 全部；finance 403）
-      parameters:
-        - {$ref: "#/components/parameters/Limit"}
-        - {$ref: "#/components/parameters/Cursor"}
-        - {name: status, in: query, schema: {type: string, enum: [pending, approved, rejected, cancelled]}}
-      responses:
-        "200": {description: 一页申请, content: {application/json: {schema: {$ref: "#/components/schemas/ApplicationPage"}}}}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-  /jev/api/v1/applications/{id}:
-    get:
-      summary: 申请详情
+      summary: 申请详情（申请人本人，或能决定其中任何一步的审批人；其他人 404）
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
-        "200": {description: 申请, content: {application/json: {schema: {$ref: "#/components/schemas/Application"}}}}
+        "200": {description: 申请与每一级的进度, content: {application/json: {schema: {$ref: "#/components/schemas/ApprovalRequest"}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
-  /jev/api/v1/applications/{id}/approve:
+  /jev/api/v1/approval-requests/{id}/approve:
     post:
-      summary: 批准申请（仅同部门 manager，不能审批自己）；幂等，重复批准返回同一个 grant
-      description: 审批事务内创建 grant（issuing）与签发 outbox；提交后同步尝试签发一次，失败由机器人后台重试。
+      summary: 通过当前这一级（团队负责人 / 部门负责人 / 企业管理层）；最后一级通过时生效
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, properties: {comment: {type: string, maxLength: 2000}}}
+            schema: {$ref: "#/components/schemas/Decision"}
       responses:
-        "200": {description: 已批准, content: {application/json: {schema: {type: object, properties: {application: {$ref: "#/components/schemas/Application"}, grant: {$ref: "#/components/schemas/Grant"}}}}}}
+        "200": {description: 决定后的申请, content: {application/json: {schema: {$ref: "#/components/schemas/ApprovalRequest"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {description: 角色不允许或申请人决定自己的申请（self_decision）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: 申请状态已变化（conflict）、还没轮到这一级（not_your_turn）、生效时增加额合计超限（quota_extra_limit）或申请人已离开（requester_inactive）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /jev/api/v1/approval-requests/{id}/reject:
+    post:
+      summary: 驳回（必须填写原因），申请结束
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Decision"}
+      responses:
+        "200": {description: 驳回后的申请, content: {application/json: {schema: {$ref: "#/components/schemas/ApprovalRequest"}}}}
         "400": {$ref: "#/components/responses/Invalid"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
-  /jev/api/v1/applications/{id}/reject:
+  /jev/api/v1/approval-requests/{id}/cancel:
     post:
-      summary: 拒绝申请（仅同部门 manager；原因必填）；重复拒绝无副作用
+      summary: 撤回自己仍在审批中的申请
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200": {description: 已撤回, content: {application/json: {schema: {$ref: "#/components/schemas/ApprovalRequest"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /jev/api/v1/usage/teams:
+    get:
+      summary: 团队用量看板（团队负责人看本团队，部门负责人看本部门，企业管理层看全部）；重查询
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 31, default: 14}}
+        - {name: team_id, in: query, schema: {type: string}, description: 部门负责人与企业管理层可以缩小到一个团队}
+        - {name: department_id, in: query, schema: {type: string}, description: 企业管理层可以缩小到一个部门}
+      responses:
+        "200": {description: 每个团队每天的合计与成员明细, content: {application/json: {schema: {type: object, properties: {from: {type: string}, to: {type: string}, timezone: {type: string}, teams: {type: array, items: {$ref: "#/components/schemas/TeamUsage"}}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/Busy"}
+  /jev/api/v1/admin/keys:
+    get:
+      summary: Key 分配总览（AI 管理员 / 平台管理员）：全部人员、Key、今天的额度使用、停用状态、签发中与失败的任务；重查询
+      responses:
+        "200": {description: 总览, content: {application/json: {schema: {$ref: "#/components/schemas/AdminKeys"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/Busy"}
+  /jev/api/v1/admin/principals/{id}/suspend:
+    post:
+      summary: 停用一个人的 AI 使用权：撤销他名下全部 Key 且不自动换发（原因必填，带审计）
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 2000}}}
+            schema: {$ref: "#/components/schemas/Reason"}
       responses:
-        "200": {description: 已拒绝, content: {application/json: {schema: {type: object, properties: {application: {$ref: "#/components/schemas/Application"}}}}}}
+        "200": {description: 结果（changed=false 表示此前已停用）, content: {application/json: {schema: {type: object, properties: {principal_id: {type: string}, changed: {type: boolean}, revoked: {type: array, items: {type: string}}}}}}}
         "400": {$ref: "#/components/responses/Invalid"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/Conflict"}
-  /jev/api/v1/grants:
-    get:
-      summary: 列出可见的 grant（本人 / 本部门 / 全部；finance 403）
-      parameters:
-        - {$ref: "#/components/parameters/Limit"}
-        - {$ref: "#/components/parameters/Cursor"}
-        - {name: status, in: query, schema: {type: string, enum: [issuing, active, revoked, expired]}}
+  /jev/api/v1/admin/principals/{id}/reprovision:
+    post:
+      summary: 重新开通：解除停用并立即签发默认 Key（原因必填，带审计）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Reason"}
       responses:
-        "200": {description: 一页 grant, content: {application/json: {schema: {$ref: "#/components/schemas/GrantPage"}}}}
+        "200": {description: 新排入签发的默认 Key, content: {application/json: {schema: {type: object, properties: {principal_id: {type: string}, issued: {type: array, items: {type: string}}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: 不是有效的部门成员（not_ai_user）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /jev/api/v1/admin/anomalies:
+    get:
+      summary: 请求异常（AI 管理员 / 平台管理员）：近 N 天按类别计数与最近 50 条，附白话解释；重查询
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 31, default: 7}}
+      responses:
+        "200": {description: 异常统计, content: {application/json: {schema: {$ref: "#/components/schemas/Anomalies"}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/Busy"}
   /jev/api/v1/grants/{id}:
     get:
       summary: grant 详情（含预算余额；vk_id 仅 ops / admin 可见）
@@ -264,7 +355,8 @@ components:
     Forbidden: {description: 角色不允许该动作, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
     NotFound: {description: 不存在或不可见, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
     Invalid: {description: 请求不合法, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
-    Conflict: {description: 状态冲突（例如拒绝之后再批准）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+    Conflict: {description: 状态冲突（例如驳回之后再通过）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+    Busy: {description: 重查询并发已满或超时（busy / timeout），带 Retry-After, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   schemas:
     Error:
       type: object
@@ -275,10 +367,18 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        role: {type: string, enum: [engineer, manager, ops, finance, admin]}
+        role: {type: string, enum: [employee, team_lead, dept_head, executive, ai_admin, developer, finance, admin]}
         department_id: {type: string}
         department_name: {type: string}
-        capabilities: {type: object, additionalProperties: {type: boolean}}
+        team_id: {type: string}
+        team_name: {type: string}
+        ai_user: {type: boolean, description: 属于某个部门：有 Key、每日额度与个人页面}
+        ai_suspended: {type: boolean}
+        timezone: {type: string, description: 企业时区（IANA 名称）}
+        capabilities:
+          type: array
+          description: 控制台据此生成导航
+          items: {type: string, enum: [personal, approve, team_usage, requests, key_admin, anomalies, reconcile, support_ops, audit, dev_overview, routing_detail, bifrost_logs, costs]}
     Model:
       type: object
       properties:
@@ -289,50 +389,13 @@ components:
         context_window: {type: integer}
         max_output_tokens: {type: integer}
         supports: {type: object, additionalProperties: {type: boolean}}
-    CreateApplication:
-      type: object
-      additionalProperties: false
-      required: [models, budget_micros, validity_seconds, reason]
-      properties:
-        models: {type: array, minItems: 1, maxItems: 20, items: {type: string}, description: provider/model，必须是已启用模型}
-        budget_micros: {type: integer, minimum: 1, description: 不超过 policy.max_grant_budget_micro_usd}
-        validity_seconds: {type: integer, minimum: 1, description: 不超过 policy.max_grant_validity}
-        budget_policy: {type: string, enum: [downgrade, reject], description: 缺省取 policy.default_budget_policy}
-        reason: {type: string, minLength: 1, maxLength: 2000}
-        allow_strategy_override: {type: boolean, default: false, description: 评测 grant：允许 x-jev-strategy 覆盖路由策略；只在 dev 模式下可用，否则 400}
-    Application:
-      type: object
-      properties:
-        id: {type: string}
-        applicant_id: {type: string}
-        department_id: {type: string}
-        models: {type: array, items: {type: string}}
-        budget_micros: {type: integer}
-        validity_seconds: {type: integer}
-        budget_policy: {type: string}
-        reason: {type: string}
-        status: {type: string, enum: [pending, approved, rejected, cancelled]}
-        allow_strategy_override: {type: boolean}
-        created_at: {type: string, format: date-time}
-        updated_at: {type: string, format: date-time}
-        decision:
-          type: [object, "null"]
-          properties:
-            approver_id: {type: string}
-            decision: {type: string}
-            comment: {type: [string, "null"]}
-            decided_at: {type: string, format: date-time}
-        grant_id: {type: [string, "null"]}
-    ApplicationPage:
-      type: object
-      properties:
-        items: {type: array, items: {$ref: "#/components/schemas/Application"}}
-        next_cursor: {type: [string, "null"]}
     Grant:
       type: object
       properties:
         id: {type: string}
-        application_id: {type: string}
+        kind: {type: string, enum: [default, applied], description: 自动开通的默认 Key 或审批所得的 Key}
+        application_id: {type: string, description: 只有 v0.2 的申请所得 Key 才有}
+        approval_request_id: {type: string, description: 审批所得 Key 的申请}
         principal_id: {type: string}
         department_id: {type: string}
         models: {type: array, items: {type: string}}
@@ -342,32 +405,155 @@ components:
         effective_status: {type: string, description: active 但已过有效期时为 expired}
         expires_at: {type: string, format: date-time}
         key_prefix: {type: [string, "null"]}
-        reveal_state: {type: string, enum: [unrevealed, revealing, revealed]}
-        revealed_at: {type: [string, "null"], format: date-time}
         revoked_at: {type: [string, "null"], format: date-time}
         revoke_reason: {type: [string, "null"]}
         created_at: {type: string, format: date-time}
         vk_name: {type: string}
-        vk_id: {type: string, description: 仅 ops / admin}
+        vk_id: {type: string, description: 仅 ai_admin、developer 与 admin}
         budget:
           type: object
+          description: Key 的授权账户。v0.3 的 Key 不设上限（limit_micros 为 null），按人每天的额度见 /me/quota
           properties:
-            limit_micros: {type: integer}
+            limit_micros: {type: [integer, "null"]}
             settled_micros: {type: integer}
             held_micros: {type: integer}
             excess_micros: {type: integer}
-            remaining_micros: {type: integer, description: limit − settled − held}
-    GrantPage:
+            remaining_micros: {type: [integer, "null"], description: limit − settled − held}
+    Explanation:
+      type: object
+      description: 结果的白话解释（服务端生成，控制台与问答机器人共用）
+      properties:
+        category: {type: string, enum: [quota_exhausted, budget_insufficient, model_not_permitted, key_revoked_or_expired, rate_limited, upstream_failed, served_by_fallback, jev_fallback, usage_unknown, other_rejected, normal]}
+        title: {type: string}
+        text: {type: string}
+    Quota:
       type: object
       properties:
-        items: {type: array, items: {$ref: "#/components/schemas/Grant"}}
-        next_cursor: {type: [string, "null"]}
+        day: {type: string, format: date}
+        limit_micros: {type: integer}
+        base_micros: {type: integer}
+        extra_micros: {type: integer, description: 覆盖今天的临时提额合计}
+        settled_micros: {type: integer}
+        held_micros: {type: integer}
+        remaining_micros: {type: integer}
+        reset_at: {type: string, format: date-time}
+        overrides: {type: array, items: {type: object, properties: {approval_request_id: {type: string}, extra_micros_per_day: {type: integer}, start_day: {type: string}, end_day: {type: string}}}}
+    DayUsage:
+      type: object
+      properties:
+        day: {type: string, format: date}
+        limit_micros: {type: integer}
+        settled_micros: {type: integer}
+        held_micros: {type: integer}
+    Key:
+      type: object
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [default, applied]}
+        principal_id: {type: string}
+        department_id: {type: string}
+        models: {type: array, items: {type: string}}
+        budget_policy: {type: string, enum: [downgrade, reject]}
+        status: {type: string, enum: [issuing, active, revoked, expired]}
+        effective_status: {type: string}
+        key_prefix: {type: [string, "null"]}
+        expires_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        approval_request_id: {type: string}
+        rotated_from: {type: string}
+        revoked_at: {type: string, format: date-time}
+        revoke_reason: {type: string}
+        reveals: {type: object, properties: {last_revealed_at: {type: [string, "null"], format: date-time}, count_7d: {type: integer}}}
+    ApprovalSubmission:
+      type: object
+      additionalProperties: false
+      required: [kind, payload, reason]
+      properties:
+        kind: {type: string, enum: [quota_increase, new_key]}
+        reason: {type: string, minLength: 1, maxLength: 2000}
+        payload:
+          description: quota_increase 为 {extra_micros_per_day, days}（days 1–30）；new_key 为 {models, validity_days（1–30）, budget_policy, purpose}，评测用的 allow_strategy_override 只在 dev 模式下接受
+          type: object
+    Decision:
+      type: object
+      additionalProperties: false
+      properties:
+        comment: {type: string, maxLength: 2000}
+        reason: {type: string, maxLength: 2000, description: 驳回时必填}
+        step: {type: integer, description: 页面上看到的步骤号；与当前步骤不一致时返回 409}
+    ApprovalRequest:
+      type: object
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [quota_increase, new_key]}
+        requester_id: {type: string}
+        requester_name: {type: string}
+        department_id: {type: string}
+        team_id: {type: string}
+        team_name: {type: string}
+        payload: {type: object}
+        amount_micros: {type: integer, description: 提额总额 = 每天增加额 × 天数；新 Key 为 0}
+        reason: {type: string}
+        status: {type: string, enum: [pending, approved, rejected, cancelled]}
+        current_step: {type: integer}
+        total_steps: {type: integer}
+        result: {type: object, description: 生效结果（覆盖记录或新 Key 的 grant id）}
+        created_at: {type: string, format: date-time}
+        decided_at: {type: string, format: date-time}
+        can_decide: {type: boolean}
+        can_cancel: {type: boolean}
+        requester_usage: {type: object, description: 只给审批人看：申请人今天与近 7 天的用量}
+        steps:
+          type: array
+          items:
+            type: object
+            properties:
+              step_no: {type: integer}
+              level: {type: integer, enum: [1, 2, 3]}
+              scope_kind: {type: string, enum: [team, department, enterprise]}
+              scope_id: {type: string}
+              decision: {type: string, enum: [approved, rejected]}
+              decided_by: {type: string}
+              comment: {type: string}
+              decided_at: {type: string, format: date-time}
+    TeamUsage:
+      type: object
+      properties:
+        team_id: {type: string, description: 空字符串表示部门里不属于任何团队的人}
+        team_name: {type: string}
+        department_id: {type: string}
+        days: {type: array, items: {$ref: "#/components/schemas/DayUsage"}}
+        members: {type: array, items: {type: object, properties: {principal_id: {type: string}, name: {type: string}, days: {type: array, items: {$ref: "#/components/schemas/DayUsage"}}}}}
+    AdminKeys:
+      type: object
+      properties:
+        quota_day: {type: string}
+        summary: {type: object, additionalProperties: {type: integer}}
+        items: {type: array, items: {type: object, description: 人员、停用状态、今天的额度使用与 Key}}
+        tasks: {type: array, items: {type: object, description: 签发中或失败的机器人任务}}
+    Anomalies:
+      type: object
+      properties:
+        days: {type: integer}
+        since: {type: string, format: date-time}
+        counts: {type: object, additionalProperties: {type: integer}}
+        titles: {type: object, additionalProperties: {type: string}}
+        order: {type: array, items: {type: string}}
+        recent: {type: array, items: {type: object}}
+        truncated: {type: boolean, description: 候选请求超过扫描上限时为 true}
+    Reason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 2000}
     Trace:
       type: object
       properties:
         jev_request_id: {type: string}
         grant_id: {type: [string, "null"]}
         principal_id: {type: [string, "null"]}
+        team_id: {type: [string, "null"], description: 请求时人员所在团队的快照}
         department_id: {type: [string, "null"]}
         received_at: {type: string, format: date-time}
         endpoint: {type: string}
@@ -391,6 +577,8 @@ components:
         cost_micros: {type: [integer, "null"]}
         settlement_state: {type: [string, "null"]}
         completed_at: {type: [string, "null"], format: date-time}
+        explanation: {$ref: "#/components/schemas/Explanation"}
+      description: strategy、route_source、route_reason、desired_tier、fallbacks 只返回给 developer 与 admin
     TracePage:
       type: object
       properties:
@@ -398,6 +586,7 @@ components:
         next_cursor: {type: [string, "null"]}
     TraceDetail:
       type: object
+      description: candidates、jev、jev_content_sent、jev_chars_sent、routing_cost_micros 只返回给 developer 与 admin；attempts 中的 bifrost_log_id / bifrost_log_url 只返回给 ai_admin、developer 与 admin
       properties:
         trace: {$ref: "#/components/schemas/Trace"}
         candidates:

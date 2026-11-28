@@ -137,12 +137,8 @@ func TestCrashMidStreamIsRecovered(t *testing.T) {
 	}
 
 	proc = start()
-	_, app := api("alice", "POST", "/applications", map[string]any{"models": []string{"mockllm/cheap-mini"}, "budget_micros": 1_000_000,
-		"validity_seconds": 3600, "reason": "crash test"})
-	_, approved := api("bob", "POST", "/applications/"+app["id"].(string)+"/approve", map[string]any{})
-	grantID := approved["grant"].(map[string]any)["id"].(string)
-	_, revealed := api("alice", "POST", "/grants/"+grantID+"/reveal", nil)
-	key := revealed["key"].(string)
+	_ = api
+	_, key := waitDefaultKey(t, base, tokens["alice"])
 
 	body, _ := json.Marshal(map[string]any{"model": "mockllm/cheap-mini", "stream": true,
 		"messages": []any{map[string]any{"role": "user", "content": "[[mock:tokens=5]][[mock:hang]] 请回答"}}})

@@ -26,7 +26,6 @@ type Config struct {
 	TraceToken    string
 	Strategies    []string
 	Models        []string // 评测 grant 的模型范围
-	BudgetMicros  int64
 	MaxTokens     int
 	SettleTimeout time.Duration
 	HTTP          *http.Client
@@ -186,9 +185,6 @@ func Run(ctx context.Context, cfg Config, items []Item) (*Results, error) {
 	if cfg.SettleTimeout <= 0 {
 		cfg.SettleTimeout = 30 * time.Second
 	}
-	if cfg.BudgetMicros <= 0 {
-		cfg.BudgetMicros = 40_000_000
-	}
 	c := &client{cfg: cfg}
 	res := &Results{Strategies: cfg.Strategies, DatasetSize: len(items), StartedAt: cfg.Now().UTC(), Models: map[string]ModelInfo{}}
 
@@ -245,28 +241,34 @@ func Run(ctx context.Context, cfg Config, items []Item) (*Results, error) {
 	return res, nil
 }
 
+// setupGrant 申请一个允许覆盖路由策略的评测 Key（只有 dev 模式接受），由审批人通过后等它签发完成并查看。
+// 评测 Key 与其他 Key 一样不设上限，花费受申请人的每日额度约束（计划 003 的 KTD5）。
 func (c *client) setupGrant(ctx context.Context, scope []string) (string, string, error) {
-	var app struct {
+	var req struct {
 		ID string `json:"id"`
 	}
-	if _, err := c.api(ctx, c.cfg.ApplicantToken, "POST", "/applications", map[string]any{
-		"models": scope, "budget_micros": c.cfg.BudgetMicros, "validity_seconds": 86400, "budget_policy": "downgrade",
-		"reason": "jevctl eval：四策略对比（合成数据集，mock provider）", "allow_strategy_override": true,
-	}, &app); err != nil {
-		return "", "", fmt.Errorf("apply for the evaluation grant (jevgw must run with JEV_DEV_MODE=1): %w", err)
+	if _, err := c.api(ctx, c.cfg.ApplicantToken, "POST", "/approval-requests", map[string]any{
+		"kind": "new_key", "reason": "jevctl eval：四策略对比（合成数据集，mock provider）",
+		"payload": map[string]any{"models": scope, "validity_days": 1, "budget_policy": "downgrade",
+			"purpose": "路由评测", "allow_strategy_override": true},
+	}, &req); err != nil {
+		return "", "", fmt.Errorf("request the evaluation key (jevgw must run with JEV_DEV_MODE=1): %w", err)
 	}
 	var approved struct {
-		Grant struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
-		} `json:"grant"`
+		Status string `json:"status"`
+		Result struct {
+			GrantID string `json:"grant_id"`
+		} `json:"result"`
 	}
-	if _, err := c.api(ctx, c.cfg.ApproverToken, "POST", "/applications/"+app.ID+"/approve", map[string]any{"comment": "eval"}, &approved); err != nil {
-		return "", "", fmt.Errorf("approve the evaluation grant: %w", err)
+	if _, err := c.api(ctx, c.cfg.ApproverToken, "POST", "/approval-requests/"+req.ID+"/approve", map[string]any{"comment": "eval"}, &approved); err != nil {
+		return "", "", fmt.Errorf("approve the evaluation key (the approver must be the applicant's team lead): %w", err)
 	}
-	gid := approved.Grant.ID
+	if approved.Status != "approved" || approved.Result.GrantID == "" {
+		return "", "", fmt.Errorf("the evaluation key request needs more approval levels (status %s); use a one-level request", approved.Status)
+	}
+	gid := approved.Result.GrantID
 	deadline := c.cfg.Now().Add(30 * time.Second)
-	for status := approved.Grant.Status; status != "active"; {
+	for status := ""; status != "active"; {
 		if c.cfg.Now().After(deadline) {
 			return "", "", fmt.Errorf("evaluation grant %s did not become active (status %s)", gid, status)
 		}

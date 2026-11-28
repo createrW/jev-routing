@@ -28,17 +28,8 @@ func TestNoRouteBypassesTheLedger(t *testing.T) {
 	}
 	env := apptest.Start(t, apptest.Options{})
 	api := env.BaseURL + "/jev/api/v1"
-	var app, approved, revealed map[string]any
-	_, _, data := call(t, "POST", api+"/applications", env.Tokens["alice"], map[string]any{
-		"models": []string{"mockllm/cheap-mini", "mockllm/std-plus", "mockllm/strong-pro"}, "budget_micros": 10_000_000,
-		"validity_seconds": 3600, "reason": "route enumeration"})
-	json.Unmarshal(data, &app)
-	_, _, data = call(t, "POST", api+"/applications/"+app["id"].(string)+"/approve", env.Tokens["bob"], map[string]any{})
-	json.Unmarshal(data, &approved)
-	gid := approved["grant"].(map[string]any)["id"].(string)
-	_, _, data = call(t, "POST", api+"/grants/"+gid+"/reveal", env.Tokens["alice"], nil)
-	json.Unmarshal(data, &revealed)
-	key := revealed["key"].(string)
+	_ = api
+	_, key := apptest.DefaultKey(t, env.BaseURL, env.Tokens["alice"])
 
 	routes := env.App.Gateway.Server.Router.List()
 	type target struct{ method, path string }

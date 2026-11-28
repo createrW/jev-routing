@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"jevrouting/internal/approval"
 	"jevrouting/internal/ledger"
 	"jevrouting/internal/pricing"
 	"jevrouting/internal/store"
@@ -40,8 +41,7 @@ func (c *cp) seedUnknown(grantID, model string) string {
 
 func TestReconciliationEndpoints(t *testing.T) {
 	c := newCP(t)
-	_, out := c.approve("bob", c.apply("alice", "mockllm/std-plus"))
-	gid := grantOf(out)["id"].(string)
+	gid := c.defaultKey("alice")
 	r1 := c.seedUnknown(gid, "mockllm/std-plus")
 	r2 := c.seedUnknown(gid, "mockllm/std-plus")
 
@@ -116,24 +116,24 @@ func TestReconciliationEndpoints(t *testing.T) {
 
 func TestStrategyOverrideOnlyInDevMode(t *testing.T) {
 	c := newCP(t)
-	body := map[string]any{"models": []string{"mockllm/cheap-mini"}, "budget_micros": 1_000_000, "validity_seconds": 3600,
-		"reason": "评测", "allow_strategy_override": true}
-	if code, out, _ := c.call("alice", "POST", "/applications", body); code != 400 || errCode(out) != "invalid_request" {
+	body := map[string]any{"kind": "new_key", "reason": "评测", "payload": map[string]any{"models": []string{"mockllm/cheap-mini"},
+		"validity_days": 1, "purpose": "路由评测", "allow_strategy_override": true}}
+	if code, out, _ := c.call("alice", "POST", "/approval-requests", body); code != 400 || errCode(out) != "invalid_request" {
 		t.Fatalf("override outside dev mode: %d %v", code, out)
 	}
-	c.srv.d.DevMode = true
-	code, app, _ := c.call("alice", "POST", "/applications", body)
-	if code != 201 || app["allow_strategy_override"] != true {
-		t.Fatalf("override in dev mode: %d %v", code, app)
+	c.srv.d.Approvals = approval.New(c.st, c.led, approvalConfig(c.reg, true))
+	code, req, _ := c.call("alice", "POST", "/approval-requests", body)
+	if code != 201 {
+		t.Fatalf("override in dev mode: %d %v", code, req)
 	}
-	_, out := c.approve("bob", app["id"].(string))
-	if g := grantOf(out); g["allow_strategy_override"] != true || g["status"] != "active" {
-		t.Fatalf("grant must carry the override flag: %v", g)
+	if code, out, _ := c.call("erin", "POST", "/approval-requests/"+req["id"].(string)+"/approve", map[string]any{}); code != 200 {
+		t.Fatalf("approve: %d %v", code, out)
 	}
 	var flag int
-	c.st.R.QueryRow(`SELECT allow_strategy_override FROM grants WHERE id = ?`, grantOf(out)["id"]).Scan(&flag)
-	if flag != 1 {
-		t.Fatal("grants.allow_strategy_override not set")
+	var status string
+	c.st.R.QueryRow(`SELECT allow_strategy_override, status FROM grants WHERE approval_request_id = ?`, req["id"]).Scan(&flag, &status)
+	if flag != 1 || status != "active" {
+		t.Fatalf("the evaluation key must carry the override flag: flag %d status %s", flag, status)
 	}
 }
 
@@ -153,37 +153,36 @@ func TestIdempotencyKeyStore(t *testing.T) {
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)
 		return rec.Code, out, rec.Header()
 	}
-	body := map[string]any{"models": []string{"mockllm/cheap-mini"}, "budget_micros": 1_000_000, "validity_seconds": 3600, "reason": "幂等"}
-	code1, a1, h1 := post("alice", "/applications", "key-1", body)
-	code2, a2, h2 := post("alice", "/applications", "key-1", body)
+	body := map[string]any{"kind": "quota_increase", "payload": map[string]any{"extra_micros_per_day": 1_000_000, "days": 1}, "reason": "幂等"}
+	code1, a1, h1 := post("alice", "/approval-requests", "key-1", body)
+	code2, a2, h2 := post("alice", "/approval-requests", "key-1", body)
 	if code1 != 201 || code2 != 201 || a1["id"] != a2["id"] || h1.Get("Idempotent-Replayed") != "" || h2.Get("Idempotent-Replayed") != "true" {
 		t.Fatalf("replay: %d %d %v %v %v", code1, code2, a1["id"], a2["id"], h2)
 	}
-	var apps int
-	c.st.R.QueryRow(`SELECT count(*) FROM applications`).Scan(&apps)
-	if apps != 1 {
-		t.Fatalf("a replayed submission must not create a second application: %d", apps)
+	var reqs int
+	c.st.R.QueryRow(`SELECT count(*) FROM approval_requests`).Scan(&reqs)
+	if reqs != 1 {
+		t.Fatalf("a replayed submission must not create a second request: %d", reqs)
 	}
-	changed := map[string]any{"models": []string{"mockllm/cheap-mini"}, "budget_micros": 2_000_000, "validity_seconds": 3600, "reason": "幂等"}
-	if code, out, _ := post("alice", "/applications", "key-1", changed); code != 422 || errCode(out) != "idempotency_key_reused" {
+	changed := map[string]any{"kind": "quota_increase", "payload": map[string]any{"extra_micros_per_day": 2_000_000, "days": 1}, "reason": "幂等"}
+	if code, out, _ := post("alice", "/approval-requests", "key-1", changed); code != 422 || errCode(out) != "idempotency_key_reused" {
 		t.Fatalf("same key, different body: %d %v", code, out)
 	}
-	if code, _, _ := post("amy", "/applications", "key-1", body); code != 201 {
+	if code, _, _ := post("amy", "/approval-requests", "key-1", body); code != 201 {
 		t.Fatalf("keys are scoped per principal: %d", code)
 	}
-	if code, out, _ := post("alice", "/applications", strings.Repeat("k", 200), body); code != 400 {
+	if code, out, _ := post("alice", "/approval-requests", strings.Repeat("k", 200), body); code != 400 {
 		t.Fatalf("overlong key: %d %v", code, out)
 	}
 	// 校验失败（4xx）也会被保存并重放。
-	bad := map[string]any{"models": []string{"mockllm/nope"}, "budget_micros": 1, "validity_seconds": 1, "reason": "x"}
-	c1, _, _ := post("alice", "/applications", "key-bad", bad)
-	c2, _, h := post("alice", "/applications", "key-bad", bad)
+	bad := map[string]any{"kind": "quota_increase", "payload": map[string]any{"extra_micros_per_day": 1, "days": 0}, "reason": "x"}
+	c1, _, _ := post("alice", "/approval-requests", "key-bad", bad)
+	c2, _, h := post("alice", "/approval-requests", "key-bad", bad)
 	if c1 != 400 || c2 != 400 || h.Get("Idempotent-Replayed") != "true" {
 		t.Fatalf("4xx replay: %d %d %v", c1, c2, h)
 	}
-	// 领取 Key 不进入幂等存储。
-	_, out := c.approve("bob", a1["id"].(string))
-	gid := grantOf(out)["id"].(string)
+	// 查看 Key 不进入幂等存储。
+	gid := c.defaultKey("alice")
 	if code, _, _ := post("alice", "/grants/"+gid+"/reveal", "reveal-key", nil); code != 200 {
 		t.Fatalf("reveal: %d", code)
 	}
@@ -202,7 +201,7 @@ func TestIdempotencyKeyStore(t *testing.T) {
 func TestIdempotencyWriteBackSurvivesCancelledContext(t *testing.T) {
 	c := newCP(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	req := httptest.NewRequest("POST", APIPrefix+"/applications", strings.NewReader(`{}`)).WithContext(ctx)
+	req := httptest.NewRequest("POST", APIPrefix+"/approval-requests", strings.NewReader(`{}`)).WithContext(ctx)
 	p := store.Principal{ID: "alice"}
 	c.srv.idempotent(httptest.NewRecorder(), req, p, "cancel-key", func(w http.ResponseWriter, r *http.Request, _ store.Principal) {
 		cancel()

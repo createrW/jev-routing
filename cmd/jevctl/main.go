@@ -218,7 +218,7 @@ func runEval(args []string) int {
 	dataset := fs.String("dataset", "eval/dataset.jsonl", "synthetic dataset (JSONL)")
 	outDir := fs.String("out", "eval/out", "output directory for report.md / report.json / observations.json")
 	applicant := fs.String("applicant", "alice", "principal that applies for and uses the evaluation grant")
-	approver := fs.String("approver", "bob", "manager that approves the evaluation grant")
+	approver := fs.String("approver", "erin", "the applicant's team lead, who approves the evaluation key (one level)")
 	traceReader := fs.String("trace-reader", "devin", "developer or admin that reads routing details of the evaluation requests")
 	strategies := fs.String("strategies", strings.Join(eval.Strategies, ","), "comma-separated strategies")
 	if err := fs.Parse(args); err != nil {

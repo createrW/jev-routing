@@ -22,6 +22,7 @@ import (
 
 	"github.com/maximhq/bifrost/core/schemas"
 
+	"jevrouting/internal/approval"
 	"jevrouting/internal/bifrostadmin"
 	"jevrouting/internal/bifrostboot"
 	"jevrouting/internal/config"
@@ -180,8 +181,13 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	a.Reconciler = reconcile.New(st, a.Ledger, admin, nil, reconcile.Config{Grace: grace,
 		SweepThreshold: max(rc.ProviderRequestTimeout.D(), rc.StreamIdleTimeout.D(), rc.MaxStreamDuration.D()) + grace},
 		a.Plugin.Manager().Active, o.Logger)
+	approvals := approval.New(st, a.Ledger, approval.Config{
+		QuotaLevels: cfg.QuotaIncreaseLevels, NewKeyLevels: cfg.Approvals.NewKeyLevels, MaxPending: cfg.Approvals.MaxPendingPerPrincipal,
+		MaxRaiseDays: cfg.Quota.MaxRaiseDays, MaxExtraPerDayMicros: cfg.Quota.MaxExtraPerDayMicroUSD,
+		ModelEnabled: func(id string) bool { _, ok := reg.Get(id); return ok }, DevMode: o.DevMode,
+	})
 	a.Control = controlplane.New(controlplane.Deps{Store: st, Ledger: a.Ledger, Registry: reg, Robot: a.Robot, Reconciler: a.Reconciler,
-		Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger})
+		Approvals: approvals, Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger})
 	a.Gateway, err = bifrostboot.Boot(ctx, bifrostboot.BootOptions{
 		Registry: reg,
 		Config: bifrostboot.Options{AppDir: o.AppDir, ListenHost: o.ListenHost, ListenPort: o.ListenPort,

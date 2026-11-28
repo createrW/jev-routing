@@ -14,53 +14,55 @@ import (
 	"jevrouting/internal/store"
 )
 
+// budgetView 是 Key 的授权账户。v0.3 的 Key 不设上限（limit_micros 为 null），按人每天的额度见 /me/quota。
 type budgetView struct {
-	LimitMicros     int64 `json:"limit_micros"`
-	SettledMicros   int64 `json:"settled_micros"`
-	HeldMicros      int64 `json:"held_micros"`
-	ExcessMicros    int64 `json:"excess_micros"`
-	RemainingMicros int64 `json:"remaining_micros"`
+	LimitMicros     *int64 `json:"limit_micros"`
+	SettledMicros   int64  `json:"settled_micros"`
+	HeldMicros      int64  `json:"held_micros"`
+	ExcessMicros    int64  `json:"excess_micros"`
+	RemainingMicros *int64 `json:"remaining_micros"`
 }
 
 type grantView struct {
-	ID               string     `json:"id"`
-	ApplicationID    string     `json:"application_id"`
-	PrincipalID      string     `json:"principal_id"`
-	DepartmentID     string     `json:"department_id"`
-	Models           []string   `json:"models"`
-	BudgetPolicy     string     `json:"budget_policy"`
-	StrategyOverride bool       `json:"allow_strategy_override"`
-	Status           string     `json:"status"`
-	EffectiveStatus  string     `json:"effective_status"`
-	ExpiresAt        string     `json:"expires_at"`
-	KeyPrefix        *string    `json:"key_prefix"`
-	RevealState      string     `json:"reveal_state"`
-	RevealedAt       *string    `json:"revealed_at"`
-	RevokedAt        *string    `json:"revoked_at"`
-	RevokeReason     *string    `json:"revoke_reason"`
-	CreatedAt        string     `json:"created_at"`
-	VKName           string     `json:"vk_name"`
-	VKID             *string    `json:"vk_id,omitempty"` // 仅 ops / admin
-	Budget           budgetView `json:"budget"`
+	ID                string     `json:"id"`
+	Kind              string     `json:"kind"`
+	ApplicationID     *string    `json:"application_id,omitempty"`
+	ApprovalRequestID *string    `json:"approval_request_id,omitempty"`
+	PrincipalID       string     `json:"principal_id"`
+	DepartmentID      string     `json:"department_id"`
+	Models            []string   `json:"models"`
+	BudgetPolicy      string     `json:"budget_policy"`
+	StrategyOverride  bool       `json:"allow_strategy_override"`
+	Status            string     `json:"status"`
+	EffectiveStatus   string     `json:"effective_status"`
+	ExpiresAt         string     `json:"expires_at"`
+	KeyPrefix         *string    `json:"key_prefix"`
+	RevokedAt         *string    `json:"revoked_at"`
+	RevokeReason      *string    `json:"revoke_reason"`
+	CreatedAt         string     `json:"created_at"`
+	VKName            string     `json:"vk_name"`
+	VKID              *string    `json:"vk_id,omitempty"` // 仅 AI 管理员、开发人员与平台管理员
+	Budget            budgetView `json:"budget"`
 }
 
-const grantSelect = `SELECT g.id, g.application_id, g.principal_id, g.department_id, g.models_json, g.budget_policy, g.allow_strategy_override, g.status, g.expires_at,
-	g.key_prefix, g.reveal_state, g.revealed_at, g.revoked_at, g.revoke_reason, g.created_at, g.vk_name, g.vk_id,
-	coalesce(b.limit_micros, 0), b.settled_micros, b.held_micros, b.excess_micros
+const grantSelect = `SELECT g.id, g.kind, g.application_id, g.approval_request_id, g.principal_id, g.department_id, g.models_json, g.budget_policy,
+	g.allow_strategy_override, g.status, g.expires_at, g.key_prefix, g.revoked_at, g.revoke_reason, g.created_at, g.vk_name, g.vk_id,
+	b.limit_micros, b.settled_micros, b.held_micros, b.excess_micros
 	FROM grants g JOIN budget_accounts b ON b.id = 'grant:' || g.id`
 
 func (s *Server) scanGrant(row rowScanner, p store.Principal) (grantView, error) {
 	var v grantView
 	var modelsJSON string
 	var expires, created int64
-	var prefix, revokeReason, vkID sql.NullString
-	var revealed, revoked sql.NullInt64
+	var prefix, revokeReason, vkID, appID, approvalID sql.NullString
+	var revoked, limit sql.NullInt64
 	var override int
-	if err := row.Scan(&v.ID, &v.ApplicationID, &v.PrincipalID, &v.DepartmentID, &modelsJSON, &v.BudgetPolicy, &override, &v.Status, &expires,
-		&prefix, &v.RevealState, &revealed, &revoked, &revokeReason, &created, &v.VKName, &vkID,
-		&v.Budget.LimitMicros, &v.Budget.SettledMicros, &v.Budget.HeldMicros, &v.Budget.ExcessMicros); err != nil {
+	if err := row.Scan(&v.ID, &v.Kind, &appID, &approvalID, &v.PrincipalID, &v.DepartmentID, &modelsJSON, &v.BudgetPolicy, &override, &v.Status, &expires,
+		&prefix, &revoked, &revokeReason, &created, &v.VKName, &vkID,
+		&limit, &v.Budget.SettledMicros, &v.Budget.HeldMicros, &v.Budget.ExcessMicros); err != nil {
 		return v, err
 	}
+	v.ApplicationID, v.ApprovalRequestID = nstr(appID), nstr(approvalID)
 	if err := json.Unmarshal([]byte(modelsJSON), &v.Models); err != nil {
 		return v, err
 	}
@@ -72,9 +74,6 @@ func (s *Server) scanGrant(row rowScanner, p store.Principal) (grantView, error)
 	if prefix.Valid {
 		v.KeyPrefix = &prefix.String
 	}
-	if revealed.Valid {
-		v.RevealedAt = tsPtr(&revealed.Int64)
-	}
 	if revoked.Valid {
 		v.RevokedAt = tsPtr(&revoked.Int64)
 	}
@@ -84,8 +83,12 @@ func (s *Server) scanGrant(row rowScanner, p store.Principal) (grantView, error)
 	if vkID.Valid && canSeeBifrostLogs(p) {
 		v.VKID = &vkID.String
 	}
-	// 剩余额度按准入定义计算：limit − settled − held（KTD5 的严格准入不扣回 excess）。
-	v.Budget.RemainingMicros = max(v.Budget.LimitMicros-v.Budget.SettledMicros-v.Budget.HeldMicros, 0)
+	// 剩余额度按准入定义计算：limit − settled − held（KTD5 的严格准入不扣回 excess）；不设上限时为 null。
+	if limit.Valid {
+		l := limit.Int64
+		remaining := max(l-v.Budget.SettledMicros-v.Budget.HeldMicros, 0)
+		v.Budget.LimitMicros, v.Budget.RemainingMicros = &l, &remaining
+	}
 	return v, nil
 }
 
@@ -95,45 +98,6 @@ func (s *Server) loadGrant(ctx context.Context, id string, p store.Principal) (g
 		return v, store.ErrNotFound
 	}
 	return v, err
-}
-
-func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	var wh where
-	if !requestScopeOf(p).apply(&wh, "g.principal_id", "", "g.department_id") {
-		s.fail(w, r, errNoScope)
-		return
-	}
-	pg, err := parsePage(r)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	if st := r.URL.Query().Get("status"); st != "" {
-		wh.add("g.status = ?", st)
-	}
-	if pg.Cursor != "" {
-		wh.add("g.id < ?", pg.Cursor)
-	}
-	rows, err := s.d.Store.R.QueryContext(r.Context(), grantSelect+wh.sql()+` ORDER BY g.id DESC LIMIT ?`, append(wh.args, pg.Limit+1)...)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	defer rows.Close()
-	items := []grantView{}
-	for rows.Next() {
-		v, err := s.scanGrant(rows, p)
-		if err != nil {
-			s.fail(w, r, err)
-			return
-		}
-		items = append(items, v)
-	}
-	if err := rows.Err(); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, paged(items, pg.Limit, func(v grantView) string { return v.ID }))
 }
 
 func (s *Server) getGrant(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -210,5 +174,19 @@ func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request, p store.Pri
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"grant": g, "changed": changed})
+	// 撤销的是默认 Key 且这个人没有被停用：立即换发一个新的默认 Key（AE7），不必等下一轮开通。
+	replacement := []string{}
+	if changed && g.Kind == robot.KindDefault {
+		rep, err := s.d.Robot.ProvisionPrincipal(r.Context(), g.PrincipalID)
+		if err != nil {
+			s.warn("replace the default key of %s after revoking %s: %v (the next provisioning run will retry)", g.PrincipalID, id, err)
+		}
+		for _, gid := range rep.Issued {
+			replacement = append(replacement, gid)
+			if err := s.d.Robot.IssueNow(r.Context(), gid); err != nil {
+				s.warn("synchronous issue of grant %s failed, the robot will retry: %v", gid, err)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"grant": g, "changed": changed, "replacement": replacement})
 }

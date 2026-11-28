@@ -220,14 +220,11 @@ func (p *jevgwProc) api(who, method, path string, body any) map[string]any {
 	return out
 }
 
-// issueKey 走一遍申请、审批、领取，返回可用的 Key。
+// issueKey 等 alice 的默认 Key 自动签发好，查看并返回它。
 func (p *jevgwProc) issueKey() string {
 	p.t.Helper()
-	app := p.api("alice", "POST", "/applications", map[string]any{"models": []string{"mockllm/cheap-mini"}, "budget_micros": 1_000_000,
-		"validity_seconds": 3600, "reason": "shutdown test"})
-	approved := p.api("bob", "POST", "/applications/"+app["id"].(string)+"/approve", map[string]any{})
-	revealed := p.api("alice", "POST", "/grants/"+approved["grant"].(map[string]any)["id"].(string)+"/reveal", nil)
-	return revealed["key"].(string)
+	_, key := waitDefaultKey(p.t, p.base, p.tokens["alice"])
+	return key
 }
 
 // stuckStream 发起一个卡在 provider 上的流式请求，等到第一段内容已经交付给客户端，返回它的请求 ID。

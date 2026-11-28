@@ -11,8 +11,7 @@ var routingDetailKeys = []string{"candidates", "jev", "jev_content_sent", "jev_c
 
 func TestTraceFieldsAreFilteredByRole(t *testing.T) {
 	c := newCP(t)
-	_, out := c.approve("bob", c.apply("alice", "mockllm/cheap-mini"))
-	ga := grantOf(out)["id"].(string)
+	ga := c.defaultKey("alice")
 	r1, _ := c.seedRequest(ga, "alice", "platform", "mockllm/cheap-mini", 50)
 
 	cases := []struct {
@@ -77,12 +76,9 @@ func TestTraceFieldsAreFilteredByRole(t *testing.T) {
 
 func TestRequestScopeFollowsTheOrganisation(t *testing.T) {
 	c := newCP(t)
-	_, out := c.approve("bob", c.apply("alice"))
-	ga := grantOf(out)["id"].(string)
-	_, out = c.approve("bob", c.apply("amy"))
-	gm := grantOf(out)["id"].(string)
-	_, out = c.approve("dan", c.apply("carol"))
-	gc := grantOf(out)["id"].(string)
+	ga := c.defaultKey("alice")
+	gm := c.defaultKey("amy")
+	gc := c.defaultKey("carol")
 	rAlice, _ := c.seedRequest(ga, "alice", "platform", "mockllm/cheap-mini", 10) // infra
 	rAmy, _ := c.seedRequest(gm, "amy", "platform", "mockllm/cheap-mini", 10)     // web
 	rCarol, _ := c.seedRequest(gc, "carol", "research", "mockllm/cheap-mini", 10) // nlp
@@ -176,7 +172,7 @@ func TestMeReturnsCapabilitiesForEachRole(t *testing.T) {
 		t.Errorf("executive reveal: %d %v", code, out)
 	}
 	// 不属于部门的人不是 AI 用户：个人接口由处理函数拒绝。
-	if code, out, _ := c.call("frank", "POST", "/applications", map[string]any{}); code != 403 || errCode(out) != "not_ai_user" {
+	if code, out, _ := c.call("frank", "POST", "/approval-requests", map[string]any{}); code != 403 || errCode(out) != "not_ai_user" {
 		t.Errorf("finance without department applying: %d %v", code, out)
 	}
 }

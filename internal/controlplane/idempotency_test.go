@@ -13,7 +13,7 @@ import (
 )
 
 func idemRequest() *http.Request {
-	return httptest.NewRequest("POST", APIPrefix+"/applications", strings.NewReader(`{}`))
+	return httptest.NewRequest("POST", APIPrefix+"/approval-requests", strings.NewReader(`{}`))
 }
 
 func idemState(t *testing.T, c *cp, key string) (state string, rows int) {
@@ -76,7 +76,7 @@ func TestIdempotencyWriteBackAfterSlowHandler(t *testing.T) {
 func TestIdempotencyStaleProcessingIsTakenOver(t *testing.T) {
 	c := newCP(t)
 	p := store.Principal{ID: "alice"}
-	route := "POST " + APIPrefix + "/applications"
+	route := "POST " + APIPrefix + "/approval-requests"
 	sum := sha256.Sum256([]byte(route + "\n" + `{}`))
 	insert := func(key string, ageMillis int64) {
 		now := store.Millis(c.srv.d.Now())

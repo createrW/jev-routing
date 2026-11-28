@@ -1,4 +1,5 @@
-// Package controlplane 提供 /jev/api/v1：申请与审批、grant 管理、请求追踪与部门成本（U13、KTD11）。
+// Package controlplane 提供 /jev/api/v1：按角色分工的企业 AI 门户（计划 003）——个人的额度、用量、Key 与申请，
+// 分级审批与团队用量，AI 管理员的 Key 分配与异常处理，请求追踪、对账、审计与部门成本。
 //
 // 鉴权使用每个 principal 的 bearer token（只在内存中保留哈希）；角色与可见性集中在 roles.go。
 // 所有响应带 Cache-Control: no-store；请求体拒绝未知字段。
@@ -12,11 +13,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"jevrouting/internal/approval"
 	"jevrouting/internal/config"
 	"jevrouting/internal/ledger"
 	"jevrouting/internal/models"
@@ -37,6 +40,10 @@ type Robot interface {
 	RevokeNow(ctx context.Context, grantID string) error
 	RequestRevocation(ctx context.Context, grantID string, actor robot.Actor, reason string) (bool, error)
 	Reveal(ctx context.Context, grantID, principalID string) (string, error)
+	RevealHistories(ctx context.Context, grantIDs []string) (map[string]robot.RevealHistory, error)
+	Suspend(ctx context.Context, principalID string, actor robot.Actor, reason string) (robot.SuspendResult, error)
+	Reprovision(ctx context.Context, principalID string, actor robot.Actor, reason string) ([]string, error)
+	ProvisionPrincipal(ctx context.Context, principalID string) (robot.ProvisionReport, error)
 }
 
 // Reconciler 是控制面手动触发对账所需的能力。
@@ -47,6 +54,7 @@ type Reconciler interface {
 
 // Logger 是控制面使用的日志接口。
 type Logger interface {
+	Info(msg string, args ...any)
 	Warn(msg string, args ...any)
 }
 
@@ -59,6 +67,11 @@ type Deps struct {
 	Reconciler Reconciler
 	Policy     config.Policy
 	Tokens     *Tokens
+	// Approvals 是分级审批引擎（计划 003 的 KTD7）。
+	Approvals *approval.Engine
+	// HeavyConcurrency 与 HeavyTimeout 限制重查询（成本、用量、异常、审计、开发者看板）：默认 4 个并发、10 秒（KTD15）。
+	HeavyConcurrency int
+	HeavyTimeout     time.Duration
 	// DevMode 为 true 时允许申请评测用的 allow_strategy_override grant（KTD11、KTD16）。
 	DevMode bool
 	// Location 是企业时区（每日额度与用量按它划分日期）；为空时用 UTC。
@@ -74,6 +87,8 @@ type Server struct {
 	routes []string
 	// allowed 记录每条路由声明的允许角色（"METHOD /jev/api/v1/..." → 角色集合），供矩阵测试核对。
 	allowed map[string]roleSet
+	// heavy 是重查询共享的并发名额。
+	heavy chan struct{}
 }
 
 // New 创建控制面并注册路由。
@@ -81,26 +96,46 @@ func New(d Deps) *Server {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	s := &Server{d: d, mux: http.NewServeMux(), allowed: map[string]roleSet{}}
+	if d.HeavyConcurrency <= 0 {
+		d.HeavyConcurrency = 4
+	}
+	if d.HeavyTimeout <= 0 {
+		d.HeavyTimeout = 10 * time.Second
+	}
+	s := &Server{d: d, mux: http.NewServeMux(), allowed: map[string]roleSet{}, heavy: make(chan struct{}, d.HeavyConcurrency)}
+	// 身份与个人页面（AI 用户）。
 	s.route("GET", "/me", everyone, s.me)
 	s.route("GET", "/models", everyone, s.listModels)
-	s.route("POST", "/applications", aiUserRoles, s.createApplication)
-	s.route("GET", "/applications", everyone, s.listApplications)
-	s.route("GET", "/applications/{id}", everyone, s.getApplication)
-	s.route("POST", "/applications/{id}/approve", rolesOf(roleDeptHead), s.approveApplication)
-	s.route("POST", "/applications/{id}/reject", rolesOf(roleDeptHead), s.rejectApplication)
-	s.route("GET", "/grants", everyone, s.listGrants)
-	s.route("GET", "/grants/{id}", everyone, s.getGrant)
+	s.route("GET", "/me/quota", aiUserRoles, s.myQuota)
+	s.route("GET", "/me/usage", aiUserRoles, s.myUsage)
+	s.route("GET", "/me/keys", aiUserRoles, s.myKeys)
 	s.route("POST", "/grants/{id}/reveal", aiUserRoles, s.revealGrant)
-	s.route("POST", "/grants/{id}/revoke", opsRoles, s.revokeGrant)
+	// 分级审批。
+	s.route("POST", "/approval-requests", aiUserRoles, s.submitApproval)
+	s.route("GET", "/approval-requests", everyone, s.listApprovals)
+	s.route("GET", "/approval-requests/{id}", everyone, s.getApproval)
+	s.route("POST", "/approval-requests/{id}/approve", approverRoles, s.approveRequest)
+	s.route("POST", "/approval-requests/{id}/reject", approverRoles, s.rejectRequest)
+	s.route("POST", "/approval-requests/{id}/cancel", aiUserRoles, s.cancelRequest)
+	// 管理层的团队用量。
+	s.heavyRoute("GET", "/usage/teams", teamUsageRoles, s.teamUsage)
+	// 请求追踪（范围与字段按角色）。
 	s.route("GET", "/requests", everyone, s.listRequests)
 	s.route("GET", "/requests/{id}", everyone, s.getRequest)
-	s.route("GET", "/costs/departments", costRoles, s.departmentCosts)
+	// Key 与企业 AI 管理员。
+	s.route("GET", "/grants/{id}", everyone, s.getGrant)
+	s.route("POST", "/grants/{id}/revoke", opsRoles, s.revokeGrant)
+	s.heavyRoute("GET", "/admin/keys", opsRoles, s.adminKeys)
+	s.route("POST", "/admin/principals/{id}/suspend", opsRoles, s.suspendPrincipal)
+	s.route("POST", "/admin/principals/{id}/reprovision", opsRoles, s.reprovisionPrincipal)
+	s.heavyRoute("GET", "/admin/anomalies", opsRoles, s.anomalies)
 	s.route("GET", "/reconciliation", opsRoles, s.listReconciliation)
 	s.route("POST", "/reconciliation/run", opsRoles, s.runReconciliation)
 	s.route("POST", "/reconciliation/{id}/accept", opsRoles, s.acceptItem)
 	s.route("POST", "/reconciliation/{id}/adjust", opsRoles, s.adjustItem)
-	s.route("GET", "/audit", opsRoles, s.listAudit)
+	s.heavyRoute("GET", "/audit", opsRoles, s.listAudit)
+	// 财务。
+	s.heavyRoute("GET", "/costs/departments", costRoles, s.departmentCosts)
 	s.mux.HandleFunc(APIPrefix+"/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
@@ -124,7 +159,94 @@ func (s *Server) RouteRoles() map[string][]string {
 	return out
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+// requestIDRe 是可以沿用的传入请求 ID：只允许字母、数字与 ._-，最长 64 个字符（防止日志注入，KTD15）。
+var requestIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// HeaderRequestID 是控制面请求 ID 的请求头与响应头。
+const HeaderRequestID = "X-Request-Id"
+
+type ctxKey int
+
+const ctxRequestInfo ctxKey = 1
+
+// requestInfo 是一个控制面请求在处理过程中积累的信息（访问日志用）。
+type requestInfo struct {
+	id        string
+	principal string
+}
+
+func infoOf(r *http.Request) *requestInfo {
+	if ri, ok := r.Context().Value(ctxRequestInfo).(*requestInfo); ok {
+		return ri
+	}
+	return &requestInfo{}
+}
+
+// statusRecorder 记录响应状态码。
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusRecorder) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusRecorder) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// ServeHTTP 给每个控制面请求一个请求 ID（合法的传入 ID 沿用，否则重新生成），写进响应头与访问日志（KTD15）。
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !strings.HasPrefix(r.URL.Path, APIPrefix+"/") {
+		s.mux.ServeHTTP(w, r)
+		return
+	}
+	id := r.Header.Get(HeaderRequestID)
+	if !requestIDRe.MatchString(id) {
+		id = store.NewID()
+	}
+	ri := &requestInfo{id: id}
+	w.Header().Set(HeaderRequestID, id)
+	rec := &statusRecorder{ResponseWriter: w}
+	start := time.Now()
+	s.mux.ServeHTTP(rec, r.WithContext(context.WithValue(r.Context(), ctxRequestInfo, ri)))
+	if s.d.Logger != nil {
+		status := rec.status
+		if status == 0 {
+			status = http.StatusOK
+		}
+		principal := ri.principal
+		if principal == "" {
+			principal = "-"
+		}
+		s.d.Logger.Info("[controlplane] %s %s status=%d duration_ms=%d principal=%s request_id=%s",
+			r.Method, r.URL.Path, status, time.Since(start).Milliseconds(), principal, id)
+	}
+}
+
+// heavyRoute 注册一条重查询路由：与其他重查询共享并发名额，名额用尽时立即返回 503 与 Retry-After，处理时限为 HeavyTimeout。
+func (s *Server) heavyRoute(method, path string, allowed roleSet, h handlerFunc) {
+	s.route(method, path, allowed, func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		select {
+		case s.heavy <- struct{}{}:
+		default:
+			w.Header().Set("Retry-After", "2")
+			s.fail(w, r, errf(http.StatusServiceUnavailable, "busy", "too many heavy queries are running; retry shortly"))
+			return
+		}
+		defer func() { <-s.heavy }()
+		ctx, cancel := context.WithTimeout(r.Context(), s.d.HeavyTimeout)
+		defer cancel()
+		h(w, r.WithContext(ctx), p)
+	})
+}
 
 type handlerFunc func(w http.ResponseWriter, r *http.Request, p store.Principal)
 
@@ -149,6 +271,7 @@ func (s *Server) route(method, path string, allowed roleSet, h handlerFunc) {
 		if !ok {
 			return
 		}
+		infoOf(r).principal = p.ID
 		if !allowed[p.Role] {
 			s.fail(w, r, errForbidden)
 			return
@@ -241,9 +364,14 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, errNotFound.Code, errNotFound.Message)
 	case errors.Is(err, store.ErrBusy):
+		w.Header().Set("Retry-After", "1")
 		writeError(w, http.StatusServiceUnavailable, "busy", "the database is busy, retry shortly")
+	case errors.Is(err, context.DeadlineExceeded):
+		w.Header().Set("Retry-After", "2")
+		writeError(w, http.StatusServiceUnavailable, "timeout", "the query took too long; narrow the range or retry shortly")
 	default:
-		s.warn("%s %s: %v", r.Method, r.URL.Path, err)
+		// 5xx 的日志带同一个请求 ID，方便按响应头里的 ID 查日志。
+		s.warn("%s %s request_id=%s: %v", r.Method, r.URL.Path, infoOf(r).id, err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal error")
 	}
 }

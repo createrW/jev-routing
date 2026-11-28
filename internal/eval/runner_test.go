@@ -33,7 +33,7 @@ func TestRunFourStrategiesOnInProcessStack(t *testing.T) {
 		}
 	}
 	res, err := Run(context.Background(), Config{BaseURL: env.BaseURL, MockURL: env.MockURL,
-		ApplicantToken: env.Tokens["alice"], ApproverToken: env.Tokens["bob"], TraceToken: env.Tokens["devin"]}, items)
+		ApplicantToken: env.Tokens["alice"], ApproverToken: env.Tokens["erin"], TraceToken: env.Tokens["devin"]}, items)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestRunWithCapabilityFloorOff(t *testing.T) {
 		return out
 	}})
 	res, err := Run(context.Background(), Config{BaseURL: env.BaseURL, MockURL: env.MockURL,
-		ApplicantToken: env.Tokens["alice"], ApproverToken: env.Tokens["bob"], TraceToken: env.Tokens["devin"]}, []Item{{ID: "tools-01", Prompt: "帮我查询订单 A1024 的物流状态。", Tier: "std", Tools: true}})
+		ApplicantToken: env.Tokens["alice"], ApproverToken: env.Tokens["erin"], TraceToken: env.Tokens["devin"]}, []Item{{ID: "tools-01", Prompt: "帮我查询订单 A1024 的物流状态。", Tier: "std", Tools: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
