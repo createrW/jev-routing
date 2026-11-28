@@ -92,3 +92,4 @@
 | 组织与人员变更 | 改在配置文件里，需要重启 jevgw（没有热加载）；从移出配置到其 Key 被撤销之间有窗口，紧急情况用 AI 管理员的“停用”（立即生效）。AI 管理员可以停用任何人员（包括其他管理角色），本版只记审计、不设额外限制。 |
 | v0.2 留下的配置项 | `policy.max_grant_budget_micro_usd`、`policy.max_grant_validity` 与 `policy.default_budget_policy` 只做校验、不再生效：v0.3 的 Key 不设预算上限，新 Key 申请的有效期固定为 1–30 天，默认 Key 的有效期见 `provisioning.default_key_validity`，降档策略见 `provisioning.default_budget_policy`。配置解码是严格模式，删掉这些字段会让旧配置无法启动，所以暂时保留；写错值仍会在启动时报错。 |
 | 本版记录但没有处理的审计问题 | 幂等记录的租约没有持有者标识；`reconcile.max_stream_duration` 没有被强制执行；示例配置无条件启用 mock provider；Host 白名单不可配置，放在 TLS 终结点之后不可用；追踪、审计与幂等记录没有保留策略；迁移只前进（有迁移前快照，没有自动回滚命令）；漂移清扫逐个 Key 串行调用 Bifrost；认证失败只记录日志、不限流；Jev 外发过滤不识别个人信息。 |
+| 收尾评审提出、留到后续版本的问题 | 以下三条超出了本次评审的独立验证预算或置信度不足，没有核实也没有修改：`docs/api/inference.md` 没有写 403 `no_daily_quota` 与 429 / 503 的 `Retry-After`；团队范围的用量统计（`internal/ledger/quota.go`）与其他范围的去重口径可能不一致；智能助手消息旁的时间没有标注时区。迁移快照生成后不做完整性检查，也没有用 v0.2 二进制实际演练过回滚。 |
