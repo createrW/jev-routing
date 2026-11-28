@@ -58,10 +58,28 @@ func (l *Ledger) Admit(ctx context.Context, req AdmitRequest) (*Admission, error
 		case g.Status != "active":
 			return ErrGrantNotActive
 		}
-		accounts, err := loadPathAccounts(ctx, tx, req.GrantID, g.DepartmentID)
+		// 每日额度（KTD1）：授权所属人员当天的额度账户排在路径账户的最前面，放不下时优先报告它。
+		p, err := loadPrincipal(ctx, tx, g.PrincipalID)
 		if err != nil {
 			return err
 		}
+		switch {
+		case !p.Active || p.Suspended:
+			return ErrPrincipalInactive
+		case p.DepartmentID == "":
+			return ErrNoDepartment
+		}
+		nowMs := store.Millis(now)
+		day := l.QuotaDay(now)
+		quota, err := l.ensureQuotaAccount(ctx, tx, g.PrincipalID, p, day, nowMs)
+		if err != nil {
+			return err
+		}
+		path, err := loadPathAccounts(ctx, tx, req.GrantID, g.DepartmentID)
+		if err != nil {
+			return err
+		}
+		accounts := append([]AccountBalance{quota}, path...)
 
 		chosen, considered := -1, 0
 		var first *BudgetInsufficientError
@@ -76,8 +94,12 @@ func (l *Ledger) Admit(ctx context.Context, req AdmitRequest) (*Admission, error
 			considered++
 			if a := firstNotFitting(accounts, c.ReserveMicros); a != nil {
 				if first == nil {
-					first = &BudgetInsufficientError{AccountID: a.ID, LimitMicros: *a.LimitMicros, SettledMicros: a.SettledMicros,
-						HeldMicros: a.HeldMicros, RemainingMicros: a.Remaining()}
+					first = &BudgetInsufficientError{AccountID: a.ID, Kind: AccountKind(a.ID), LimitMicros: *a.LimitMicros,
+						SettledMicros: a.SettledMicros, HeldMicros: a.HeldMicros, RemainingMicros: a.Remaining()}
+					if first.Kind == AccountQuota {
+						first.QuotaDay = day
+						first.ResetAt, _ = l.ResetAt(day)
+					}
 				}
 				continue
 			}
@@ -102,12 +124,12 @@ func (l *Ledger) Admit(ctx context.Context, req AdmitRequest) (*Admission, error
 			ids[i] = a.ID
 		}
 		acctJSON, _ := json.Marshal(ids)
-		nowMs := store.Millis(now)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO reservations
-			(id, grant_id, department_id, accounts_json, state, reserve_micros, route_json, prompt_tokens_est, max_output_tokens, tail_allowance_tokens, created_at, updated_at)
-			VALUES (?, ?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?)`,
+			(id, grant_id, department_id, accounts_json, state, reserve_micros, route_json, prompt_tokens_est, max_output_tokens, tail_allowance_tokens,
+			 principal_id, team_id, quota_day, created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'held', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			req.ReservationID, req.GrantID, g.DepartmentID, string(acctJSON), c.ReserveMicros, string(route),
-			req.PromptTokensEst, req.MaxOutputTokens, req.TailAllowanceTokens, nowMs, nowMs); err != nil {
+			req.PromptTokensEst, req.MaxOutputTokens, req.TailAllowanceTokens, g.PrincipalID, nullStr(p.TeamID), day, nowMs, nowMs); err != nil {
 			if store.IsUnique(err) {
 				return ErrReservationExists
 			}
@@ -125,7 +147,7 @@ func (l *Ledger) Admit(ctx context.Context, req AdmitRequest) (*Admission, error
 			a.HeldMicros += c.ReserveMicros
 		}
 		adm = &Admission{ReservationID: req.ReservationID, Chosen: c, ChosenIndex: chosen,
-			Downgraded: c.Tier != req.DesiredTier, DepartmentID: g.DepartmentID, Accounts: accounts}
+			Downgraded: c.Tier != req.DesiredTier, DepartmentID: g.DepartmentID, TeamID: p.TeamID, QuotaDay: day, Accounts: accounts}
 		return nil
 	})
 	if err != nil {

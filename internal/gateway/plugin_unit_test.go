@@ -315,7 +315,8 @@ func TestConcurrentFinalizeTriggersSettleOnce(t *testing.T) {
 		}
 	}
 	var settles int
-	u.st.R.QueryRow(`SELECT count(*) FROM ledger_entries WHERE kind = 'settle'`).Scan(&settles)
+	// 每个预留在每个路径账户上各有一条结算分录；只数授权账户上的（额度账户上的一一对应）。
+	u.st.R.QueryRow(`SELECT count(*) FROM ledger_entries WHERE kind = 'settle' AND account_id LIKE 'grant:%'`).Scan(&settles)
 	if settles != 20 {
 		t.Fatalf("%d settle entries for 20 requests", settles)
 	}
@@ -551,7 +552,7 @@ func TestFinalizeRetriesWhileTheDatabaseIsBusy(t *testing.T) {
 		t.Fatalf("finalize returned before the lock was released (%v): the busy path was not exercised", time.Since(start))
 	}
 	var settles int
-	if err := u.st.R.QueryRow(`SELECT count(*) FROM ledger_entries WHERE kind = 'settle' AND reservation_id = ?`, id).Scan(&settles); err != nil || settles != 1 {
+	if err := u.st.R.QueryRow(`SELECT count(*) FROM ledger_entries WHERE kind = 'settle' AND reservation_id = ? AND account_id LIKE 'grant:%'`, id).Scan(&settles); err != nil || settles != 1 {
 		t.Fatalf("settle entries = %d (%v), want exactly 1", settles, err)
 	}
 	u.verify()

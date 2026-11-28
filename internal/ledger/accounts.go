@@ -15,13 +15,18 @@ func GrantAccountID(grantID string) string { return "grant:" + grantID }
 // DepartmentAccountID 返回部门预算账户 id。
 func DepartmentAccountID(deptID string) string { return "dept:" + deptID }
 
-// CreateGrantAccount 在调用方事务中为 grant 创建预算账户（审批事务内调用）。
-func CreateGrantAccount(ctx context.Context, tx *sql.Tx, grantID string, limitMicros int64, nowMillis int64) error {
-	if limitMicros < 0 {
-		return fmt.Errorf("ledger: negative grant limit")
+// CreateGrantAccount 在调用方事务中为 grant 创建预算账户（签发事务内调用）。limitMicros 为 nil 表示不设上限：
+// v0.3 的默认 Key 与申请所得的 Key 都不设上限，每日额度是按人封顶的唯一手段（KTD5）。
+func CreateGrantAccount(ctx context.Context, tx *sql.Tx, grantID string, limitMicros *int64, nowMillis int64) error {
+	var limit any
+	if limitMicros != nil {
+		if *limitMicros < 0 {
+			return fmt.Errorf("ledger: negative grant limit")
+		}
+		limit = *limitMicros
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO budget_accounts (id, owner_kind, owner_id, limit_micros, created_at, updated_at)
-		VALUES (?, 'grant', ?, ?, ?, ?)`, GrantAccountID(grantID), grantID, limitMicros, nowMillis, nowMillis)
+		VALUES (?, 'grant', ?, ?, ?, ?)`, GrantAccountID(grantID), grantID, limit, nowMillis, nowMillis)
 	return err
 }
 

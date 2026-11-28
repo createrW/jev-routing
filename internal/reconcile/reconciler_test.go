@@ -389,7 +389,7 @@ func TestConcurrentReconcilersTakeEffectOnce(t *testing.T) { // AE6
 			t.Fatalf("%s settled %d, want %d", id, v, want)
 		}
 	}
-	if n := e.count(`SELECT count(*) FROM ledger_entries WHERE kind = 'provisional'`); n != 2 {
+	if n := e.count(`SELECT count(*) FROM ledger_entries WHERE kind = 'provisional' AND account_id LIKE 'grant:%'`); n != 2 {
 		t.Fatalf("provisional entries = %d, want exactly 2", n)
 	}
 	e.verify()

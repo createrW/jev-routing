@@ -139,7 +139,8 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.Ledger = ledger.New(st, nil)
+	a.Ledger = ledger.New(st, nil).WithQuota(ledger.QuotaConfig{DailyBaseMicros: cfg.Quota.DailyBaseMicroUSD,
+		MaxExtraPerDayMicros: cfg.Quota.MaxExtraPerDayMicroUSD, Location: cfg.Location()})
 	a.Plugin = gateway.New(gateway.Deps{
 		Store: st, Ledger: a.Ledger, Registry: reg, Router: router.New(cls, cfg.Router, cfg.Jev),
 		Policy: policy.Settings{MaxFallbacks: cfg.Policy.MaxFallbacks, DefaultMaxOutputTokens: int64(cfg.Policy.DefaultMaxOutputTokens),

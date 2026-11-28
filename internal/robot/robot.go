@@ -131,7 +131,8 @@ func EnqueueIssue(ctx context.Context, tx *sql.Tx, g NewGrant, now time.Time) er
 		g.ID, g.ApplicationID, g.PrincipalID, g.DepartmentID, string(models), g.BudgetPolicy, override, store.Millis(g.ExpiresAt), VKName(g.ID), ms, ms); err != nil {
 		return err
 	}
-	if err := ledger.CreateGrantAccount(ctx, tx, g.ID, g.LimitMicros, ms); err != nil {
+	limit := g.LimitMicros
+	if err := ledger.CreateGrantAccount(ctx, tx, g.ID, &limit, ms); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, kind, grant_id, status, next_attempt_at, created_at, updated_at)

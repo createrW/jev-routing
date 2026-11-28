@@ -307,18 +307,26 @@ func TestRegisterAttemptRules(t *testing.T) {
 func TestCreateGrantAccount(t *testing.T) {
 	f := newFixture(t, 10_000)
 	f.addGrant("g-2", "app-2", 1, PolicyDowngrade) // 先建一个占位账户，再验证重复创建被拒绝
-	err := f.st.WriteTx(f.ctx, func(tx *sql.Tx) error { return CreateGrantAccount(f.ctx, tx, "g-2", 5000, 0) })
+	limit := int64(5000)
+	err := f.st.WriteTx(f.ctx, func(tx *sql.Tx) error { return CreateGrantAccount(f.ctx, tx, "g-2", &limit, 0) })
 	if err == nil {
 		t.Fatal("duplicate grant account must be rejected")
 	}
 	f.exec(`INSERT INTO applications (id, applicant_id, department_id, models_json, budget_micros, validity_seconds, budget_policy, reason, status, created_at, updated_at)
 		VALUES ('app-3', 'alice', 'platform', '[]', 1, 1, 'downgrade', 'r', 'approved', 0, 0)`)
-	if err := f.st.WriteTx(f.ctx, func(tx *sql.Tx) error { return CreateGrantAccount(f.ctx, tx, "g-3", 5000, 0) }); err != nil {
+	if err := f.st.WriteTx(f.ctx, func(tx *sql.Tx) error { return CreateGrantAccount(f.ctx, tx, "g-3", &limit, 0) }); err != nil {
 		t.Fatal(err)
 	}
 	b, err := f.l.Balance(f.ctx, "grant:g-3")
 	if err != nil || b.LimitMicros == nil || *b.LimitMicros != 5000 || b.HeldMicros != 0 {
 		t.Fatalf("balance = %+v err %v", b, err)
+	}
+	// 不设上限的授权账户（v0.3 的默认 Key 与申请所得的 Key，KTD5）。
+	if err := f.st.WriteTx(f.ctx, func(tx *sql.Tx) error { return CreateGrantAccount(f.ctx, tx, "g-4", nil, 0) }); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := f.l.Balance(f.ctx, "grant:g-4"); err != nil || b.LimitMicros != nil {
+		t.Fatalf("unlimited balance = %+v err %v", b, err)
 	}
 }
 
@@ -429,7 +437,8 @@ func TestDepartmentAccountOnPath(t *testing.T) {
 	f := newFixture(t, 10_000)
 	f.exec(`INSERT INTO budget_accounts (id, owner_kind, owner_id, limit_micros, created_at, updated_at) VALUES ('dept:platform', 'department', 'platform', NULL, 0, 0)`)
 	a := f.mustAdmit("r1", cheapCand(100))
-	if len(a.Accounts) != 2 {
+	// 路径账户：当天的额度账户（排在最前）、授权账户、部门账户。
+	if len(a.Accounts) != 3 || a.Accounts[0].ID != "quota:alice:2026-11-27" || a.Accounts[1].ID != "grant:g-1" || a.Accounts[2].ID != "dept:platform" {
 		t.Fatalf("accounts on path = %+v", a.Accounts)
 	}
 	f.register("r1", 0, "mockllm/cheap-mini")

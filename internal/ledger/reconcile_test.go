@@ -104,8 +104,8 @@ func TestProvisionalWithReportedFallback(t *testing.T) {
 	if res.SettledMicros != 130+10740 {
 		t.Fatalf("settled = %d", res.SettledMicros)
 	}
-	if n := f.count(`SELECT count(*) FROM ledger_entries WHERE reservation_id = 'r1' AND kind = 'settle'`); n != 1 {
-		t.Fatalf("settle entries = %d", n)
+	if n := f.count(`SELECT count(*) FROM ledger_entries WHERE reservation_id = 'r1' AND kind = 'settle' AND account_id = 'grant:g-1'`); n != 1 {
+		t.Fatalf("settle entries on the grant account = %d", n)
 	}
 	f.verifyClean()
 }

@@ -43,16 +43,18 @@ const (
 
 // Ledger 是账本服务。
 type Ledger struct {
-	st  *store.Store
-	now func() time.Time
+	st    *store.Store
+	now   func() time.Time
+	quota QuotaConfig
 }
 
-// New 创建 Ledger；now 是账本时钟（准入时判断 grant 过期也用它），为 nil 时使用 store 的时钟。
+// New 创建 Ledger；now 是账本时钟（准入时判断 grant 过期、额度日期也用它），为 nil 时使用 store 的时钟。
+// 每日额度使用 DefaultQuota，启动时用 WithQuota 换成配置的值。
 func New(st *store.Store, now func() time.Time) *Ledger {
 	if now == nil {
 		now = st.Now
 	}
-	return &Ledger{st: st, now: func() time.Time { return now().UTC() }}
+	return &Ledger{st: st, now: func() time.Time { return now().UTC() }, quota: DefaultQuota()}
 }
 
 // ChainAttempt 是已批准链中的一个 attempt 及其准入时的价格快照。
@@ -109,7 +111,10 @@ type Admission struct {
 	// Downgraded 为 true 表示选中的候选不在期望档位（budget_downgrade）。
 	Downgraded   bool
 	DepartmentID string
-	Accounts     []AccountBalance
+	// TeamID 与 QuotaDay 是准入时的团队快照与额度日期（KTD2）。
+	TeamID   string
+	QuotaDay string
+	Accounts []AccountBalance
 }
 
 // AttemptEvidence 是一个 attempt 的终态证据（KTD6 终态矩阵的输入）。
