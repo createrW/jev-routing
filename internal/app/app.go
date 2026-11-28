@@ -38,6 +38,7 @@ import (
 	"jevrouting/internal/robot"
 	"jevrouting/internal/router"
 	"jevrouting/internal/store"
+	"jevrouting/internal/support"
 )
 
 // EnvJevAPIKey 是真实 Jev（jev.mode=real）的 API key 环境变量。
@@ -76,6 +77,8 @@ type App struct {
 	Registry   *models.Registry
 	// DevStatus 是开发者看板（问答机器人在启动时注册它的意图评测结果）。
 	DevStatus *devstatus.Overview
+	// Support 是问答机器人与转人工。
+	Support *support.Service
 
 	opts    Options
 	cancel  context.CancelFunc
@@ -193,9 +196,21 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		ModelEnabled: func(id string) bool { _, ok := reg.Get(id); return ok }, DevMode: o.DevMode,
 	})
 	a.DevStatus = devstatus.New(a.devSources(cls, tokens, len(missing), adminUser != "" && adminPass != "", defaultModels))
+	// 问答机器人（计划 003 的 KTD12）：规则识别意图、用系统数据作答；启动时用内嵌数据集评测意图识别并登记到开发者看板。
+	raise := make([]support.LevelThreshold, 0, len(cfg.Approvals.QuotaIncreaseLevels))
+	for _, th := range cfg.Approvals.QuotaIncreaseLevels {
+		raise = append(raise, support.LevelThreshold{UpToMicros: th.UpToMicroUSD, Levels: th.Levels})
+	}
+	a.Support = support.NewService(st, support.NewAnswerer(support.AnswererConfig{Store: st, Ledger: a.Ledger, Approvals: approvals,
+		Registry: reg, Location: cfg.Location(), RaiseLevels: raise, MaxRaiseDays: cfg.Quota.MaxRaiseDays}), 20, nil)
+	intentEval := support.EvaluateEmbedded()
+	a.DevStatus.Register("support_intents", func() any { return intentEval })
+	if intentEval.Status != "ok" || intentEval.Accuracy < 0.9 || intentEval.HandoffMissed > 0 {
+		o.Logger.Warn("support intent evaluation below the bar: status=%s accuracy=%.2f handoff_missed=%d", intentEval.Status, intentEval.Accuracy, intentEval.HandoffMissed)
+	}
 	a.Control = controlplane.New(controlplane.Deps{Store: st, Ledger: a.Ledger, Registry: reg, Robot: a.Robot, Reconciler: a.Reconciler,
 		Approvals: approvals, Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger,
-		DevStatus: a.DevStatus})
+		DevStatus: a.DevStatus, Support: a.Support})
 	a.Gateway, err = bifrostboot.Boot(ctx, bifrostboot.BootOptions{
 		Registry: reg,
 		Config: bifrostboot.Options{AppDir: o.AppDir, ListenHost: o.ListenHost, ListenPort: o.ListenPort,
@@ -439,8 +454,31 @@ func (a *App) startBackground() {
 			defer a.bgWG.Done()
 			a.Reconciler.Run(ctx, a.Config.Reconcile.SweepInterval.D())
 		}()
+		a.bgWG.Add(1)
+		go func() {
+			defer a.bgWG.Done()
+			a.purgeSupport(ctx)
+		}()
 		a.Robot.Run(ctx, a.opts.RobotInterval)
 	}()
+}
+
+// purgeSupport 按配置的保留天数删除过期的问答消息：启动时一次，之后每小时一次（计划 003 的 KTD12）。
+func (a *App) purgeSupport(ctx context.Context) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := a.Support.Purge(ctx, a.Config.Support.MessageRetentionDays); err != nil && ctx.Err() == nil {
+			a.opts.Logger.Warn("purge support messages: %v", err)
+		} else if n > 0 {
+			a.opts.Logger.Info("purged %d support message(s) older than %d days", n, a.Config.Support.MessageRetentionDays)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func waitReady(ctx context.Context, url string) bool {

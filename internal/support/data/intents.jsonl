@@ -1,0 +1,62 @@
+{"text": "你好", "intent": "greeting"}
+{"text": "在吗？", "intent": "greeting"}
+{"text": "hello", "intent": "greeting"}
+{"text": "Hi there", "intent": "greeting"}
+{"text": "今天的额度还剩多少？", "intent": "quota_today"}
+{"text": "我今天还能用多少钱", "intent": "quota_today"}
+{"text": "我的 AI 余额是多少", "intent": "quota_today"}
+{"text": "How much quota do I have left today?", "intent": "quota_today"}
+{"text": "what is my remaining balance", "intent": "quota_today"}
+{"text": "额度什么时候刷新", "intent": "quota_today"}
+{"text": "我刚才的请求为什么被拒了", "intent": "why_rejected"}
+{"text": "调用失败了，返回 402 是什么意思", "intent": "why_rejected"}
+{"text": "为什么我的请求报错", "intent": "why_rejected"}
+{"text": "请求 01a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b 怎么回事", "intent": "why_rejected"}
+{"text": "01a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b", "intent": "why_rejected"}
+{"text": "Why was my request rejected?", "intent": "why_rejected"}
+{"text": "I got a 429 error", "intent": "why_rejected"}
+{"text": "my key is not working", "intent": "why_rejected"}
+{"text": "突然用不了了", "intent": "why_rejected"}
+{"text": "怎么提额", "intent": "how_raise"}
+{"text": "额度不够用怎么办", "intent": "how_raise"}
+{"text": "我想申请更多额度", "intent": "how_raise"}
+{"text": "能不能临时加点额度，这周要跑评测", "intent": "how_raise"}
+{"text": "How do I increase my quota?", "intent": "how_raise"}
+{"text": "I need more quota for this week", "intent": "how_raise"}
+{"text": "我的申请批了吗", "intent": "request_status"}
+{"text": "提额申请审批到哪一步了", "intent": "request_status"}
+{"text": "查一下我的申请进度", "intent": "request_status"}
+{"text": "What is the status of my request?", "intent": "request_status"}
+{"text": "Has my request been approved?", "intent": "request_status"}
+{"text": "我的 key 在哪里看", "intent": "view_key"}
+{"text": "怎么复制我的 API key", "intent": "view_key"}
+{"text": "我找不到 key 了", "intent": "view_key"}
+{"text": "Where is my key?", "intent": "view_key"}
+{"text": "show my API key", "intent": "view_key"}
+{"text": "我想再要一个 key", "intent": "new_key"}
+{"text": "怎么申请新的 key", "intent": "new_key"}
+{"text": "项目需要另一个 key", "intent": "new_key"}
+{"text": "Can I get another key for a new project?", "intent": "new_key"}
+{"text": "how do I request a new key", "intent": "new_key"}
+{"text": "有哪些模型可以用", "intent": "models"}
+{"text": "模型价格是多少", "intent": "models"}
+{"text": "支持什么模型", "intent": "models"}
+{"text": "Which models are available?", "intent": "models"}
+{"text": "what is the pricing", "intent": "models"}
+{"text": "我这周用了多少", "intent": "usage"}
+{"text": "最近几天花了多少钱", "intent": "usage"}
+{"text": "看一下我的使用情况", "intent": "usage"}
+{"text": "How much have I used this week?", "intent": "usage"}
+{"text": "show my spending history", "intent": "usage"}
+{"text": "转人工", "intent": "handoff"}
+{"text": "我要找人工客服", "intent": "handoff"}
+{"text": "帮我联系管理员", "intent": "handoff"}
+{"text": "机器人答不了，转人工处理吧", "intent": "handoff"}
+{"text": "能不能让真人来看看我的额度问题", "intent": "handoff"}
+{"text": "I want to talk to a human", "intent": "handoff"}
+{"text": "please escalate this to support staff", "intent": "handoff"}
+{"text": "客服在吗，我的 key 用不了", "intent": "handoff"}
+{"text": "公司的报销流程是什么", "intent": "unknown"}
+{"text": "帮我写一首诗", "intent": "unknown"}
+{"text": "人工智能会取代程序员吗", "intent": "unknown"}
+{"text": "what's the weather today", "intent": "unknown"}

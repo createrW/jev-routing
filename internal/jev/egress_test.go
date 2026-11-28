@@ -51,3 +51,21 @@ func TestPrepareState(t *testing.T) {
 		t.Errorf("rune-safe truncation = %q %v", got, err)
 	}
 }
+
+func TestRedactReplacesCredentialsAndKeepsTheRest(t *testing.T) {
+	in := "我的 key 是 sk-bf-AbCdEf0123456789xyz，密码 password=hunter2hunter2，请求 01a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b 为什么失败"
+	out, n := Redact(in)
+	if n != 2 || strings.Contains(out, "sk-bf-") || strings.Contains(out, "hunter2") || !strings.Contains(out, RedactedMarker) {
+		t.Fatalf("redacted = %q (%d)", out, n)
+	}
+	if !strings.Contains(out, "01a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b") || !strings.Contains(out, "为什么失败") {
+		t.Fatalf("redaction must keep request ids and ordinary text: %q", out)
+	}
+	long := "token " + strings.Repeat("aB3", 20)
+	if out, n := Redact(long); n != 1 || strings.Contains(out, "aB3aB3") {
+		t.Fatalf("long random string: %q (%d)", out, n)
+	}
+	if out, n := Redact("今天额度还剩多少？"); n != 0 || out != "今天额度还剩多少？" {
+		t.Fatalf("plain text changed: %q (%d)", out, n)
+	}
+}

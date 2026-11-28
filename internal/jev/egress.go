@@ -65,6 +65,29 @@ func LooksSensitive(s string) bool {
 	return false
 }
 
+// RedactedMarker 替换被去除的疑似密钥。
+const RedactedMarker = "[已去除疑似密钥]"
+
+// Redact 用与外发预过滤相同的密钥与凭证特征替换文本中的命中部分（问答机器人保存问题前去敏，计划 003 的 KTD12），
+// 返回替换后的文本与替换次数。只识别密钥类特征，不识别个人信息。
+func Redact(s string) (string, int) {
+	n := 0
+	for _, re := range sensitivePatterns {
+		s = re.ReplaceAllStringFunc(s, func(string) string {
+			n++
+			return RedactedMarker
+		})
+	}
+	s = longRandomRe.ReplaceAllStringFunc(s, func(m string) string {
+		if strings.ContainsAny(m, "0123456789") && strings.ToLower(m) != m && strings.ToUpper(m) != m {
+			n++
+			return RedactedMarker
+		}
+		return m
+	})
+	return s, n
+}
+
 // ValidateEgress 校验真实 Jev 的出口地址：非 dev 模式下必须是 https 且主机在白名单内（KTD8）。
 func ValidateEgress(baseURL string, allowlist []string, devMode bool) error {
 	u, err := url.Parse(baseURL)

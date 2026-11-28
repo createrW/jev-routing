@@ -24,6 +24,7 @@ import (
 	"jevrouting/internal/reconcile"
 	"jevrouting/internal/robot"
 	"jevrouting/internal/store"
+	"jevrouting/internal/support"
 )
 
 // memAdmin 是内存中的 Bifrost admin（控制面测试只需要签发、读取与停用）。
@@ -184,7 +185,8 @@ func newCP(t *testing.T) *cp {
 	rb := robot.New(st, admin, nil, robot.Config{Provision: robot.ProvisionConfig{DefaultModels: defaultModels, DefaultValidity: 365 * 24 * time.Hour,
 		BudgetPolicy: "downgrade"}}, nil)
 	appr := approval.New(st, led, approvalConfig(reg, false))
-	srv := New(Deps{Store: st, Ledger: led, Registry: reg, Robot: rb, Reconciler: rec, Approvals: appr, Policy: pol, Tokens: toks})
+	sup := support.NewService(st, support.NewAnswerer(support.AnswererConfig{Store: st, Ledger: led, Approvals: appr, Registry: reg}), 20, nil)
+	srv := New(Deps{Store: st, Ledger: led, Registry: reg, Robot: rb, Reconciler: rec, Approvals: appr, Policy: pol, Tokens: toks, Support: sup})
 	return &cp{t: t, st: st, led: led, admin: admin, reg: reg, robot: rb, appr: appr, srv: srv, now: time.Now()}
 }
 

@@ -355,6 +355,68 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "503": {$ref: "#/components/responses/Busy"}
+  /jev/api/v1/support/ask:
+    post:
+      summary: 向智能助手提问（AI 用户）：规则识别意图、用自己的系统数据作答；答不了时提供转人工
+      description: 问题先去掉疑似密钥（与 Jev 外发过滤相同的特征）并截断到 500 字再保存；去敏不识别个人信息，请不要输入个人信息与业务敏感内容。每人每分钟最多 20 个问题。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [question], properties: {thread_id: {type: string, description: 继续已有的会话}, question: {type: string, minLength: 1}}}
+      responses:
+        "200": {description: 回答, content: {application/json: {schema: {$ref: "#/components/schemas/SupportAnswer"}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {description: 会话不存在或不是自己的, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "429": {description: 提问太频繁（带 Retry-After）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /jev/api/v1/support/threads:
+    get:
+      summary: 自己最近的会话（含消息与转人工记录）
+      responses:
+        "200": {description: 会话列表, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/SupportThread"}}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /jev/api/v1/support/threads/{id}/escalate:
+    post:
+      summary: 把自己的会话转人工（同一会话重复转人工返回已有记录）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, properties: {note: {type: string, maxLength: 2000}}}
+      responses:
+        "200": {description: 转人工记录, content: {application/json: {schema: {$ref: "#/components/schemas/SupportEscalation"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /jev/api/v1/admin/support:
+    get:
+      summary: 问答运营（AI 管理员 / 平台管理员）：近 N 天的问答统计、转人工队列与最近的会话；重查询
+      parameters:
+        - {name: days, in: query, schema: {type: integer, minimum: 1, maximum: 31, default: 7}}
+      responses:
+        "200": {description: 运营看板, content: {application/json: {schema: {$ref: "#/components/schemas/SupportAdmin"}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/Busy"}
+  /jev/api/v1/admin/support/escalations/{id}/handoff:
+    post:
+      summary: 把转人工记录标记为已转交（填写外部工单系统的编号，带审计）；人工处理在另一个系统里进行
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, properties: {external_ref: {type: string, maxLength: 200}, note: {type: string, maxLength: 2000}}}
+      responses:
+        "200": {description: 已转交, content: {application/json: {schema: {$ref: "#/components/schemas/SupportEscalation"}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {description: 已经转交过, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
 components:
   securitySchemes:
     principalToken: {type: http, scheme: bearer}
@@ -567,6 +629,48 @@ components:
         settings: {type: object, description: 已脱敏的配置开关}
         security: {type: object, description: dev 模式、是否只监听回环、TLS、允许的 Host、CSP、token 加载数与缺失数、各凭据是否已配置}
         evals: {type: object, description: routing 与 support_intents 两个评测分区}
+    SupportAnswer:
+      type: object
+      properties:
+        thread_id: {type: string}
+        question: {type: string, description: 去敏、截断后保存的问题}
+        intent: {type: string, enum: [greeting, quota_today, why_rejected, how_raise, request_status, view_key, new_key, models, usage, handoff, unknown]}
+        text: {type: string}
+        answered: {type: boolean, description: false 表示答不了或员工要求转人工}
+        offer_handoff: {type: boolean}
+        actions: {type: array, items: {type: object, properties: {label: {type: string}, href: {type: string, description: 控制台路由}}}}
+    SupportThread:
+      type: object
+      properties:
+        id: {type: string}
+        principal_id: {type: string}
+        status: {type: string, enum: [open, escalated]}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+        messages: {type: array, items: {type: object, properties: {id: {type: integer}, role: {type: string, enum: [user, bot]}, text: {type: string}, intent: {type: string}, answered: {type: boolean}, created_at: {type: string, format: date-time}}}}
+        escalation: {$ref: "#/components/schemas/SupportEscalation"}
+    SupportEscalation:
+      type: object
+      properties:
+        id: {type: string}
+        thread_id: {type: string}
+        principal_id: {type: string}
+        status: {type: string, enum: [pending, handed_off]}
+        note: {type: string}
+        external_ref: {type: string}
+        created_at: {type: string, format: date-time}
+        handed_off_at: {type: string, format: date-time}
+        handed_off_by: {type: string}
+    SupportAdmin:
+      type: object
+      properties:
+        days: {type: integer}
+        questions: {type: integer}
+        answered: {type: integer}
+        by_intent: {type: object, additionalProperties: {type: integer}}
+        pending_escalations: {type: integer}
+        escalations: {type: array, items: {$ref: "#/components/schemas/SupportEscalation"}}
+        recent_threads: {type: array, items: {$ref: "#/components/schemas/SupportThread"}}
     Reason:
       type: object
       additionalProperties: false
