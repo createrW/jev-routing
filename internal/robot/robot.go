@@ -71,6 +71,105 @@ type Robot struct {
 	// reported 记录本进程内已审计过的漂移问题，避免每轮清扫重复写审计。
 	reported sync.Map
 	reveals  *ratelimit.Limiter
+	// status 是后台循环的最近结果（开发者看板与就绪检查，计划 003 的 KTD11）。
+	statusMu sync.Mutex
+	status   loopStatus
+}
+
+// loopStatus 是后台循环的最近结果。
+type loopStatus struct {
+	LastLoop      time.Time
+	LastSweep     time.Time
+	LastProvision ProvisionReport
+	ProvisionErr  string
+	LastDrift     SweepReport
+	DriftErr      string
+	Running       bool
+}
+
+func (r *Robot) updateStatus(f func(*loopStatus)) {
+	r.statusMu.Lock()
+	defer r.statusMu.Unlock()
+	f(&r.status)
+}
+
+// Status 是机器人的只读状态（开发者看板）。
+type Status struct {
+	Running       bool            `json:"running"`
+	LastLoopAt    *time.Time      `json:"last_loop_at"`
+	LastSweepAt   *time.Time      `json:"last_sweep_at"`
+	LastProvision ProvisionCounts `json:"last_provision"`
+	ProvisionErr  string          `json:"provision_error,omitempty"`
+	LastDrift     SweepReport     `json:"last_drift"`
+	DriftErr      string          `json:"drift_error,omitempty"`
+	// Pending 是各类待处理任务数；OldestPendingSeconds 是最旧任务已等待的秒数；Failing 是至少失败过一次的待处理任务数。
+	Pending              map[string]int `json:"pending"`
+	OldestPendingSeconds int64          `json:"oldest_pending_seconds"`
+	Failing              int            `json:"failing"`
+}
+
+// ProvisionCounts 是一轮开通与回收的数量。
+type ProvisionCounts struct {
+	Issued  int `json:"issued"`
+	Revoked int `json:"revoked"`
+}
+
+// Running 报告后台循环是否在运行（就绪检查）。
+func (r *Robot) Running() bool {
+	r.statusMu.Lock()
+	defer r.statusMu.Unlock()
+	return r.status.Running
+}
+
+// LastLoop 返回后台循环最近一次运行的时刻（还没运行过时为零值），供就绪检查使用。
+func (r *Robot) LastLoop() time.Time {
+	r.statusMu.Lock()
+	defer r.statusMu.Unlock()
+	return r.status.LastLoop
+}
+
+// Status 返回后台循环的最近结果与队列情况（只读）。
+func (r *Robot) Status(ctx context.Context) (Status, error) {
+	r.statusMu.Lock()
+	ls := r.status
+	r.statusMu.Unlock()
+	out := Status{Running: ls.Running, LastProvision: ProvisionCounts{Issued: len(ls.LastProvision.Issued), Revoked: len(ls.LastProvision.Revoked)},
+		ProvisionErr: ls.ProvisionErr, LastDrift: ls.LastDrift, DriftErr: ls.DriftErr, Pending: map[string]int{"issue_vk": 0, "revoke_vk": 0}}
+	if !ls.LastLoop.IsZero() {
+		t := ls.LastLoop
+		out.LastLoopAt = &t
+	}
+	if !ls.LastSweep.IsZero() {
+		t := ls.LastSweep
+		out.LastSweepAt = &t
+	}
+	rows, err := r.st.R.QueryContext(ctx, `SELECT kind, count(*), coalesce(min(created_at), 0), coalesce(sum(attempts > 0), 0)
+		FROM outbox WHERE status = 'pending' GROUP BY kind`)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	oldest := int64(0)
+	for rows.Next() {
+		var kind string
+		var n, failing int
+		var created int64
+		if err := rows.Scan(&kind, &n, &created, &failing); err != nil {
+			return out, err
+		}
+		out.Pending[kind] = n
+		out.Failing += failing
+		if created > 0 && (oldest == 0 || created < oldest) {
+			oldest = created
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return out, err
+	}
+	if oldest > 0 {
+		out.OldestPendingSeconds = int64(r.now().Sub(store.FromMillis(oldest)).Seconds())
+	}
+	return out, nil
 }
 
 // New 创建机器人。
@@ -415,6 +514,8 @@ func (r *Robot) Run(ctx context.Context, interval time.Duration) {
 	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
+	r.updateStatus(func(s *loopStatus) { s.Running = true })
+	defer r.updateStatus(func(s *loopStatus) { s.Running = false })
 	var lastSweep time.Time
 	for {
 		sweep := time.Since(lastSweep) >= r.cfg.SweepInterval
@@ -423,22 +524,38 @@ func (r *Robot) Run(ctx context.Context, interval time.Duration) {
 			if _, err := r.ExpireGrants(ctx); err != nil && ctx.Err() == nil {
 				r.warn("expire grants: %v", err)
 			}
-			if _, err := r.Provision(ctx); err != nil && ctx.Err() == nil {
+			rep, err := r.Provision(ctx)
+			if err != nil && ctx.Err() == nil {
 				r.warn("provision: %v", err)
 			}
+			r.updateStatus(func(s *loopStatus) {
+				s.LastProvision, s.ProvisionErr = rep, errString(err)
+			})
 		}
 		if _, err := r.ProcessOutbox(ctx); err != nil && ctx.Err() == nil {
 			r.warn("process outbox: %v", err)
 		}
 		if sweep {
-			if _, err := r.DriftSweep(ctx); err != nil && ctx.Err() == nil {
+			rep, err := r.DriftSweep(ctx)
+			if err != nil && ctx.Err() == nil {
 				r.warn("drift sweep: %v", err)
 			}
+			now := r.now()
+			r.updateStatus(func(s *loopStatus) { s.LastDrift, s.DriftErr, s.LastSweep = rep, errString(err), now })
 		}
+		now := r.now()
+		r.updateStatus(func(s *loopStatus) { s.LastLoop = now })
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 		}
 	}
+}
+
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }

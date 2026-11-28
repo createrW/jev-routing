@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	"jevrouting/internal/bifrostboot"
 	"jevrouting/internal/config"
 	"jevrouting/internal/controlplane"
+	"jevrouting/internal/devstatus"
 	"jevrouting/internal/gateway"
 	"jevrouting/internal/jev"
 	"jevrouting/internal/ledger"
@@ -57,6 +59,8 @@ type Options struct {
 	BaseURLOverrides map[string]string
 	// RobotInterval 是机器人 outbox 的轮询间隔。
 	RobotInterval time.Duration
+	// EvalReportPath 是开发者看板展示的路由评测报告（jevctl eval 的 report.json）。
+	EvalReportPath string
 }
 
 // App 是装配好的 jevgw。
@@ -70,6 +74,8 @@ type App struct {
 	Control    *controlplane.Server
 	Config     *config.Config
 	Registry   *models.Registry
+	// DevStatus 是开发者看板（问答机器人在启动时注册它的意图评测结果）。
+	DevStatus *devstatus.Overview
 
 	opts    Options
 	cancel  context.CancelFunc
@@ -186,14 +192,16 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		MaxRaiseDays: cfg.Quota.MaxRaiseDays, MaxExtraPerDayMicros: cfg.Quota.MaxExtraPerDayMicroUSD,
 		ModelEnabled: func(id string) bool { _, ok := reg.Get(id); return ok }, DevMode: o.DevMode,
 	})
+	a.DevStatus = devstatus.New(a.devSources(cls, tokens, len(missing), adminUser != "" && adminPass != "", defaultModels))
 	a.Control = controlplane.New(controlplane.Deps{Store: st, Ledger: a.Ledger, Registry: reg, Robot: a.Robot, Reconciler: a.Reconciler,
-		Approvals: approvals, Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger})
+		Approvals: approvals, Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger,
+		DevStatus: a.DevStatus})
 	a.Gateway, err = bifrostboot.Boot(ctx, bifrostboot.BootOptions{
 		Registry: reg,
 		Config: bifrostboot.Options{AppDir: o.AppDir, ListenHost: o.ListenHost, ListenPort: o.ListenPort,
 			BaseURLOverrides: o.BaseURLOverrides, ProviderRequestTimeout: cfg.Reconcile.ProviderRequestTimeout.D(),
 			StreamIdleTimeout: cfg.Reconcile.StreamIdleTimeout.D()},
-		Version: o.Version, Logger: o.Logger, DevMode: o.DevMode, JevHandler: a.Control,
+		Version: o.Version, Logger: o.Logger, DevMode: o.DevMode, JevHandler: a.Control, Ready: a.ready,
 		Plugins: []bifrostboot.Plugin{{Plugin: a.Plugin, Placement: schemas.PluginPlacementPreBuiltin, Order: 0}},
 	})
 	if err != nil {
@@ -222,6 +230,107 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	}
 	ok = true
 	return a, nil
+}
+
+// ready 是就绪检查（/jev/readyz，计划 003 的 KTD15）：数据库可读、机器人循环最近在运行、对账器已启动。
+func (a *App) ready(ctx context.Context) (bool, map[string]string) {
+	checks := map[string]string{"database": "ok", "robot": "ok", "reconciler": "ok"}
+	ok := true
+	pctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	var one int
+	if err := a.Store.R.QueryRowContext(pctx, `SELECT 1`).Scan(&one); err != nil {
+		checks["database"], ok = "unreadable", false
+	}
+	interval := a.opts.RobotInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	if last := a.Robot.LastLoop(); !a.Robot.Running() || last.IsZero() || time.Since(last) > max(30*time.Second, 10*interval) {
+		checks["robot"], ok = "not running", false
+	}
+	if !a.Reconciler.Running() {
+		checks["reconciler"], ok = "not running", false
+	}
+	return ok, checks
+}
+
+// devSources 组装开发者看板的数据来源：只含开关、计数、地址与“是否已配置”，不含任何凭据（KTD11）。
+func (a *App) devSources(cls jev.Classifier, tokens *controlplane.Tokens, missingTokens int, adminConfigured bool, defaultModels []string) devstatus.Sources {
+	o, cfg := a.opts, a.Config
+	var jevGuard func() jev.GuardSnapshot
+	if g, ok := cls.(*jev.Guarded); ok {
+		jevGuard = g.Snapshot
+	}
+	jevMode, jevHost := cfg.Jev.Mode, ""
+	switch {
+	case cls == nil:
+		jevMode = "off"
+	case cfg.Jev.Mode == "real":
+		if u, err := url.Parse(cfg.Jev.BaseURL); err == nil {
+			jevHost = u.Host
+		}
+	default:
+		jevHost = "in-process mock"
+	}
+	providers := map[string]string{}
+	for _, p := range a.Registry.Providers() {
+		base := p.BaseURL
+		if v, ok := o.BaseURLOverrides[p.Name]; ok {
+			base = v
+		}
+		if u, err := url.Parse(base); err == nil && u.Host != "" {
+			providers[p.Name] = u.Scheme + "://" + u.Host
+		} else {
+			providers[p.Name] = "default"
+		}
+	}
+	allowed := []string{"127.0.0.1", "localhost", "::1"}
+	if !isLoopbackHost(o.ListenHost) && o.ListenHost != "" {
+		allowed = append(allowed, o.ListenHost)
+	}
+	levels := make([]map[string]any, 0, len(cfg.Approvals.QuotaIncreaseLevels))
+	for _, th := range cfg.Approvals.QuotaIncreaseLevels {
+		levels = append(levels, map[string]any{"up_to_micro_usd": th.UpToMicroUSD, "levels": th.Levels})
+	}
+	rc := cfg.Reconcile
+	settings := map[string]any{
+		"timezone": cfg.Org.Timezone,
+		"router":   map[string]any{"default_strategy": cfg.Router.DefaultStrategy, "static_default_tier": cfg.Router.StaticDefaultTier, "static_rules": len(cfg.Router.StaticRules)},
+		"jev": map[string]any{"mode": jevMode, "deadline": cfg.Jev.Deadline.D().String(), "probability_threshold": cfg.Jev.ProbabilityThreshold,
+			"max_state_chars": cfg.Jev.MaxStateChars, "send_content": cfg.Jev.SendContent, "complexity_strong_threshold": cfg.Jev.ComplexityStrongThreshold,
+			"max_concurrency": cfg.Jev.MaxConcurrency, "breaker_failure_threshold": cfg.Jev.Breaker.FailureThreshold, "breaker_cooldown": cfg.Jev.Breaker.Cooldown.D().String()},
+		"policy": map[string]any{"max_fallbacks": cfg.Policy.MaxFallbacks, "default_max_output_tokens": cfg.Policy.DefaultMaxOutputTokens,
+			"max_in_flight_per_grant": cfg.Policy.MaxInFlightPerGrant, "capability_floor": cfg.Policy.CapabilityFloor},
+		"quota": map[string]any{"daily_base_micro_usd": cfg.Quota.DailyBaseMicroUSD, "max_extra_per_day_micro_usd": cfg.Quota.MaxExtraPerDayMicroUSD,
+			"max_raise_days": cfg.Quota.MaxRaiseDays},
+		"approvals": map[string]any{"quota_increase_levels": levels, "new_key_levels": cfg.Approvals.NewKeyLevels,
+			"max_pending_per_principal": cfg.Approvals.MaxPendingPerPrincipal},
+		"provisioning": map[string]any{"default_key_validity": cfg.Provisioning.DefaultKeyValidity.D().String(), "default_models": defaultModels,
+			"default_budget_policy": cfg.Provisioning.DefaultBudgetPolicy},
+		"reconcile": map[string]any{"grace_period": rc.GracePeriod.D().String(), "sweep_interval": rc.SweepInterval.D().String(),
+			"provider_request_timeout": rc.ProviderRequestTimeout.D().String(), "stream_idle_timeout": rc.StreamIdleTimeout.D().String()},
+		"support": map[string]any{"message_retention_days": cfg.Support.MessageRetentionDays},
+	}
+	return devstatus.Sources{
+		Version: o.Version, StartedAt: time.Now(), Listen: net.JoinHostPort(o.ListenHost, strconv.Itoa(o.ListenPort)),
+		Loopback: isLoopbackHost(o.ListenHost), DevMode: o.DevMode, Providers: providers, JevMode: jevMode, JevBaseHost: jevHost,
+		JevGuard: jevGuard, InFlight: a.Plugin.Manager().Stats, PerKeyLimit: cfg.Policy.MaxInFlightPerGrant,
+		Robot: a.Robot.Status, Reconciler: a.Reconciler.Last, Store: a.Store, Registry: a.Registry, Settings: settings,
+		Security: devstatus.Security{DevMode: o.DevMode, ListenLoopback: isLoopbackHost(o.ListenHost), TLS: false, AllowedHosts: allowed,
+			ConsoleCSP: true, TokensLoaded: tokens.Count(), TokensMissing: missingTokens, AdminCredentialConfigured: adminConfigured,
+			EncryptionKeyConfigured: o.Getenv(bifrostboot.EnvEncryptionKey) != "", JevAPIKeyConfigured: o.Getenv(EnvJevAPIKey) != "",
+			JevSendContent: cfg.Jev.SendContent},
+		EvalReportPath: o.EvalReportPath,
+	}
+}
+
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // resolveDefaultModels 返回默认 Key 的模型范围：配置为空时取注册表中全部启用的模型；列出的模型必须已启用。

@@ -343,6 +343,18 @@ paths:
         "200": {description: 一页审计行, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {type: object}}, next_cursor: {type: [string, "null"]}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /jev/api/v1/dev/overview:
+    get:
+      summary: 开发者看板（developer / admin）：服务与监听地址、并发、服务器、数据库、后台任务、模型注册表、配置开关、安全态势、流量与评测；重查询
+      description: |
+        只读，结果缓存 5 秒；凭据只报告“是否已配置”，数据库只显示相对路径，不包含任何密钥或 token。
+        评测分区：routing 读取 jevctl eval 的 report.json（不存在时 status=not_run 并保留免责声明）；support_intents 由问答机器人在启动时注册。
+        就绪检查不在控制面下：GET /jev/readyz（数据库可读、机器人循环在运行、对账器已启动时 200，否则 503 并带 Retry-After）。
+      responses:
+        "200": {description: 看板, content: {application/json: {schema: {$ref: "#/components/schemas/DevOverview"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "503": {$ref: "#/components/responses/Busy"}
 components:
   securitySchemes:
     principalToken: {type: http, scheme: bearer}
@@ -541,6 +553,20 @@ components:
         order: {type: array, items: {type: string}}
         recent: {type: array, items: {type: object}}
         truncated: {type: boolean, description: 候选请求超过扫描上限时为 true}
+    DevOverview:
+      type: object
+      properties:
+        generated_at: {type: string, format: date-time}
+        server: {type: object, description: 版本、Go 版本、启动时间与运行时长、内存、goroutine 数}
+        services: {type: object, description: 监听地址、各入口路径、provider 地址（只含 scheme://host:port）、Jev 模式与主机}
+        concurrency: {type: object, description: 网关在途（总数、容量、在途最多的 Key）、每个 Key 的上限、Jev 并发与熔断状态}
+        database: {type: object, description: 相对路径、文件与 WAL 大小、日志模式、页数、迁移版本、主要表的行数、待处理对账项}
+        traffic: {type: object, description: 最近 60 分钟与 24 小时按结果、拒绝码、实际模型、路由来源计数，网关延迟 p50 与 p95}
+        jobs: {type: object, description: 机器人（循环与清扫时间、待处理与失败任务、最近一次开通与漂移结果）与对账器最近一次运行}
+        models: {type: object}
+        settings: {type: object, description: 已脱敏的配置开关}
+        security: {type: object, description: dev 模式、是否只监听回环、TLS、允许的 Host、CSP、token 加载数与缺失数、各凭据是否已配置}
+        evals: {type: object, description: routing 与 support_intents 两个评测分区}
     Reason:
       type: object
       additionalProperties: false

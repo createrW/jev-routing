@@ -41,8 +41,10 @@ type BootOptions struct {
 	// Logger 必须非空；上游三个包的 logger 是包级变量，未设置会在 Bootstrap 中空指针崩溃。
 	Logger  schemas.Logger
 	Plugins []Plugin
-	// JevHandler 处理 /jev/ 下除 /jev/healthz 之外的路径；为 nil 时只提供健康检查。
+	// JevHandler 处理 /jev/ 下除 /jev/healthz 与 /jev/readyz 之外的路径；为 nil 时只提供健康检查。
 	JevHandler http.Handler
+	// Ready 是就绪检查（/jev/readyz）：返回是否就绪与各项检查的结果。为 nil 时 /jev/readyz 与 /jev/healthz 相同。
+	Ready func(ctx context.Context) (bool, map[string]string)
 	// AllowedHosts 是 Host 头允许的额外主机名（127.0.0.1、localhost、::1 总是允许）。
 	AllowedHosts    []string
 	JevMaxBodyBytes int
@@ -161,6 +163,22 @@ func (g *Gateway) mount(opts BootOptions) {
 	mux.HandleFunc("GET /jev/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}` + "\n"))
+	})
+	// /jev/healthz 只说明进程活着；/jev/readyz 说明数据库可读、后台任务在运行，可以接流量（计划 003 的 KTD15）。
+	mux.HandleFunc("GET /jev/readyz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		ready, checks := true, map[string]string{}
+		if opts.Ready != nil {
+			ready, checks = opts.Ready(r.Context())
+		}
+		status := "ready"
+		if !ready {
+			status = "not_ready"
+			w.Header().Set("Retry-After", "2")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": status, "checks": checks})
 	})
 	if opts.JevHandler != nil {
 		mux.Handle("/jev/", opts.JevHandler)

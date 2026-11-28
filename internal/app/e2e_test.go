@@ -219,4 +219,47 @@ func TestL1ClosedLoop(t *testing.T) {
 	if err != nil || !rep.OK() {
 		t.Fatalf("ledger drift: %v %v", err, rep.Drifts)
 	}
+
+	// 10. 开发者看板与就绪检查（计划 003 的 U9）：看板不含任何 token、管理密码或加密密钥，数据库只显示相对路径。
+	var ready *http.Response
+	for deadline := time.Now().Add(15 * time.Second); ; {
+		ready, _ = do("GET", "/jev/readyz", "", nil, nil)
+		if ready.StatusCode == 200 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if ready.StatusCode != 200 {
+		t.Fatalf("readyz while running: %d", ready.StatusCode)
+	}
+	resp, body = do("GET", "/jev/api/v1/dev/overview", tokens["devin"], nil, nil)
+	if resp.StatusCode != 200 {
+		t.Fatalf("developer overview: %d %s", resp.StatusCode, body)
+	}
+	for name, secret := range map[string]string{"admin password": testutil.TestAdminPassword, "encryption key": testutil.TestEncryptionKey,
+		"admin user": testutil.TestAdminUser, "db path": root} {
+		if strings.Contains(string(body), secret) {
+			t.Fatalf("developer overview leaks the %s", name)
+		}
+	}
+	for id, tok := range tokens {
+		if strings.Contains(string(body), tok) {
+			t.Fatalf("developer overview leaks the token of %s", id)
+		}
+	}
+	var ov map[string]any
+	if err := json.Unmarshal(body, &ov); err != nil || ov["database"].(map[string]any)["path"] == "" ||
+		ov["concurrency"].(map[string]any)["jev"].(map[string]any)["state"] != "closed" {
+		t.Fatalf("overview = %s (%v)", body, err)
+	}
+	if code, _ := api("alice", "GET", "/dev/overview", nil); code != 403 {
+		t.Fatalf("an employee opening the developer overview: %d", code)
+	}
+	// 后台循环停止后就绪检查返回 503 并带 Retry-After。
+	a.cancel()
+	a.bgWG.Wait()
+	resp, body = do("GET", "/jev/readyz", "", nil, nil)
+	if resp.StatusCode != 503 || resp.Header.Get("Retry-After") == "" || !strings.Contains(string(body), "not running") {
+		t.Fatalf("readyz after the background loops stopped: %d %s", resp.StatusCode, body)
+	}
 }

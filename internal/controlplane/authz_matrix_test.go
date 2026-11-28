@@ -54,6 +54,7 @@ var wantRouteRoles = func() map[string][]string {
 		"POST /reconciliation/{id}/adjust":        ops,
 		"GET /audit":                              ops,
 		"GET /costs/departments":                  {roleFinance, roleAdmin},
+		"GET /dev/overview":                       {roleDeveloper, roleAdmin},
 	}
 }()
 

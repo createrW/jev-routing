@@ -35,6 +35,7 @@ func run() error {
 	modelsPath := flag.String("models", "config/models.yaml", "model registry")
 	configPath := flag.String("config", "config/jev.yaml", "runtime configuration (copy config/jev.example.yaml)")
 	logLevel := flag.String("log-level", "info", "log level: debug, info, warn, error")
+	evalReport := flag.String("eval-report", "eval/out/report.json", "routing evaluation report shown on the developer overview (jevctl eval output)")
 	flag.Parse()
 
 	if *appDir == "" {
@@ -61,7 +62,7 @@ func run() error {
 	}
 	a, err := app.Build(context.Background(), app.Options{
 		AppDir: absAppDir, DBPath: *dbPath, ListenHost: *host, ListenPort: *port,
-		ModelsPath: *modelsPath, ConfigPath: *configPath, Version: version, Logger: logger, DevMode: devMode,
+		ModelsPath: *modelsPath, ConfigPath: *configPath, Version: version, Logger: logger, DevMode: devMode, EvalReportPath: *evalReport,
 	})
 	if err != nil {
 		return err

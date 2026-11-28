@@ -65,6 +65,14 @@ func LoadTokens(principals []config.Principal, getenv func(string) string) (*Tok
 	return t, missing, nil
 }
 
+// Count 返回已加载的 token 数（开发者看板的安全态势）。
+func (t *Tokens) Count() int {
+	if t == nil {
+		return 0
+	}
+	return len(t.ids)
+}
+
 // Lookup 以恒定时间比较 token 哈希，返回匹配的 principal id。
 func (t *Tokens) Lookup(token string) (string, bool) {
 	if t == nil || token == "" {

@@ -18,6 +18,7 @@ import (
 	"math"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"jevrouting/internal/bifrostadmin"
@@ -74,8 +75,9 @@ type Reconciler struct {
 
 	mu sync.Mutex
 	// last 是最近一次周期运行的结果（开发者看板，KTD11），受 lastMu 保护。
-	lastMu sync.Mutex
-	last   LastRun
+	lastMu  sync.Mutex
+	last    LastRun
+	running atomic.Bool
 	// 成本检查的复合游标 (finalized_at, reservation_id, attempt_no)，避免同毫秒行在批次边界被跳过。
 	costMark    int64
 	costMarkRes string
@@ -188,8 +190,13 @@ func (r *Reconciler) runLocked(ctx context.Context) (rep Report, err error) {
 	return rep, nil
 }
 
+// Running 报告周期运行是否已经启动且尚未结束（就绪检查）。
+func (r *Reconciler) Running() bool { return r.running.Load() }
+
 // Run 周期运行直到 ctx 结束；先完整运行一次（KTD23）。
 func (r *Reconciler) Run(ctx context.Context, interval time.Duration) {
+	r.running.Store(true)
+	defer r.running.Store(false)
 	if interval <= 0 {
 		interval = time.Minute
 	}

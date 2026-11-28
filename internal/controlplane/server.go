@@ -52,6 +52,11 @@ type Reconciler interface {
 	TryRunOnce(ctx context.Context) (reconcile.Report, error)
 }
 
+// DevStatus 提供开发者看板（只读，带缓存）。
+type DevStatus interface {
+	Overview(ctx context.Context) (any, error)
+}
+
 // Logger 是控制面使用的日志接口。
 type Logger interface {
 	Info(msg string, args ...any)
@@ -69,6 +74,8 @@ type Deps struct {
 	Tokens     *Tokens
 	// Approvals 是分级审批引擎（计划 003 的 KTD7）。
 	Approvals *approval.Engine
+	// DevStatus 是开发者看板的数据来源（计划 003 的 KTD11）；为 nil 时看板返回 503。
+	DevStatus DevStatus
 	// HeavyConcurrency 与 HeavyTimeout 限制重查询（成本、用量、异常、审计、开发者看板）：默认 4 个并发、10 秒（KTD15）。
 	HeavyConcurrency int
 	HeavyTimeout     time.Duration
@@ -136,6 +143,8 @@ func New(d Deps) *Server {
 	s.heavyRoute("GET", "/audit", opsRoles, s.listAudit)
 	// 财务。
 	s.heavyRoute("GET", "/costs/departments", costRoles, s.departmentCosts)
+	// 开发人员。
+	s.heavyRoute("GET", "/dev/overview", devRoles, s.devOverview)
 	s.mux.HandleFunc(APIPrefix+"/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
