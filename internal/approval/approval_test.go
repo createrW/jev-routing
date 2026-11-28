@@ -230,6 +230,83 @@ func TestTwoLevelRaiseCanBeRejectedAtTheSecondLevel(t *testing.T) {
 	}
 }
 
+// 三级审批（总额超过 $500）：团队负责人、部门负责人、企业管理层依次通过后才生效；
+// 部门负责人自己的申请只有企业管理层一级（评审 #4）。
+func TestThreeLevelRaiseNeedsTheExecutive(t *testing.T) {
+	f := newFixture(t)
+	r := f.submit("alice", raise(200, 3))
+	if r.TotalSteps != 3 || levels(r.Steps) != "L1:team:infra L2:department:platform L3:enterprise:" {
+		t.Fatalf("submitted = %+v (%s)", r, levels(r.Steps))
+	}
+	if _, err := f.decide("grace", r.ID, DecisionApprove, ""); !errors.Is(err, ErrNotYourTurn) {
+		t.Fatalf("grace before the first two levels: %v", err)
+	}
+	for i, who := range []string{"erin", "bob"} {
+		res, err := f.decide(who, r.ID, DecisionApprove, "同意")
+		if err != nil || res.Request.Status != StatusPending || res.Request.CurrentStep != i+1 {
+			t.Fatalf("%s's approval = %+v err %v", who, res, err)
+		}
+	}
+	if st, _ := f.led.TodayQuota(f.ctx, "alice"); st.LimitMicros != 25*usd {
+		t.Fatalf("the raise must wait for the executive: %+v", st)
+	}
+	q, err := f.e.ListPending(f.ctx, actor("grace"), 0)
+	if err != nil || len(q) != 1 || q[0].ID != r.ID {
+		t.Fatalf("grace's queue = %v err %v", q, err)
+	}
+	res, err := f.decide("grace", r.ID, DecisionApprove, "")
+	if err != nil || res.Request.Status != StatusApproved {
+		t.Fatalf("grace's approval = %+v err %v", res, err)
+	}
+	if st, _ := f.led.TodayQuota(f.ctx, "alice"); st.LimitMicros != 225*usd {
+		t.Fatalf("quota after the third level = %+v", st)
+	}
+	own := f.submit("bob", raise(10, 1))
+	if own.TotalSteps != 1 || levels(own.Steps) != "L3:enterprise:" {
+		t.Fatalf("bob's own request = %s", levels(own.Steps))
+	}
+	if _, err := f.decide("bob", own.ID, DecisionApprove, ""); err == nil {
+		t.Fatal("nobody may decide their own request")
+	}
+	if res, err := f.decide("grace", own.ID, DecisionApprove, ""); err != nil || res.Request.Status != StatusApproved {
+		t.Fatalf("grace approving bob's request = %+v err %v", res, err)
+	}
+	if st, _ := f.led.TodayQuota(f.ctx, "bob"); st.LimitMicros != 35*usd {
+		t.Fatalf("bob's quota after approval = %+v", st)
+	}
+}
+
+// 两个提交时各自合法的提额先后通过：后一个在最后一级生效时撞上“每日增加额合计上限”，
+// 整个决定回滚，申请仍在审批中、没有第二条覆盖记录，且仍可被驳回（KTD4，评审 #5）。
+func TestApplyTimeExtraLimitRollsBackTheDecision(t *testing.T) {
+	f := newFixture(t)
+	first := f.submit("alice", raise(150, 1))
+	second := f.submit("alice", raise(60, 1))
+	for _, who := range []string{"erin", "bob"} {
+		if _, err := f.decide(who, first.ID, DecisionApprove, ""); err != nil {
+			t.Fatalf("%s approving the first raise: %v", who, err)
+		}
+	}
+	if _, err := f.decide("erin", second.ID, DecisionApprove, ""); !errors.Is(err, ErrQuotaExtraLimit) {
+		t.Fatalf("approving the second raise: %v, want ErrQuotaExtraLimit", err)
+	}
+	got := mustGet(f, second.ID)
+	if got.Status != StatusPending || got.CurrentStep != 0 || got.Steps[0].Decision != "" {
+		t.Fatalf("second raise after the refused apply = %+v", got)
+	}
+	var n int
+	f.st.R.QueryRow(`SELECT count(*) FROM quota_overrides`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("overrides = %d, want only the first raise", n)
+	}
+	if st, _ := f.led.TodayQuota(f.ctx, "alice"); st.LimitMicros != 175*usd {
+		t.Fatalf("quota = %+v, want $25 + $150", st)
+	}
+	if res, err := f.decide("erin", second.ID, DecisionReject, "当天的提额已到上限"); err != nil || res.Request.Status != StatusRejected {
+		t.Fatalf("rejecting the second raise = %+v err %v", res, err)
+	}
+}
+
 // AE5：两个一级审批人同时通过同一个申请，或同一个人双击：只记一次决定，其余返回冲突。
 func TestConcurrentDecisionsTakeEffectOnce(t *testing.T) {
 	eve := store.Principal{ID: "eve", Name: "Eve", Role: "team_lead", DepartmentID: "platform", TeamID: "infra"}

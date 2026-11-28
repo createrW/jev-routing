@@ -38,6 +38,7 @@ func TestConsoleIsServedWithSecurityHeaders(t *testing.T) {
 		"/jev/assets/views/my-ai.js":          "text/javascript",
 		"/jev/assets/styles.css":              "text/css",
 		"/jev/assets/views/request-detail.js": "text/javascript",
+		"/jev/assets/views/welcome.js":        "text/javascript",
 	} {
 		if r := get(path); r.Code != 200 || !strings.HasPrefix(r.Header().Get("Content-Type"), ctype) || r.Header().Get("Content-Security-Policy") == "" {
 			t.Fatalf("%s: %d %v", path, r.Code, r.Header())

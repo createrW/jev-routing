@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -320,6 +321,25 @@ func TestTokenLoading(t *testing.T) {
 	}
 }
 
+// 生效时撞上每日增加额合计上限：接口返回 409 quota_extra_limit，申请仍可驳回（评审 #5）。
+func TestApplyTimeExtraLimitIsAConflict(t *testing.T) {
+	c := newCP(t)
+	first := c.raise("alice", 150, 1)
+	second := c.raise("alice", 60, 1)
+	for step, who := range []string{"erin", "bob"} {
+		if code, out, _ := c.call(who, "POST", "/approval-requests/"+first+"/approve", map[string]any{"step": step}); code != 200 {
+			t.Fatalf("%s approving the first raise: %d %v", who, code, out)
+		}
+	}
+	code, out, _ := c.call("erin", "POST", "/approval-requests/"+second+"/approve", map[string]any{"step": 0})
+	if code != 409 || errCode(out) != "quota_extra_limit" {
+		t.Fatalf("approving the second raise: %d %v", code, out)
+	}
+	if code, out, _ := c.call("erin", "POST", "/approval-requests/"+second+"/reject", map[string]any{"step": 0, "reason": "当天的提额已到上限"}); code != 200 || out["status"] != "rejected" {
+		t.Fatalf("rejecting the second raise: %d %v", code, out)
+	}
+}
+
 func TestApprovalRequestValidation(t *testing.T) {
 	c := newCP(t)
 	raise := func(extra any, days any) map[string]any {
@@ -483,6 +503,63 @@ func TestApprovalDecisionsThroughTheAPI(t *testing.T) {
 	}
 	if code, _, _ := c.call("alice", "POST", "/approval-requests/"+cancelID+"/cancel", nil); code != 409 {
 		t.Fatalf("second cancel: %d", code)
+	}
+}
+
+// 查看 Key 的错误映射（评审 #6）：Bifrost 读不到 → 502，Key 已撤销 → 409，限频 → 429 且 Retry-After 为不小于 1 的整秒数。
+func TestRevealErrorMapping(t *testing.T) {
+	c := newCP(t)
+	gid := c.defaultKey("alice")
+	var vkID string
+	c.admin.mu.Lock()
+	for id, vk := range c.admin.vks {
+		if vk.Name == robot.VKName(gid) {
+			vkID = id
+		}
+	}
+	saved := c.admin.vks[vkID]
+	delete(c.admin.vks, vkID)
+	c.admin.mu.Unlock()
+	if code, out, _ := c.call("alice", "POST", "/grants/"+gid+"/reveal", nil); code != 502 || errCode(out) != "bifrost_unavailable" || out["key"] != nil {
+		t.Fatalf("reveal while Bifrost cannot return the key: %d %v", code, out)
+	}
+	c.admin.mu.Lock()
+	c.admin.vks[vkID] = saved
+	c.admin.mu.Unlock()
+	code, out, _ := c.call("olivia", "POST", "/grants/"+gid+"/revoke", map[string]any{"reason": "测试"})
+	replacement, _ := out["replacement"].([]any)
+	if code != 200 || len(replacement) != 1 {
+		t.Fatalf("revoke: %d %v", code, out)
+	}
+	if code, out, _ := c.call("alice", "POST", "/grants/"+gid+"/reveal", nil); code != 409 || errCode(out) != "grant_not_active" {
+		t.Fatalf("reveal of a revoked key: %d %v", code, out)
+	}
+	next, _ := replacement[0].(string)
+	limited := false
+	for i := 0; i < 12 && !limited; i++ {
+		code, out, h := c.call("alice", "POST", "/grants/"+next+"/reveal", nil)
+		switch code {
+		case 200:
+		case 429:
+			secs, err := strconv.Atoi(h.Get("Retry-After"))
+			if errCode(out) != "rate_limited" || err != nil || secs < 1 || out["key"] != nil {
+				t.Fatalf("rate-limited reveal: %v Retry-After=%q", out, h.Get("Retry-After"))
+			}
+			limited = true
+		default:
+			t.Fatalf("reveal %d of the replacement key: %d %v", i, code, out)
+		}
+	}
+	if !limited {
+		t.Fatal("reveals were never rate limited")
+	}
+}
+
+func TestRetryAfterSecondsRoundsUp(t *testing.T) {
+	for d, want := range map[time.Duration]int{0: 1, 300 * time.Millisecond: 1, time.Second: 1, 1500 * time.Millisecond: 2, 6 * time.Second: 6} {
+		if got := retryAfterSeconds(d); got != want {
+			t.Errorf("retryAfterSeconds(%v) = %d, want %d", d, got, want)
+		}
 	}
 }
 

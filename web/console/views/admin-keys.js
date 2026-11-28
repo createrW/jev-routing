@@ -1,6 +1,6 @@
 // “Key 分配”（企业 AI 管理员）：每个人的默认 Key 与申请所得 Key、今天的额度使用、停用 / 重新开通、撤销 Key，
 // 以及签发中或失败的机器人任务（计划 003 的 U11，R5、R18）。
-import { h } from "../dom.js";
+import { h, replace } from "../dom.js";
 import { datetime, label, ratio, tzNote, usdBrief as usd } from "../format.js";
 import { badge, conflictText, empty, field, page, reasonDialog, section, table, toneFor, withStates } from "./common.js";
 
@@ -57,6 +57,17 @@ export function matches(p, text) {
   return [p.id, p.name, p.department_id, p.team_id].some((v) => String(v || "").toLowerCase().includes(t));
 }
 
+// refreshOnConflict 在 409（状态已被别人改变）时刷新背景列表再把错误交给对话框：
+// 对话框的提示写着“已为你刷新”，列表必须真的刷新（评审 #13，与“我的申请”“审批”的做法一致）。
+async function refreshOnConflict(pending, reload) {
+  try {
+    return await pending;
+  } catch (e) {
+    if (e && e.status === 409) reload();
+    throw e;
+  }
+}
+
 function principalAction(ctx, vm, action, reload) {
   const path = "/admin/principals/" + encodeURIComponent(vm.id) + "/" + action;
   const suspend = action === "suspend";
@@ -64,7 +75,7 @@ function principalAction(ctx, vm, action, reload) {
     suspend ? "停用后立即撤销该员工名下所有 Key，也不再自动开通；可以随时重新开通。" : "解除停用并立即开通新的默认 Key（已撤销的旧 Key 不会恢复）。",
     suspend ? "确认停用" : "确认开通",
     async (reason, dlg) => {
-      await ctx.api("POST", path, { reason });
+      await refreshOnConflict(ctx.api("POST", path, { reason }), reload);
       dlg.close();
       ctx.announce(suspend ? "已停用" : "已重新开通");
       reload();
@@ -76,7 +87,7 @@ function revokeKey(ctx, key, vm, reload) {
   reasonDialog("撤销 Key", "撤销立即生效，网关拒绝这个 Key 的后续调用。撤销的若是默认 Key，系统会立即为 " + vm.name + " 换发新的默认 Key（已停用的除外）。",
     "确认撤销",
     async (reason, dlg) => {
-      await ctx.api("POST", "/grants/" + encodeURIComponent(key.id) + "/revoke", { reason });
+      await refreshOnConflict(ctx.api("POST", "/grants/" + encodeURIComponent(key.id) + "/revoke", { reason }), reload);
       dlg.close();
       ctx.announce("已撤销该 Key");
       reload();
@@ -134,16 +145,28 @@ export async function render(root, ctx) {
   const filter = h("input", { type: "search", placeholder: "姓名、id、部门或团队" });
   const people = section("people-h", "人员与 Key");
   const tasks = section("tasks-h", "签发中与失败的任务");
+  // last 是最近一次加载的数据；loadSeq 让乱序返回的旧加载既不覆盖 last，也不重绘任务表（评审 #12）。
   let last = null;
-  const draw = () => withStates(people.box, async () => overview(last, ctx, filter.value, load));
-  const load = () =>
-    withStates(people.box, async () => {
-      last = await ctx.api("GET", "/admin/keys");
-      withStates(tasks.box, async () => tasksNode(last));
-      return overview(last, ctx, filter.value, load);
+  let loadSeq = 0;
+  let loading = false;
+  const load = () => {
+    const seq = ++loadSeq;
+    loading = true;
+    return withStates(people.box, async () => {
+      try {
+        const data = await ctx.api("GET", "/admin/keys");
+        if (seq !== loadSeq) return null; // 已有更新的加载，丢弃（withStates 也不会渲染它）
+        last = data;
+        withStates(tasks.box, async () => tasksNode(data));
+        return overview(data, ctx, filter.value, load);
+      } finally {
+        if (seq === loadSeq) loading = false;
+      }
     });
+  };
+  // 筛选只在本地重绘人员表，不经 withStates，因此不会打断在途的加载；加载中不重绘，数据到达时按当时的筛选条件渲染。
   filter.addEventListener("input", () => {
-    if (last) draw();
+    if (last && !loading) replace(people.box, overview(last, ctx, filter.value, load));
   });
   body.append(h("div", { class: "toolbar" }, field("筛选", filter), h("button", { type: "button", on: { click: () => load() } }, "刷新")), people.el, tasks.el);
   await load();

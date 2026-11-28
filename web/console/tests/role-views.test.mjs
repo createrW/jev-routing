@@ -1,7 +1,7 @@
 // 各角色页面：Key 分配、异常请求、团队用量、智能助手、问答运营与开发者看板的渲染与数据转换。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { button, click, find, findAll, installRichDocument, walk } from "./fakedom.mjs";
+import { button, click, find, findAll, flush, installRichDocument, walk } from "./fakedom.mjs";
 
 const doc = installRichDocument();
 const adminKeys = await import("../views/admin-keys.js");
@@ -76,6 +76,57 @@ test("suspending requires a reason and posts it", async () => {
   find(d, (n) => n.tagName === "TEXTAREA").value = "账号共享";
   await click(button(d, "确认停用"));
   assert.deepEqual(calls.find(([m]) => m === "POST"), ["POST", "/admin/principals/alice/suspend", { reason: "账号共享" }]);
+});
+
+// 评审 #13：撤销时遇到 409（已被别人处理），对话框说“已为你刷新”，列表也真的重新加载。
+test("a 409 while revoking keeps the dialog open and reloads the list", async () => {
+  let loads = 0;
+  const conflict = Object.assign(new Error("conflict"), { status: 409, code: "conflict" });
+  const { ctx } = ctxWith((m, p) => {
+    if (p === "/admin/keys") { loads++; return { quota_day: "2026-11-28", items: [person({})], tasks: [], summary: {} }; }
+    return conflict;
+  });
+  const root = doc.createElement("div");
+  await adminKeys.render(root, ctx);
+  assert.equal(loads, 1);
+  await click(button(root, "撤销"));
+  const d = find(doc.body, (n) => n.tagName === "DIALOG" && n.open);
+  find(d, (n) => n.tagName === "TEXTAREA").value = "泄漏";
+  await click(button(d, "确认撤销"));
+  await flush();
+  assert.equal(loads, 2, "the list is reloaded after the conflict");
+  assert.equal(d.open, true, "the dialog stays open with the explanation");
+  assert.match(d.textContent, /刷新/);
+  d.close();
+});
+
+// 评审 #12：重新加载进行中时在筛选框输入，不会丢掉新数据，人员表与任务表来自同一次加载。
+test("typing in the filter during a reload does not discard the new data", async () => {
+  const first = { quota_day: "2026-11-28", items: [person({})], tasks: [{ id: "t-old", kind: "issue", grant_id: "g1", principal_id: "alice", attempts: 1, next_attempt_at: "2026-11-28T01:00:00Z" }], summary: {} };
+  const second = { quota_day: "2026-11-28", items: [person({}), person({ id: "amy", name: "Amy" })], tasks: [], summary: {} };
+  let release;
+  let n = 0;
+  const { ctx } = ctxWith((m, p) => {
+    if (p !== "/admin/keys") return {};
+    n++;
+    return n === 1 ? first : new Promise((r) => { release = () => r(second); });
+  });
+  const root = doc.createElement("div");
+  await adminKeys.render(root, ctx);
+  assert.match(root.textContent, /t-old/);
+  const reload = click(button(root, "刷新"));
+  const filter = find(root, (n2) => n2.tagName === "INPUT" && n2.getAttribute("type") === "search");
+  filter.value = "a";
+  for (const f of filter.listeners.input || []) f({});
+  release();
+  await reload;
+  await flush();
+  assert.match(root.textContent, /Amy/, "the people table shows the new data");
+  assert.doesNotMatch(root.textContent, /t-old/, "the task table comes from the same load");
+  // 加载结束后，筛选在本地重绘。
+  filter.value = "amy";
+  for (const f of filter.listeners.input || []) f({});
+  assert.doesNotMatch(find(root, (n2) => n2.tagName === "TABLE").textContent, /Alice/);
 });
 
 // ---- 异常请求 ----
@@ -167,6 +218,33 @@ test("asking shows the answer as text, keeps the thread and offers handoff when 
   await click(button(root, "转人工"));
   assert.ok(calls.some(([m, p]) => m === "POST" && p === "/support/threads/t1/escalate"));
   assert.match(root.textContent, /已转人工/);
+});
+
+// 评审 #15：历史对话加载完之前不能提问；加载完后的提问延续历史里未转人工的对话。
+test("the assistant waits for the history before asking and then continues the open thread", async () => {
+  let release;
+  const history = { items: [{ id: "t-old", status: "open", messages: [{ role: "user", text: "昨天的问题", created_at: "2026-11-27T01:00:00Z" }] }] };
+  const { ctx, calls } = ctxWith((m, p) => {
+    if (p === "/support/threads") return new Promise((r) => { release = () => r(history); });
+    return { thread_id: "t-old", question: "今天呢？", intent: "quota_today", text: "今天还剩 $5.00", answered: true, actions: [] };
+  }, { id: "alice", role: "employee" });
+  const root = doc.createElement("div");
+  const rendering = support.render(root, ctx);
+  const form = find(root, (n) => n.tagName === "FORM");
+  const input = find(form, (n) => n.tagName === "TEXTAREA");
+  assert.equal(button(form, "提问").disabled, true, "asking is disabled while the history loads");
+  input.value = "今天呢？";
+  await Promise.all(form.listeners.submit.map((f) => f({ preventDefault() {} })));
+  assert.equal(calls.filter(([, p]) => p === "/support/ask").length, 0);
+  assert.match(form.textContent, /正在加载历史对话/);
+  release();
+  await rendering;
+  assert.equal(button(form, "提问").disabled, false);
+  await Promise.all(form.listeners.submit.map((f) => f({ preventDefault() {} })));
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(calls.find(([, p]) => p === "/support/ask")[2], { thread_id: "t-old", question: "今天呢？" });
+  assert.match(root.textContent, /昨天的问题/);
+  assert.match(root.textContent, /今天还剩 \$5\.00/);
 });
 
 test("assistant rate limits show the wait time", () => {

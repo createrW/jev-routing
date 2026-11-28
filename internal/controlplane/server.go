@@ -345,6 +345,15 @@ func errf(status int, code, format string, args ...any) *apiError {
 	return &apiError{Status: status, Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
+// retryAfterSeconds 把等待时间换算成 Retry-After 的整秒数：向上取整且至少为 1，
+// 避免不足一秒的等待被截成 0、让客户端立即重试（评审 #6）。
+func retryAfterSeconds(d time.Duration) int {
+	if secs := int((d + time.Second - 1) / time.Second); secs > 1 {
+		return secs
+	}
+	return 1
+}
+
 var (
 	errForbidden = &apiError{Status: http.StatusForbidden, Code: "forbidden", Message: "your role does not allow this action"}
 	errNotFound  = &apiError{Status: http.StatusNotFound, Code: "not_found", Message: "resource not found"}

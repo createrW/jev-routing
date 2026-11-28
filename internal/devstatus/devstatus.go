@@ -270,6 +270,7 @@ func (o *Overview) routingEval() map[string]any {
 			Inconsistencies int    `json:"inconsistencies"`
 			CostMicros      int64  `json:"cost_micros"`
 		} `json:"strategies"`
+		Invalid []string `json:"invalid"`
 	}
 	if err := json.Unmarshal(data, &rep); err != nil {
 		base["status"] = "unreadable"
@@ -287,6 +288,8 @@ func (o *Overview) routingEval() map[string]any {
 		violations += s.Violations
 	}
 	base["violations"] = violations
+	// 评测空转的原因（评审 #3）：非空时看板提示这次结果不能作为证据。v0.3 之前的报告没有这个字段，按空处理。
+	base["invalid"] = nonNil(rep.Invalid)
 	return base
 }
 

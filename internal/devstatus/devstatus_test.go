@@ -92,7 +92,8 @@ func TestOverviewHasEverySectionAndCaches(t *testing.T) {
 func TestOverviewReadsTheEvalReportAndRegisteredSections(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "report.json")
 	rep := `{"disclaimer":"mock provider 结果，只证明工程行为，不代表回答质量。","generated_at":"2026-11-27T10:00:00Z","dataset_size":40,
-		"strategies":[{"strategy":"jev","total":40,"admitted":39,"rejected":1,"violations":0},{"strategy":"static","total":40,"violations":2}]}`
+		"strategies":[{"strategy":"jev","total":40,"admitted":39,"rejected":1,"violations":0},{"strategy":"static","total":40,"violations":2}],
+		"invalid":["jev：1 个请求没有拿到请求 ID（传输失败等）"]}`
 	if err := os.WriteFile(path, []byte(rep), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,8 @@ func TestOverviewReadsTheEvalReportAndRegisteredSections(t *testing.T) {
 	}
 	evals := got.(map[string]any)["evals"].(map[string]any)
 	routing := evals["routing"].(map[string]any)
-	if routing["status"] != "ok" || routing["dataset_size"] != 40 || routing["violations"] != 2 || routing["generated_at"] != "2026-11-27T10:00:00Z" {
+	if inv, _ := routing["invalid"].([]string); routing["status"] != "ok" || routing["dataset_size"] != 40 || routing["violations"] != 2 ||
+		routing["generated_at"] != "2026-11-27T10:00:00Z" || len(inv) != 1 || inv[0] != "jev：1 个请求没有拿到请求 ID（传输失败等）" {
 		t.Fatalf("routing eval = %v", routing)
 	}
 	if evals["support_intents"].(map[string]any)["accuracy"] != 0.95 {

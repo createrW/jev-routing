@@ -46,7 +46,39 @@ type Report struct {
 	Strategies      []StrategyStats `json:"strategies"`
 	Violations      []Violation     `json:"violations"`
 	Inconsistencies []Violation     `json:"inconsistencies"`
-	Notes           []string        `json:"notes"`
+	// Invalid 是这次评测不能作为证据的原因，空表示有效（评审 #3）。
+	Invalid []string `json:"invalid"`
+	Notes   []string `json:"notes"`
+}
+
+// voidRejectCodes 是说明评测环境本身出了问题、而不是路由行为的拒绝原因：评测 Key 所有者的当日额度用完、
+// 账本不可用、限流、网关排空、内部错误或 Key 失效。这些请求没有到达 mock provider，约束检查对它们是空转。
+// budget_insufficient 不在其中：它也可能是“预算不足不升档”的正常策略结果。
+var voidRejectCodes = map[string]bool{"daily_quota_exhausted": true, "no_daily_quota": true, "ledger_unavailable": true,
+	"rate_limited": true, "gateway_draining": true, "internal_error": true, "invalid_api_key": true, "key_revoked": true, "key_expired": true}
+
+// invalidReasons 判断评测是否空转：约束违规只能从到达 mock provider 的请求中发现，
+// 任一策略有传输错误、没有任何请求被准入，或有请求因评测环境本身的问题被拒绝时，“0 违规”没有意义。
+func invalidReasons(stats []StrategyStats) []string {
+	out := []string{}
+	for _, s := range stats {
+		if s.Errors > 0 {
+			out = append(out, fmt.Sprintf("%s：%d 个请求没有拿到请求 ID（传输失败等）", s.Strategy, s.Errors))
+		}
+		if s.Total > 0 && s.Admitted == 0 {
+			out = append(out, fmt.Sprintf("%s：%d 个请求没有一个被准入", s.Strategy, s.Total))
+		}
+		void := map[string]int{}
+		for code, n := range s.RejectCodes {
+			if voidRejectCodes[code] {
+				void[code] = n
+			}
+		}
+		if len(void) > 0 {
+			out = append(out, fmt.Sprintf("%s：有请求因评测环境的问题被拒绝（%s）", s.Strategy, sortedKV(void)))
+		}
+	}
+	return out
 }
 
 // Notes 是报告的固定说明。
@@ -146,6 +178,7 @@ func Build(res *Results, violations, inconsistencies []Violation, now time.Time)
 		st.ClientP50MS, st.ClientP95MS = percentile(client, 0.5), percentile(client, 0.95)
 		rep.Strategies = append(rep.Strategies, st)
 	}
+	rep.Invalid = invalidReasons(rep.Strategies)
 	return rep
 }
 
@@ -186,6 +219,13 @@ func (r *Report) Markdown() string {
 	fmt.Fprintf(&b, "# 路由策略对比报告\n\n> **%s**\n\n", r.Disclaimer)
 	fmt.Fprintf(&b, "- 生成时间：%s\n- 数据集：%d 条合成请求 × %d 种策略\n- 评测 grant：`%s`，模型范围：%s\n\n",
 		r.GeneratedAt.Format(time.RFC3339), r.DatasetSize, len(r.Strategies), r.GrantID, "`"+strings.Join(r.Scope, "`、`")+"`")
+	if len(r.Invalid) > 0 {
+		b.WriteString("## 评测无效\n\n以下情况下约束检查是空转，“0 违规”不能作为证据：\n\n")
+		for _, reason := range r.Invalid {
+			fmt.Fprintf(&b, "- %s\n", reason)
+		}
+		b.WriteString("\n")
+	}
 	b.WriteString("## 汇总\n\n")
 	b.WriteString("| 策略 | 准入 / 拒绝 / 错误 | 成功 | fallback 请求 | 能力下限 | 总费用 | usage 未知 | 网关延迟 p50 / p95 | 客户端延迟 p50 / p95 | 与合成标签一致 | 约束违规 | 追踪不一致 |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|\n")

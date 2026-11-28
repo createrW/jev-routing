@@ -235,7 +235,9 @@ type QuotaOverride struct {
 var ErrQuotaExtraLimit = errors.New("ledger: the daily quota increase would exceed the configured maximum")
 
 // ApplyQuotaOverride 在调用方的写事务里生效一次提额（审批最后一级通过时调用，KTD4、KTD8）：
-// 写覆盖记录，并把范围内已存在的额度账户（通常只有今天的）上限改为重新计算的值。
+// 写覆盖记录，并在范围内已存在的额度账户（通常只有今天的）原上限上加这次的增加额。
+// 不按当前配置重算：基础额度当天被改过时，已有账户应保持原上限（文档约定改动从第二天新建的账户起生效），
+// 重算还可能把上限压到已用金额以下而违反账户的 CHECK，让审批无法完成。之后新建的账户由 ensureQuotaAccount 按覆盖记录计算。
 // 同一个审批申请重复调用只生效一次（返回 applied=false）。增加额合计超过上限时返回 ErrQuotaExtraLimit 且不写任何行。
 func (l *Ledger) ApplyQuotaOverride(ctx context.Context, tx *sql.Tx, o QuotaOverride) (applied bool, err error) {
 	if o.ExtraMicrosPerDay <= 0 || o.PrincipalID == "" || o.ApprovalRequestID == "" || o.ID == "" {
@@ -270,34 +272,10 @@ func (l *Ledger) ApplyQuotaOverride(ctx context.Context, tx *sql.Tx, o QuotaOver
 		VALUES (?, ?, ?, ?, ?, ?, ?)`, o.ID, o.PrincipalID, o.ApprovalRequestID, o.ExtraMicrosPerDay, o.StartDay, o.EndDay, nowMs); err != nil {
 		return false, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT quota_day FROM budget_accounts WHERE owner_kind = 'quota' AND principal_id = ? AND quota_day BETWEEN ? AND ?`,
-		o.PrincipalID, o.StartDay, o.EndDay)
-	if err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE budget_accounts SET limit_micros = limit_micros + ?, updated_at = ?
+		WHERE owner_kind = 'quota' AND principal_id = ? AND quota_day BETWEEN ? AND ? AND limit_micros IS NOT NULL`,
+		o.ExtraMicrosPerDay, nowMs, o.PrincipalID, o.StartDay, o.EndDay); err != nil {
 		return false, err
-	}
-	var days []string
-	for rows.Next() {
-		var d string
-		if err := rows.Scan(&d); err != nil {
-			rows.Close()
-			return false, err
-		}
-		days = append(days, d)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return false, err
-	}
-	rows.Close()
-	for _, d := range days {
-		limit, err := l.quotaLimit(ctx, tx, o.PrincipalID, d)
-		if err != nil {
-			return false, err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE budget_accounts SET limit_micros = ?, updated_at = ? WHERE id = ?`,
-			limit, nowMs, QuotaAccountID(o.PrincipalID, d)); err != nil {
-			return false, err
-		}
 	}
 	return true, nil
 }

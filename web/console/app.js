@@ -18,6 +18,8 @@ import * as requests from "./views/requests.js";
 import * as supportAdmin from "./views/support-admin.js";
 import * as support from "./views/support.js";
 import * as teamUsage from "./views/team-usage.js";
+import * as welcome from "./views/welcome.js";
+import { closeAllDialogs } from "./views/common.js";
 
 // 个人页面（AI 用户，能力 personal）。
 export const PERSONAL = [
@@ -56,6 +58,7 @@ const VIEWS = {
   dev: devOverview,
   requests,
   costs,
+  welcome,
 };
 
 // 每个路由需要的能力（其余路由只要求登录）。
@@ -75,12 +78,14 @@ export function navFor(me) {
   return { work, mine };
 }
 
-// homeFor 返回首页：角色页面的第一项；只有个人页面时为“我的 AI”。
+// homeFor 返回首页：角色页面的第一项；只有个人页面时为“我的 AI”；未登录为登录页；
+// 已登录但没有任何页面时为说明页 welcome（不能是登录页：已登录的人访问登录页会被规范化回首页，形成死循环）。
 export function homeFor(me) {
+  if (!me) return "login";
   const nav = navFor(me);
   if (nav.work.length) return nav.work[0][0];
   if (nav.mine.length) return nav.mine[0][0];
-  return "login";
+  return "welcome";
 }
 
 // canOpen 报告当前人员能否打开某个路由（前端只用来决定显示什么，权限以服务端为准）。
@@ -179,6 +184,7 @@ function notFound() {
 
 export async function route() {
   if (location.hash && !location.hash.startsWith("#/")) return; // 跳转链接等非路由 hash
+  closeAllDialogs(); // 对话框不跟着离开的页面留下来（评审 #14）
   const { parts, params } = parseHash(location.hash);
   if (!getToken()) {
     me = null;
@@ -211,6 +217,11 @@ export async function route() {
     return show(requestDetail, { ...params, id: parts[1] }, true);
   }
   const name = parts.join("/");
+  if (name === "welcome" && homeFor(me) !== "welcome") {
+    // 说明页只给没有任何页面的人；其他人去自己的首页。
+    location.replace("#/" + homeFor(me));
+    return;
+  }
   renderChrome(name);
   const view = VIEWS[name];
   if (!view) return notFound();
@@ -226,6 +237,7 @@ export async function route() {
 
 if (typeof window !== "undefined" && typeof document !== "undefined" && document.getElementById("main")) {
   window.addEventListener("jev:unauthorized", () => {
+    closeAllDialogs(); // 登录失效时先关掉对话框（含查看 Key 的明文），再跳登录页
     // 只有原本已登录时才视为“登录已失效”；登录页自己处理无效 token 的提示。
     const wasLoggedIn = me !== null;
     me = null;

@@ -19,8 +19,9 @@ func (s *Server) supportError(w http.ResponseWriter, r *http.Request, err error)
 	var limited *support.RateLimitedError
 	switch {
 	case errors.As(err, &limited):
-		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Seconds())))
-		s.fail(w, r, errf(http.StatusTooManyRequests, "rate_limited", "too many questions; retry in %d seconds", int(limited.RetryAfter.Seconds())))
+		secs := retryAfterSeconds(limited.RetryAfter)
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		s.fail(w, r, errf(http.StatusTooManyRequests, "rate_limited", "too many questions; retry in %d seconds", secs))
 	case errors.Is(err, support.ErrEmptyQuestion), errors.Is(err, support.ErrInvalid):
 		s.fail(w, r, errf(http.StatusBadRequest, "invalid_request", "%s", err.Error()))
 	case errors.Is(err, support.ErrHandedOff):

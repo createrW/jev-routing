@@ -169,6 +169,9 @@ function evalsCard(e) {
       ? table("各策略结果", ["策略", "请求", "准入 / 拒绝", "错误", "违规", "不一致", "费用"], r.strategies.map((x) => [
         x.strategy, String(x.total), x.admitted + " / " + x.rejected, String(x.errors), String(x.violations), String(x.inconsistencies), usd(x.cost_micros)]))
       : null,
+    (r.invalid || []).length
+      ? h("div", { class: "warn-text" }, h("p", null, "这次评测不能作为证据（约束检查是空转）："), h("ul", { class: "plain" }, r.invalid.map((x) => h("li", null, x))))
+      : null,
     r.disclaimer ? h("p", { class: "disclaimer" }, r.disclaimer) : null,
     h("h3", null, "问答意图识别"),
     s.status === "ok"

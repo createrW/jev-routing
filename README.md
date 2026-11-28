@@ -627,12 +627,12 @@ docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍
 
 ## 从 v0.2 升级
 
-v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备份。
+v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备份，并把 v0.2 的配置文件另存一份（回滚时要用）。
 
 - **配置**：角色名 `engineer`、`manager`、`ops` 改为 `employee`、`dept_head`、`ai_admin`（旧名字会报错并提示新名字）。新增的 `org`、`departments[].teams`、`principals[].team`、`quota`、`approvals`、`provisioning`、`support` 都有默认值；要用一级审批，需要给部门配团队和团队负责人（`team_lead` 必须属于团队）；`executive` 不能属于部门。
 - **接口**：删除了 `/applications*`、`/grants/{id}/reset-reveal` 与 `GET /grants`；申请改用 `/approval-requests`，自己的 Key 用 `GET /me/keys`，`POST /grants/{id}/reveal` 改为可以反复查看。仓库里的控制台、`jevctl eval` 与脚本已经同步修改。
 - **数据**：首次启动时自动执行迁移 0004 与 0005，执行前在数据库旁边生成快照 `jev.db.pre-v0005-<UTC 时间>.bak`。v0.2 仍在审批中的申请被标为已取消，需要用新的申请流程重新提交；v0.2 已签发的 Key 继续可用（保留原来的预算上限，同时受每日额度约束），每个属于部门的人另外会自动获得一个默认 Key。
-- **回滚**：停止 `jevgw`，把快照复制为 `jev.db`（删除旁边的 `jev.db-wal` 与 `jev.db-shm`），再启动 v0.2 的二进制。快照之后的请求与签发的 Key 需要人工补记与停用，见[账本与对账](docs/design/ledger-and-reconciliation.md) §7。
+- **回滚**：停止 `jevgw`，把快照复制为 `jev.db`（删除旁边的 `jev.db-wal` 与 `jev.db-shm`），**换回 v0.2 的配置文件**（v0.2 的数据库只接受旧角色名，用新配置启动会失败），再启动 v0.2 的二进制。快照之后签发的 Key（包括自动开通的默认 Key）要在 Bifrost 里停用，快照之后的请求要人工补记，见[账本与对账](docs/design/ledger-and-reconciliation.md) §7。
 
 完整的设计与取舍见[角色、每日额度与分级审批](docs/design/roles-quota-approvals.md)。
 

@@ -48,7 +48,9 @@ test("writes carry an Idempotency-Key except key reveals", async () => {
   await api("POST", "/approval-requests", { kind: "new_key" });
   await api("POST", "/grants/g1/reveal", undefined, { idempotent: false });
   await api("GET", "/me");
+  await api("POST", "/approval-requests", { kind: "new_key" }, { idempotencyKey: "k-fixed" });
   assert.match(seen[0][1], /^[0-9a-f-]{36}$/);
   assert.equal(seen[1][1], undefined);
   assert.equal(seen[2][1], undefined);
+  assert.equal(seen[3][1], "k-fixed", "a caller-supplied key is sent as is");
 });

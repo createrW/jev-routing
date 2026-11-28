@@ -462,8 +462,20 @@ func TestRevealIsRepeatableForTheOwnerOnly(t *testing.T) {
 	if limited == nil || limited.RetryAfter < time.Second {
 		t.Fatalf("expected the reveal rate limit, last err = %v", err)
 	}
-	if acts := strings.Join(e.auditActions(gid), " "); !strings.Contains(acts, "grant.reveal/"+store.AuditDenied) {
-		t.Fatalf("a rate-limited reveal must be audited: %s", acts)
+	// 继续被限频的请求不再逐条写审计：一分钟内只留一条 denied（评审 #9）。
+	for i := 0; i < 5; i++ {
+		if _, err := e.r.Reveal(e.ctx, gid, "alice"); !errors.As(err, &limited) {
+			t.Fatalf("reveal %d inside the limited window: %v", i, err)
+		}
+	}
+	denied := 0
+	for _, a := range e.auditActions(gid) {
+		if a == "grant.reveal/"+store.AuditDenied {
+			denied++
+		}
+	}
+	if denied != 1 {
+		t.Fatalf("rate-limited reveals audited %d times, want once per minute", denied)
 	}
 	e.clock.Add(time.Minute)
 	if _, err := e.r.Reveal(e.ctx, gid, "alice"); err != nil {

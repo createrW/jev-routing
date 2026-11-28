@@ -6,6 +6,22 @@ const BASE = "/jev/api/v1";
 // TIMEOUT_MS 是单个请求的超时：网关卡住时界面给出明确的错误，而不是一直“加载中”（计划 003 的 KTD15）。
 export const TIMEOUT_MS = 15000;
 
+// submitIntent 返回一个函数：同一个对话框里内容不变的重试拿到同一个 Idempotency-Key，内容改了就换新键（评审 #10）。
+// 超时或网络错误时服务端可能已经创建了申请；用户再点提交时复用原来的键，服务端会重放第一次的结果，不会产生第二条申请。
+// 内容变化时必须换键，否则服务端会把“同一个键、不同内容”当成冲突。
+export function submitIntent() {
+  let lastBody = null;
+  let key = null;
+  return (body) => {
+    const text = JSON.stringify(body);
+    if (text !== lastBody) {
+      lastBody = text;
+      key = crypto.randomUUID();
+    }
+    return key;
+  };
+}
+
 export class ApiError extends Error {
   constructor(status, code, message, retryAfter) {
     super(message);
@@ -28,11 +44,12 @@ export function clearToken() {
   sessionStorage.removeItem(TOKEN_KEY);
 }
 
-// api 发送请求。写操作默认附带新的 Idempotency-Key（每次提交一个）；查看 Key 时传 { idempotent: false }。
+// api 发送请求。写操作默认附带新的 Idempotency-Key（每次调用一个）；同一次提交意图的重试传 { idempotencyKey } 复用
+// （见 submitIntent）；查看 Key 时传 { idempotent: false }。
 export async function api(method, path, body, options = {}) {
   const headers = { Authorization: "Bearer " + getToken(), Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (method !== "GET" && options.idempotent !== false) headers["Idempotency-Key"] = crypto.randomUUID();
+  if (method !== "GET" && options.idempotent !== false) headers["Idempotency-Key"] = options.idempotencyKey || crypto.randomUUID();
   const controller = typeof AbortController === "function" ? new AbortController() : null;
   const timer = controller ? setTimeout(() => controller.abort(), options.timeoutMs || TIMEOUT_MS) : null;
   let resp;

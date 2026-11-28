@@ -1,4 +1,5 @@
 // “我的申请”：申请临时提额或新 Key，查看每一级的审批进度，撤回审批中的申请（计划 003 的 U11，R10–R15）。
+import { submitIntent } from "../api.js";
 import { h } from "../dom.js";
 import { datetime, label, tzNote, usd, usdToMicros } from "../format.js";
 import { badge, conflictText, dialog, empty, field, inlineError, page, steps, submitGuard, table, withStates } from "./common.js";
@@ -87,9 +88,11 @@ function submittedText(res) {
   return "已提交，" + (waitingText(res) || "等待审批");
 }
 
-async function submit(ctx, kind, payload, reason, d, err, reload) {
+// submit 提交申请；keyFor 来自对话框创建时的 submitIntent，内容不变的重试复用同一个幂等键。
+async function submit(ctx, kind, payload, reason, d, err, reload, keyFor) {
   try {
-    const res = await ctx.api("POST", "/approval-requests", { kind, payload, reason });
+    const body = { kind, payload, reason };
+    const res = await ctx.api("POST", "/approval-requests", body, { idempotencyKey: keyFor(body) });
     d.close();
     ctx.announce(submittedText(res));
     reload();
@@ -110,6 +113,7 @@ export function quotaForm(ctx, reload) {
     field("每天增加（美元）", amount), field("持续天数", days, "超过企业允许的最长天数时会提示"),
     field("理由（必填）", reason, "审批人会看到理由和你近 7 天的用量"), err, h("div", { class: "dialog-actions" }, cancel, ok));
   cancel.addEventListener("click", d.close);
+  const keyFor = submitIntent();
   ok.addEventListener("click", () =>
     submitGuard(ok, async () => {
       let payload;
@@ -124,7 +128,7 @@ export function quotaForm(ctx, reload) {
         reason.focus();
         return;
       }
-      await submit(ctx, "quota_increase", payload, reason.value.trim(), d, err, reload);
+      await submit(ctx, "quota_increase", payload, reason.value.trim(), d, err, reload, keyFor);
     }));
   amount.focus();
   return d;
@@ -145,6 +149,7 @@ export function newKeyForm(ctx, reload) {
     err, h("div", { class: "dialog-actions" }, cancel, ok));
   cancel.addEventListener("click", d.close);
   const boxes = [];
+  const keyFor = submitIntent();
   ctx.api("GET", "/models").then((data) => {
     while (models.childNodes.length > 1) models.removeChild(models.childNodes[1]);
     for (const m of data.items || []) {
@@ -170,7 +175,7 @@ export function newKeyForm(ctx, reload) {
         reason.focus();
         return;
       }
-      await submit(ctx, "new_key", payload, reason.value.trim(), d, err, reload);
+      await submit(ctx, "new_key", payload, reason.value.trim(), d, err, reload, keyFor);
     }));
   return d;
 }

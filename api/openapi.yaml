@@ -200,7 +200,7 @@ paths:
         "503": {$ref: "#/components/responses/Busy"}
   /jev/api/v1/grants/{id}:
     get:
-      summary: grant 详情（含预算余额；vk_id 仅 ops / admin 可见）
+      summary: grant 详情（含预算余额；vk_id 仅 ai_admin、developer 与 admin 可见）
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200": {description: grant, content: {application/json: {schema: {$ref: "#/components/schemas/Grant"}}}}
@@ -208,7 +208,7 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
   /jev/api/v1/grants/{id}/reveal:
     post:
-      summary: 查看 Key 明文（仅所有者本人，次数不限；每次审计，每人每分钟最多 10 次）
+      summary: 查看 Key 明文（仅所有者本人，次数不限；每次审计，每人每分钟最多 10 次，超出返回 429 与向上取整的 Retry-After；被限频的拒绝每人每分钟只记一条审计）
       description: 明文实时从 Bifrost 读取并与库中哈希比对，不落库、不写日志、不进幂等存储；响应带 Cache-Control no-store。
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
@@ -220,7 +220,7 @@ paths:
         "502": {description: 无法从 Bifrost 读取（可重试）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /jev/api/v1/grants/{id}/revoke:
     post:
-      summary: 撤销 grant（ops / admin；原因必填）；立即对新请求生效，VK 停用经 outbox 完成
+      summary: 撤销 grant（ai_admin / admin；原因必填）；立即对新请求生效，VK 停用经 outbox 完成
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
@@ -254,7 +254,7 @@ paths:
   /jev/api/v1/requests/{id}:
     get:
       summary: 请求追踪详情：路由来源与原因、Jev 答案、候选与排除原因、目标与实际模型、fallback、attempts、耗时、费用与结算状态
-      description: bifrost_log_id / bifrost_log_url 仅对 ops / admin 返回；url 指向 Bifrost admin API（需要 admin 凭证）。
+      description: bifrost_log_id / bifrost_log_url 仅对 ai_admin、developer 与 admin 返回；url 指向 Bifrost admin API（需要 admin 凭证）。
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200": {description: 追踪详情, content: {application/json: {schema: {$ref: "#/components/schemas/TraceDetail"}}}}
@@ -276,7 +276,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
   /jev/api/v1/reconciliation:
     get:
-      summary: 对账项列表（ops / admin）：usage_unknown、cost_mismatch、evidence_mismatch
+      summary: 对账项列表（ai_admin / admin）：usage_unknown、cost_mismatch、evidence_mismatch
       parameters:
         - {$ref: "#/components/parameters/Limit"}
         - {$ref: "#/components/parameters/Cursor"}
@@ -289,7 +289,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
   /jev/api/v1/reconciliation/run:
     post:
-      summary: 立即执行一轮清扫、对账与成本一致性检查（ops / admin）
+      summary: 立即执行一轮清扫、对账与成本一致性检查（ai_admin / admin）
       responses:
         "200": {description: 本轮报告, content: {application/json: {schema: {type: object, properties: {report: {type: object, additionalProperties: {type: integer}}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -298,7 +298,7 @@ paths:
         "503": {description: 对账器未运行, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /jev/api/v1/reconciliation/{id}/accept:
     post:
-      summary: 接受对账项的当前结果（ops / admin；原因必填）
+      summary: 接受对账项的当前结果（ai_admin / admin；原因必填）
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
@@ -314,7 +314,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
   /jev/api/v1/reconciliation/{id}/adjust:
     post:
-      summary: 人工调整（ops / admin）：写一条带 actor、原因与对账项 id 的 adjust 分录；申请人不能调整自己的费用
+      summary: 人工调整（ai_admin / admin）：写一条带 actor、原因与对账项 id 的 adjust 分录；申请人不能调整自己的费用
       description: 只允许调整已临时结算或已对账的请求；调整后不得使请求合计为负。
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
@@ -331,7 +331,7 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
   /jev/api/v1/audit:
     get:
-      summary: 审计日志（ops / admin，只读）
+      summary: 审计日志（ai_admin / admin，只读）
       parameters:
         - {$ref: "#/components/parameters/Limit"}
         - {name: cursor, in: query, schema: {type: string}, description: 上一页 next_cursor（审计行自增 id）}

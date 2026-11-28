@@ -237,6 +237,29 @@ func TestQuotaOverrideAppliesNowAndExpiresByItself(t *testing.T) {
 	f.verifyClean()
 }
 
+// 基础额度当天被调低（改配置后重启）时，提额只在当天账户的原上限上累加，不按新的基础额度重算：
+// 重算会让上限低于已用金额、违反账户的 CHECK，审批的最后一级因此无法完成（评审 #7）。
+func TestQuotaOverrideAddsToTheExistingLimit(t *testing.T) {
+	f := quotaFixture(t, 25*usd, shanghai)
+	f.spend("r-used", 20*usd)
+	f.l = f.l.WithQuota(QuotaConfig{DailyBaseMicros: 10 * usd, MaxExtraPerDayMicros: 200 * usd, Location: shanghai})
+	f.approvalRequest("ar-1")
+	o := QuotaOverride{ID: "qo-1", PrincipalID: "alice", ApprovalRequestID: "ar-1", ExtraMicrosPerDay: 5 * usd, StartDay: "2026-11-27", EndDay: "2026-11-27"}
+	if applied, err := f.applyOverride(o); err != nil || !applied {
+		t.Fatalf("apply after lowering the base: %v %v", applied, err)
+	}
+	if b := f.quotaBalance("2026-11-27"); *b.LimitMicros != 30*usd || b.SettledMicros != 20*usd {
+		t.Fatalf("today's account after the raise = %+v, want the original $25 plus $5", b)
+	}
+	// 第二天新建的账户按新的基础额度计算，这次提额只覆盖到今天。
+	f.clock.Advance(24 * time.Hour)
+	a := f.mustAdmit("r-next", cheapCand(100))
+	if got := *a.Accounts[0].LimitMicros; got != 10*usd {
+		t.Fatalf("next day's limit = %d, want the new $10 base", got)
+	}
+	f.verifyClean()
+}
+
 func TestQuotaOverrideRespectsTheDailyMaximum(t *testing.T) {
 	f := quotaFixture(t, 25*usd, time.UTC)
 	f.approvalRequest("ar-1")

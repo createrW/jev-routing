@@ -146,7 +146,7 @@ Java 控制面、Kafka、多区域、SSO、TLS 终止、真实 provider 与真�
 
 - 智能助手是规则问答，内嵌数据集上的识别率（98.4%）与规则同源；问题去敏只识别凭证类特征，不识别个人信息；转人工不对接外部系统。
 - 部门月度成本按 UTC 归属，每日额度按企业时区，两者在月初月末前后有几小时的差异；修改基础额度从第二天新建的日账户起生效。
-- `policy.max_grant_budget_micro_usd` 与 `policy.max_grant_validity` 是 v0.2 的配置，v0.3 只做校验、不再生效（新 Key 申请的有效期固定为 1–30 天）。
+- `policy.max_grant_budget_micro_usd`、`policy.max_grant_validity` 与 `policy.default_budget_policy` 是 v0.2 的配置，v0.3 只做校验、不再生效（新 Key 申请的有效期固定为 1–30 天，降档策略改由 `provisioning.default_budget_policy` 决定）。
 - 人员与组织改在配置文件里，改动需要重启；从移出配置到 Key 被撤销之间有窗口，紧急情况用 AI 管理员的“停用”。
 - 审批没有超时上报与代理审批人；AI 管理员可以停用任何人员，只记审计。
 - Bifrost 管理面与员工推理入口共用同一个监听器，admin 登录没有失败限速；只在单机回环部署下可接受，对外部署前需要独立的管理端口或来源限制。

@@ -80,17 +80,32 @@ export function inlineError() {
   return h("p", { class: "inline-error", role: "alert" });
 }
 
-// dialog 打开模态对话框；返回 { el, close }。关闭时从 DOM 移除（领取的明文随之消失）。
+// 当前打开的对话框的关闭函数：路由切换与登录失效时由 closeAllDialogs 统一关闭（评审 #14）。
+const openDialogs = new Set();
+
+// dialog 打开模态对话框；返回 { el, close }。关闭时从 DOM 移除（查看 Key 的明文随之消失）。
 export function dialog(title, ...content) {
   const el = h("dialog", { class: "dialog", "aria-labelledby": "dialog-title" }, h("h2", { id: "dialog-title" }, title), ...content);
   document.body.appendChild(el);
   const close = () => {
+    openDialogs.delete(close);
     if (el.open) el.close();
     el.remove();
   };
-  el.addEventListener("close", () => el.remove());
+  openDialogs.add(close);
+  el.addEventListener("close", () => {
+    openDialogs.delete(close);
+    el.remove();
+  });
   el.showModal();
   return { el, close };
+}
+
+// closeAllDialogs 关闭所有打开的对话框。对话框挂在 body 上、不随页面内容替换而消失：
+// 浏览器后退或登录失效跳到登录页时，若不关闭，查看 Key 的明文与审批对话框会悬在新页面上。
+// 关闭会触发各对话框自己的 close 处理（例如清除明文）。
+export function closeAllDialogs() {
+  for (const close of [...openDialogs]) close();
 }
 
 // submitGuard 在提交期间禁用按钮，避免重复提交。

@@ -97,7 +97,7 @@ log "== 4/5 四策略评测"
   source "$JEV_RUN/secrets.env"
   set +a
   "$JEV_BIN/jevctl" eval -base "$BASE" -dataset eval/dataset.jsonl -out eval/out
-) || fail "evaluation reported violations"
+) || fail "evaluation reported violations, trace inconsistencies or was not valid evidence (see eval/out/report.md)"
 
 log "== 5/5 jevctl ledger verify"
 "$JEV_BIN/jevctl" ledger verify -db "$JEV_RUN/jev.db" || fail "ledger drift"

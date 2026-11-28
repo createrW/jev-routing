@@ -132,9 +132,39 @@ test("the quota form validates before submitting and submits the payload", async
   assert.equal(calls.length, 0, "reason is required");
   reason.value = "评测";
   await click(button(d.el, "提交申请"));
-  assert.deepEqual(calls[0], ["POST", "/approval-requests", { kind: "quota_increase", payload: { extra_micros_per_day: 5_000_000, days: 2 }, reason: "评测" }]);
+  assert.deepEqual(calls[0].slice(0, 3), ["POST", "/approval-requests", { kind: "quota_increase", payload: { extra_micros_per_day: 5_000_000, days: 2 }, reason: "评测" }]);
+  assert.match(calls[0][3].idempotencyKey, /^[0-9a-f-]{36}$/);
   assert.equal(ctx.said, "已提交，等待团队负责人审批（第 1 / 1 级）");
   assert.equal(reloads, 1);
+});
+
+// 评审 #10：超时后服务端可能已经建好申请；同一个对话框里内容不变的重试复用幂等键，内容改了才换新键。
+test("retrying a timed-out submission reuses the idempotency key until the content changes", async () => {
+  const keys = [];
+  let fail = 2;
+  const ctx = {
+    api: async (method, path, body, opts) => {
+      keys.push(opts.idempotencyKey);
+      if (fail-- > 0) throw Object.assign(new Error("请求超时，请稍后重试。"), { status: 0, code: "timeout" });
+      return { status: "pending", current_step: 0, total_steps: 1, steps: [{ step_no: 0, level: 1 }] };
+    },
+    announce() {},
+  };
+  const d = mine.quotaForm(ctx, () => {});
+  const amount = find(d.el, (n) => n.tagName === "INPUT" && n.getAttribute("type") === "text");
+  const days = find(d.el, (n) => n.getAttribute("type") === "number");
+  const reason = find(d.el, (n) => n.tagName === "TEXTAREA");
+  amount.value = "5";
+  days.value = "2";
+  reason.value = "评测";
+  await click(button(d.el, "提交申请"));
+  await click(button(d.el, "提交申请"));
+  assert.equal(keys[0], keys[1], "the same content retries with the same key");
+  assert.equal(d.el.open, true, "the dialog stays open after a failure");
+  amount.value = "6";
+  await click(button(d.el, "提交申请"));
+  assert.notEqual(keys[2], keys[1], "changed content gets a new key");
+  assert.equal(d.el.open, false);
 });
 
 test("my requests opens the quota form from ?new=quota_increase", async () => {

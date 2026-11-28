@@ -79,4 +79,29 @@ func TestObservationsWithoutRequestIDCountAsErrors(t *testing.T) {
 			t.Fatal("a transport error must not appear as a reject code")
 		}
 	}
+	if len(rep.Invalid) != 1 || !strings.Contains(rep.Invalid[0], "jev") || !strings.Contains(rep.Markdown(), "## 评测无效") {
+		t.Fatalf("a transport error must make the evaluation invalid: %v", rep.Invalid)
+	}
+}
+
+// 评测空转（评审 #3）：某策略没有任何请求被准入，或有请求因当日额度用完等环境问题被拒绝时，评测无效；
+// 预算不足不升档是正常的策略结果，不算无效。
+func TestEvaluationIsInvalidWhenRequestsNeverReachTheProvider(t *testing.T) {
+	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	if rep := Build(fixtureResults(), nil, nil, now); len(rep.Invalid) != 0 {
+		t.Fatalf("the fixture (one budget_insufficient rejection) must stay valid: %v", rep.Invalid)
+	}
+	res := fixtureResults()
+	for i := range res.Observations {
+		o := &res.Observations[i]
+		if o.Strategy == "jev" {
+			o.Status, o.ErrorCode = 402, "daily_quota_exhausted"
+			o.Trace = &Trace{Decision: "rejected", RejectCode: "daily_quota_exhausted", DesiredTier: o.Trace.DesiredTier}
+		}
+	}
+	rep := Build(res, nil, nil, now)
+	joined := strings.Join(rep.Invalid, "\n")
+	if len(rep.Invalid) != 2 || !strings.Contains(joined, "没有一个被准入") || !strings.Contains(joined, "daily_quota_exhausted") {
+		t.Fatalf("invalid = %v", rep.Invalid)
+	}
 }

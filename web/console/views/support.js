@@ -38,6 +38,9 @@ export async function render(root, ctx) {
   const form = h("form", { class: "ask card" }, field("你的问题", input, "最多 " + MAX_QUESTION_CHARS + " 字"), err, h("div", { class: "actions" }, send), handoffBox);
   let threadId = "";
   let escalated = false;
+  // 历史对话加载期间不能提问：否则加载结果会整体替换掉刚问的问答，并把对话 id 改回旧值（评审 #15）。
+  // 用标志而不只靠按钮禁用：提问结束时 submitGuard 会重新启用按钮，而错误页上的“重试”可能正在重新加载历史。
+  let historyLoading = false;
 
   const showHandoff = () => {
     if (!threadId || escalated) return;
@@ -61,6 +64,10 @@ export async function render(root, ctx) {
 
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
+    if (historyLoading) {
+      err.textContent = "正在加载历史对话，请稍候再问。";
+      return;
+    }
     submitGuard(send, async () => {
       const question = input.value.trim();
       if (!question) {
@@ -93,16 +100,24 @@ export async function render(root, ctx) {
   });
 
   body.append(log, form);
+  // 错误页的“重试”会再次调用同一个 producer，因此标志与按钮状态放在 producer 里维护。
   await withStates(log, async () => {
-    const data = await ctx.api("GET", "/support/threads");
-    const latest = (data.items || [])[0];
-    if (!latest || !latest.messages || !latest.messages.length) {
-      return h("p", { class: "hint state" }, "还没有对话。试试问：“我今天还剩多少额度？”");
+    historyLoading = true;
+    send.disabled = true;
+    try {
+      const data = await ctx.api("GET", "/support/threads");
+      const latest = (data.items || [])[0];
+      if (!latest || !latest.messages || !latest.messages.length) {
+        return h("p", { class: "hint state" }, "还没有对话。试试问：“我今天还剩多少额度？”");
+      }
+      // 只延续未转人工的最近一个对话；转过人工的对话只显示记录。
+      threadId = latest.status === "open" ? latest.id : "";
+      return h("div", { class: "chat-thread" },
+        latest.status === "escalated" ? h("p", { class: "hint" }, "上一个对话已转人工，下面是记录；新的提问会开始新对话。") : null,
+        latest.messages.map(messageNode));
+    } finally {
+      historyLoading = false;
+      send.disabled = false;
     }
-    // 只延续未转人工的最近一个对话；转过人工的对话只显示记录。
-    threadId = latest.status === "open" ? latest.id : "";
-    return h("div", { class: "chat-thread" },
-      latest.status === "escalated" ? h("p", { class: "hint" }, "上一个对话已转人工，下面是记录；新的提问会开始新对话。") : null,
-      latest.messages.map(messageNode));
   });
 }

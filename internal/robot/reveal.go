@@ -27,7 +27,9 @@ func (e *RevealLimitedError) Error() string {
 // 代替 v0.2 的“只显示一次”）：
 //   - 只有所有者本人（且仍在组织中）能看，其他任何人（包括 AI 管理员）都得到 ErrNotFound，不暴露 Key 是否存在；
 //   - 每人每分钟最多 RevealPerMinute 次，超出返回 *RevealLimitedError；
-//   - 每次都实时从 Bifrost 读取并与库中的哈希比对，成功与失败都写审计 grant.reveal；
+//   - 每次都实时从 Bifrost 读取并与库中的哈希比对，成功、失败与非活跃都写审计 grant.reveal；
+//     被限频的拒绝每人每分钟只记一条：令牌桶只限制放行次数，若每次拒绝都写审计，持令牌者循环请求就能无界撑大审计表、
+//     并与网关准入争用写锁（评审 #9）；
 //   - 明文只经内存返回，从不落库、不进日志、不进幂等存储。
 func (r *Robot) Reveal(ctx context.Context, grantID, principalID string) (string, error) {
 	var vkID, hash, status string
@@ -43,7 +45,9 @@ func (r *Robot) Reveal(ctx context.Context, grantID, principalID string) (string
 		return "", err
 	}
 	if ok, wait := r.reveals.Allow(principalID); !ok {
-		r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "rate limited")
+		if first, _ := r.revealDenials.Allow(principalID); first {
+			r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "rate limited; further refusals within a minute are not recorded")
+		}
 		return "", &RevealLimitedError{RetryAfter: wait}
 	}
 	if status != "active" || !r.now().Before(store.FromMillis(expiresAt)) {

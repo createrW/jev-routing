@@ -277,8 +277,12 @@ func runEval(args []string) int {
 	if err := os.WriteFile(filepath.Join(*outDir, "report.md"), []byte(rep.Markdown()), 0o644); err != nil {
 		return fail("%v", err)
 	}
-	fmt.Printf("report: %s (violations=%d, inconsistencies=%d)\n", filepath.Join(*outDir, "report.md"), len(violations), len(inconsistencies))
-	if len(violations) > 0 {
+	fmt.Printf("report: %s (violations=%d, inconsistencies=%d, invalid=%d)\n", filepath.Join(*outDir, "report.md"), len(violations), len(inconsistencies), len(rep.Invalid))
+	for _, reason := range rep.Invalid {
+		fmt.Fprintf(os.Stderr, "jevctl eval: evaluation is not valid evidence: %s\n", reason)
+	}
+	// 追踪不一致与评测空转也算失败：前者说明追踪与实际行为对不上，后者让“0 违规”失去意义（评审 #3）。
+	if len(violations) > 0 || len(inconsistencies) > 0 || len(rep.Invalid) > 0 {
 		return 1
 	}
 	return 0

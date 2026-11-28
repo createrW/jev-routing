@@ -71,6 +71,8 @@ type Robot struct {
 	// reported 记录本进程内已审计过的漂移问题，避免每轮清扫重复写审计。
 	reported sync.Map
 	reveals  *ratelimit.Limiter
+	// revealDenials 让被限频的查看每人每分钟只写一条审计（评审 #9）。
+	revealDenials *ratelimit.Limiter
 	// status 是后台循环的最近结果（开发者看板与就绪检查，计划 003 的 KTD11）。
 	statusMu sync.Mutex
 	status   loopStatus
@@ -203,7 +205,7 @@ func New(st *store.Store, admin Admin, now func() time.Time, cfg Config, log Log
 	}
 	utc := func() time.Time { return now().UTC() }
 	return &Robot{st: st, admin: admin, now: utc, cfg: cfg, log: log, locks: keyLocks{m: map[string]*keyLock{}},
-		reveals: ratelimit.New(cfg.RevealPerMinute, time.Minute, utc)}
+		reveals: ratelimit.New(cfg.RevealPerMinute, time.Minute, utc), revealDenials: ratelimit.New(1, time.Minute, utc)}
 }
 
 // keyLocks 是按 grant 的互斥锁表，引用计数归零时删除，表的大小随并发中的 grant 数而不是历史 grant 数增长（KTD15）。

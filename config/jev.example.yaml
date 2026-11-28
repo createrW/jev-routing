@@ -78,7 +78,7 @@ policy:
   max_fallbacks: 2                       # auto 分支每个请求最多的 fallback 数 N
   max_grant_budget_micro_usd: 50000000   # v0.2 申请所得 Key 的预算上限。v0.3 的 Key 不设预算上限（按人每日额度封顶），此项不再生效，保留只为兼容旧配置
   max_grant_validity: 720h               # v0.2 的有效期上限。v0.3 新 Key 申请的有效期固定为 1–30 天，默认 Key 见 provisioning，此项不再生效
-  default_budget_policy: downgrade       # downgrade（预算不足时降档）或 reject（只尝试期望档位）
+  default_budget_policy: downgrade       # v0.2 申请所得 Key 的降档策略。v0.3 由 provisioning.default_budget_policy 决定，此项不再生效，保留只为兼容旧配置
   max_in_flight_per_grant: 16            # 每个 Key 同时进行的请求数上限（0 表示不限），超出返回 429
   capability_floor: true                 # 期望档位及以下没有可服务的模型时，升到 Key 范围内可服务的最低档位；false 恢复“宁可拒绝也不升档”
 

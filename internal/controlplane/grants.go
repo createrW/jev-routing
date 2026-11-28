@@ -124,8 +124,9 @@ func (s *Server) revealGrant(w http.ResponseWriter, r *http.Request, p store.Pri
 		s.fail(w, r, errNotFound)
 		return
 	case errors.As(err, &limited):
-		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Seconds())))
-		s.fail(w, r, errf(http.StatusTooManyRequests, "rate_limited", "too many key reveals; retry in %d seconds", int(limited.RetryAfter.Seconds())))
+		secs := retryAfterSeconds(limited.RetryAfter)
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		s.fail(w, r, errf(http.StatusTooManyRequests, "rate_limited", "too many key reveals; retry in %d seconds", secs))
 		return
 	case errors.Is(err, robot.ErrGrantNotActive):
 		s.fail(w, r, errf(http.StatusConflict, "grant_not_active", "the key is not active"))

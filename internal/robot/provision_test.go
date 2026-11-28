@@ -251,6 +251,32 @@ func TestExpiredOrMovedKeysAreReplaced(t *testing.T) {
 	}
 }
 
+// 仍在组织中、但不再属于任何部门的人：默认 Key 被回收，原因写明失去部门，之后不再为其签发（评审 #8）。
+func TestPrincipalWithoutDepartmentLosesTheDefaultKey(t *testing.T) {
+	e := orgEnv(t)
+	e.provision()
+	e.r.ProcessOutbox(e.ctx)
+	old := e.liveDefault("carol")
+	if old.ID == "" {
+		t.Fatal("carol should have a default key before losing the department")
+	}
+	people := append([]store.Principal(nil), orgPeople...)
+	people[2].DepartmentID = ""
+	e.sync(people...)
+	rep := e.provision()
+	if len(rep.Revoked) != 1 || len(rep.Issued) != 0 {
+		t.Fatalf("provision after carol lost the department = %+v", rep)
+	}
+	var by, reason string
+	e.st.R.QueryRow(`SELECT revoked_by_kind || ':' || revoked_by_id, revoke_reason FROM grants WHERE id = ?`, old.ID).Scan(&by, &reason)
+	if g := e.grant(old.ID); g.Status != "revoked" || by != "system:directory" || reason != "no longer a member of a department" {
+		t.Fatalf("carol's old key = %+v, revoked by %s %q", g, by, reason)
+	}
+	if rep := e.provision(); len(rep.Issued) != 0 || e.liveDefault("carol").ID != "" {
+		t.Fatalf("a principal without a department must not get a new default key: %+v", rep)
+	}
+}
+
 // outbox：后台循环与 RevokeNow 同时处理同一个撤销任务时，“VK 已停用”的审计只有一条；认领过期的任务可以被接管。
 func TestOutboxClaimPreventsDoubleProcessing(t *testing.T) {
 	e := orgEnv(t)

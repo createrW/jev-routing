@@ -1,7 +1,7 @@
 // 导航由 /me 的能力集合生成（计划 003 的 U11）：每个角色看到的页面、首页、无权页面与非法 hash。
 import test from "node:test";
 import assert from "node:assert/strict";
-import { installRichDocument } from "./fakedom.mjs";
+import { findAll, installRichDocument } from "./fakedom.mjs";
 
 const doc = installRichDocument();
 const app = await import("../app.js"); // getElementById 返回 null，不会自动启动路由
@@ -66,8 +66,9 @@ test("finance sees department costs; the platform admin sees every work page exc
   assert.equal(canOpen(me("admin"), "approvals"), false);
 });
 
-test("nobody without capabilities gets a page", () => {
-  assert.equal(homeFor({ capabilities: [] }), "login");
+test("people without capabilities land on a page that explains why; nobody signed in lands on login", () => {
+  assert.equal(homeFor({ capabilities: [] }), "welcome");
+  assert.equal(canOpen({ capabilities: [] }, "welcome"), true);
   assert.equal(homeFor(null), "login");
 });
 
@@ -127,4 +128,43 @@ test("the root hash redirects to the home page for the role", async () => {
   await setupApp("#/", "developer");
   await app.route();
   assert.equal(globalThis.location.replaced, "#/dev");
+});
+
+// 评审 #11：没有任何能力的人（例如失去部门的员工）不再被送回登录页，而是看到说明与退出入口。
+test("a signed-in person without capabilities gets the explanation page with a way out", async () => {
+  await setupApp("#/", "nobody");
+  await app.route();
+  assert.equal(globalThis.location.replaced, "#/welcome");
+  globalThis.location.hash = "#/welcome";
+  await app.route();
+  assert.match(mains.main.textContent, /暂时没有可用的页面/);
+  assert.match(mains.who.textContent, /退出/);
+  assert.equal(mains.nav.textContent, "");
+  // 无权页面的“返回首页”指向说明页，而不是登录页。
+  globalThis.location.hash = "#/admin/keys";
+  await app.route();
+  assert.match(mains.main.textContent, /无权查看/);
+  assert.ok(findAll(mains.main, (n) => n.tagName === "A").some((a) => a.getAttribute("href") === "#/welcome"));
+});
+
+test("people with pages are sent home from the explanation page", async () => {
+  await setupApp("#/welcome", "finance");
+  await app.route();
+  assert.equal(globalThis.location.replaced, "#/costs");
+});
+
+// 评审 #14：路由切换时关闭打开的对话框（查看 Key 的明文不会留在下一个页面上）。
+test("changing the route closes open dialogs", async () => {
+  const { dialog } = await import("../views/common.js");
+  await setupApp("#/me", "employee");
+  await app.route();
+  let wiped = false;
+  const d = dialog("查看 Key", "sk-bf-secret");
+  d.el.addEventListener("close", () => { wiped = true; });
+  assert.equal(d.el.open, true);
+  globalThis.location.hash = "#/me/requests";
+  await app.route();
+  assert.equal(d.el.open, false);
+  assert.equal(wiped, true);
+  assert.equal(d.el.parentNode, null);
 });
