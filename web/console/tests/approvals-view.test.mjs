@@ -54,7 +54,7 @@ test("submit errors map to guidance", () => {
 });
 
 test("approver sees the requester's usage; step numbers start at 0", () => {
-  assert.equal(approvals.usageText(pendingQuota.requester_usage), "今天已用 $20.00 / 上限 $25.00；近 7 天合计 $30.00");
+  assert.equal(approvals.usageText(pendingQuota.requester_usage), "今天已用 $20.00 / 上限 $25.00（80%）；近 7 天合计 $30.00");
   assert.equal(approvals.isFinalStep(pendingQuota), true);
   assert.equal(approvals.isFinalStep({ ...pendingQuota, current_step: 0 }), false);
   assert.equal(mine.waitingText({ ...pendingQuota, current_step: 0 }), "等待团队负责人审批（第 1 / 2 级）");

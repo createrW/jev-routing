@@ -6,7 +6,7 @@
 
 ```bash
 docker compose up -d --build                # 构建镜像并启动；首次构建需要几分钟
-docker compose exec jevgw jev-e2e           # 在容器内跑 L1 闭环（与 scripts/dev/e2e.sh 是同一个脚本）
+docker compose exec jevgw jev-e2e           # 在容器内跑 L1 闭环（与 scripts/dev/e2e.sh 是同一个脚本）；容器健康检查用的是就绪检查 /jev/readyz
 docker compose exec jevgw jev-token alice   # 取某个人员的登录 token
 docker compose logs -f jevgw                # 看日志
 docker compose down                         # 停止；加 -v 同时删除数据卷
@@ -14,7 +14,7 @@ docker compose down                         # 停止；加 -v 同时删除数据
 
 - 镜像是单容器：入口脚本（`docker/entrypoint.sh`）先在容器内的回环地址上启动 mock provider，再以网关进程替换自身。为什么不拆成两个容器见 `docs/design/architecture-and-tradeoffs.md` 的 D13。
 - 状态全部在数据卷 `jev-data`（容器内 `/data`）：`jev.db`、Bifrost 数据目录、`secrets.env`（与 `up.sh` 用同一个脚本生成，权限 0600）。
-- 端口只发布到宿主机的 `127.0.0.1`，默认 8080，用环境变量 `JEV_PORT` 改。容器以非 root 用户（uid 10001）运行。容器里的网关监听全部网卡，所以日志里有一条明文 HTTP 的警告，这是预期的；不要把发布地址改成对外的。
+- 端口只发布到宿主机的 `127.0.0.1`，默认 8080，用环境变量 `JEV_PORT` 改。容器以非 root 用户（uid 10001）运行；进程意外退出后 compose 会自动拉起（`restart: unless-stopped`）。容器里的网关监听全部网卡，所以日志里有一条明文 HTTP 的警告，这是预期的；不要把发布地址改成对外的。
 - 用自己的配置：把 `config/jev.example.yaml` 复制为 `config/jev.yaml`，再取消 `compose.yaml` 里那一行挂载的注释。接真实 provider 时设置 `OPENAI_API_KEY` 并把 `JEV_START_MOCKLLM` 设为 `0`。
 - 运维命令在容器里运行，数据库路径是 `/data/jev.db`，例如 `docker compose exec jevgw jevctl ledger verify -db /data/jev.db`。
 - 容器里不支持 dev 模式与评测（dev 模式只允许监听回环地址），镜像里也没有 Bifrost 自带的控制台。
@@ -47,12 +47,13 @@ scripts/dev/test.sh               # go vet + go test -race + 不带 race 的集�
 ## 3. 启动本地 MVP
 
 ```bash
-scripts/dev/up.sh     # 构建、生成 .devenv/run/secrets.env（0600）、启动 mockllm 与 jevgw，等待健康检查
+scripts/dev/up.sh     # 构建、生成 .devenv/run/secrets.env（0600）、启动 mockllm 与 jevgw，等待就绪检查 /jev/readyz
 scripts/dev/e2e.sh    # L1 闭环演示与门禁
 scripts/dev/down.sh   # 停止（--purge 另外删除 jev.db、Bifrost app-dir 与日志）
 ```
 
-- 运行时状态全部位于 `.devenv/run/`：`jev.db`、`bifrost/`（Bifrost app-dir）、`secrets.env`、日志与 pid 文件。
+- 运行时状态全部位于 `.devenv/run/`：`jev.db`、`bifrost/`（Bifrost app-dir）、`secrets.env`、日志与 pid 文件。同一个数据库只允许一个 jevgw 进程打开（文件锁）。
+- `/jev/healthz` 只说明进程活着；`/jev/readyz` 在数据库可读、后台机器人与对账器在运行时才返回 200。机器人在监听器可用之后才启动，第一轮（到期清扫、自动开通默认 Key、签发）跑完之前就绪检查返回 503。
 - 运行时配置默认读 `config/jev.yaml`，不存在时用 `config/jev.example.yaml`；模型与价格在 `config/models.yaml`。
 - `secrets.env` 只追加缺失的条目：Bifrost admin 用户名与密码、encryption key、每个 principal 的 `JEV_TOKEN_<ID>`。脚本从不打印这些值；需要 token 时自己从文件中读取。
 - dev 模式：`JEV_DEV_MODE=1 scripts/dev/up.sh`。只有 dev 模式下 `x-jev-strategy` 与 `x-jev-mock-fault` 请求头生效，并且强制监听回环地址。
@@ -65,23 +66,28 @@ scripts/dev/down.sh   # 停止（--purge 另外删除 jev.db、Bifrost app-dir �
 BASE=http://127.0.0.1:8080
 tok() { grep "^JEV_TOKEN_$1=" .devenv/run/secrets.env | cut -d= -f2-; }
 
-# alice（工程师）申请
-curl -s -X POST $BASE/jev/api/v1/applications -H "Authorization: Bearer $(tok ALICE)" -H 'Content-Type: application/json' \
-  -d '{"models":["mockllm/cheap-mini","mockllm/std-plus"],"budget_micros":2000000,"validity_seconds":86400,"reason":"内部问答"}'
+# alice（员工）的默认 Key 由系统自动开通：kind 为 default、effective_status 为 active 的那一项的 id 就是 <grant_id>
+curl -s $BASE/jev/api/v1/me/keys -H "Authorization: Bearer $(tok ALICE)"
 
-# bob（同部门经理）批准：机器人立即签发受限 VK
-curl -s -X POST $BASE/jev/api/v1/applications/<application_id>/approve -H "Authorization: Bearer $(tok BOB)" -d '{}'
-
-# alice 领取 Key（只能一次）
+# 查看 Key 明文：可以反复查看，每次记入审计，每人每分钟最多 10 次
 curl -s -X POST $BASE/jev/api/v1/grants/<grant_id>/reveal -H "Authorization: Bearer $(tok ALICE)"
 
-# 调用；响应头 x-jev-request-id 用于追踪
+# 调用；响应头 x-jev-request-id 用于追踪。员工看到白话解释，开发人员（devin）还能看到路由细节
 curl -si $BASE/v1/chat/completions -H "Authorization: Bearer <key>" -H 'Content-Type: application/json' \
   -d '{"model":"auto","messages":[{"role":"user","content":"你好"}]}'
 curl -s $BASE/jev/api/v1/requests/<x-jev-request-id> -H "Authorization: Bearer $(tok ALICE)"
+curl -s $BASE/jev/api/v1/requests/<x-jev-request-id> -H "Authorization: Bearer $(tok DEVIN)"
 
-# olivia（运维）撤销；frank（财务）看部门成本
-curl -s -X POST $BASE/jev/api/v1/grants/<grant_id>/revoke -H "Authorization: Bearer $(tok OLIVIA)" -d '{"reason":"项目结束"}'
+# 今天的额度；额度不够时申请临时提额（每天 +$10 × 3 天 = $30，一级审批），团队负责人 erin 通过（step 从 0 开始）
+curl -s $BASE/jev/api/v1/me/quota -H "Authorization: Bearer $(tok ALICE)"
+curl -s -X POST $BASE/jev/api/v1/approval-requests -H "Authorization: Bearer $(tok ALICE)" -H 'Content-Type: application/json' \
+  -d '{"kind":"quota_increase","payload":{"extra_micros_per_day":10000000,"days":3},"reason":"上线压测"}'
+curl -s -X POST $BASE/jev/api/v1/approval-requests/<request_id>/approve -H "Authorization: Bearer $(tok ERIN)" \
+  -H 'Content-Type: application/json' -d '{"step":0}'
+
+# olivia（AI 管理员）撤销默认 Key：响应里的 replacement 是立即换发的新默认 Key；frank（财务）看部门成本
+curl -s -X POST $BASE/jev/api/v1/grants/<grant_id>/revoke -H "Authorization: Bearer $(tok OLIVIA)" \
+  -H 'Content-Type: application/json' -d '{"reason":"项目结束"}'
 curl -s $BASE/jev/api/v1/costs/departments -H "Authorization: Bearer $(tok FRANK)"
 
 # 账本零漂移校验
@@ -92,19 +98,22 @@ bin/jevctl ledger verify -db .devenv/run/jev.db
 
 ## 5. 控制台
 
-打开 http://127.0.0.1:8080/jev/ ，输入某个 principal 的 token（`.devenv/run/secrets.env` 中 `JEV_TOKEN_<ID>` 的值）。登录的是谁，看到的就是谁的页面和数据范围：
+打开 http://127.0.0.1:8080/jev/ ，输入某个 principal 的 token（`.devenv/run/secrets.env` 中 `JEV_TOKEN_<ID>` 的值）。登录的是谁，看到的就是谁的页面和数据范围；导航由 `/me` 返回的能力集合生成：
 
-| 角色 | 页面（第一项是登录后的首页） | 数据范围 |
+| 角色（示例配置里的人员） | 工作页面（第一项是登录后的首页） | 数据范围 |
 |---|---|---|
-| 工程师（alice、carol） | 我的 Key、我的申请、我的请求 | 只有自己的 |
-| 部门经理（bob、dan） | 待审批、本部门请求、我的申请、我的 Key | 本部门的；“我的申请”“我的 Key”两页列出的也是本部门全部成员的 |
-| 运维（olivia） | 请求追踪、对账、Key 管理、审计 | 全部部门 |
-| 财务（frank） | 部门成本 | 各部门的汇总；看不到申请、Key 和单个请求 |
-| 管理员（root） | 请求追踪、对账、Key 管理、审计、部门成本 | 全部部门；不参与审批，也不能申请 |
+| 员工（alice、carol） | 无，首页是“我的 AI” | 只有自己的 |
+| 团队负责人（erin、hank） | 审批（一级）、团队用量、本团队请求 | 本团队 |
+| 部门负责人（bob、dan） | 审批（二级）、团队用量、本部门请求 | 本部门 |
+| 企业管理层（grace） | 审批（三级）、团队用量、请求追踪 | 全企业；不属于部门，没有个人页面 |
+| 企业 AI 管理员（olivia） | Key 分配、异常请求、对账、智能问答、审计、请求追踪 | 全企业 |
+| 开发人员（devin） | 开发者看板、请求追踪（含路由细节） | 全企业 |
+| 财务（frank） | 部门成本 | 各部门的汇总 |
+| 平台管理员（root） | 以上三组页面的并集 | 全企业；不参与审批 |
 
-每个角色的页面截图见 [README 的“控制台”一节](../README.md#控制台)。
+属于部门的人另外都有我的 AI、我的申请、我的请求、智能助手四个个人页面。每个角色的页面截图见 [README 的“控制台”一节](../README.md#控制台)，设计见 `docs/design/roles-quota-approvals.md`。
 
-请求详情展示路由来源与原因、Jev 分类与免责说明、候选与排除原因、目标与实际模型、fallback、attempts、耗时、费用与结算状态。
+请求详情对所有能看到这个请求的人展示白话解释、目标与实际模型、attempts、耗时、费用与结算状态；路由来源与原因、Jev 分类与免责说明、候选与排除原因、fallback 链与路由费用只对开发人员与平台管理员展示，Bifrost 日志链接只对 AI 管理员、开发人员与平台管理员展示。
 
 ## 6. 评测与完整端到端
 
@@ -122,7 +131,7 @@ bin/jevctl ledger verify -db .devenv/run/jev.db     # 零漂移时退出码 0
 bin/jevctl backup -db .devenv/run/jev.db            # VACUUM INTO 一致快照，默认写到 .devenv/run/backups/
 bin/jevctl migrate status -db .devenv/run/jev.db    # 已应用与内置的迁移
 set -a; source .devenv/run/secrets.env; set +a
-bin/jevctl reconcile run -as olivia                 # 立即执行一轮清扫与对账
+bin/jevctl reconcile run -as olivia                 # 立即执行一轮清扫与对账（已有一轮在跑时立即返回“正在运行”）
 ```
 
 恢复备份的步骤与注意事项见 `docs/design/ledger-and-reconciliation.md` §7。

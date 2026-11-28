@@ -1,7 +1,7 @@
 // “异常请求”（企业 AI 管理员）：最近 N 天按类别计数，并列出最近的异常请求与白话解释（计划 003 的 U11，R19）。
 // 用量未知的请求在“对账”页处理。
 import { h } from "../dom.js";
-import { datetime, tzNote } from "../format.js";
+import { datetime, shortId, tzNote } from "../format.js";
 import { empty, field, page, section, table, withStates } from "./common.js";
 
 // categoryRows 按服务端给出的顺序列出有计数的异常类别（不含 normal）。
@@ -25,10 +25,10 @@ function node(data) {
     recent.length
       ? table("最近的异常请求", ["Request ID", "时间" + tzNote(), "员工", "类别", "说明", "模型"],
         recent.map((r) => [
-          h("a", { href: "#/requests/" + encodeURIComponent(r.jev_request_id), class: "mono" }, r.jev_request_id),
+          h("a", { href: "#/requests/" + encodeURIComponent(r.jev_request_id), class: "mono", title: r.jev_request_id }, shortId(r.jev_request_id)),
           datetime(r.received_at),
           r.principal_id || "—",
-          r.explanation ? r.explanation.title : "—",
+          h("span", { class: "nowrap" }, r.explanation ? r.explanation.title : "—"),
           h("span", { class: "pre" }, r.explanation ? r.explanation.text : "—"),
           (r.target_model || r.requested_model || "—") + (r.served_model && r.served_model !== r.target_model ? " → " + r.served_model : ""),
         ]))

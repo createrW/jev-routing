@@ -1,6 +1,6 @@
 // “团队用量”：团队负责人看本团队、部门负责人看本部门、企业管理层看全部；每个成员今天与最近 N 天的用量（计划 003 的 U11，R17）。
 import { h } from "../dom.js";
-import { label, ratio, tzNote, usd } from "../format.js";
+import { label, ratio, tzNote, usdBrief as usd } from "../format.js";
 import { badge, empty, field, page, table, toneFor, withStates } from "./common.js";
 
 const used = (d) => (Number(d.settled_micros) || 0) + (Number(d.held_micros) || 0);
@@ -61,9 +61,11 @@ export async function render(root, ctx) {
       const n = Number(days.value) || 14;
       const data = await ctx.api("GET", "/usage/teams?days=" + n);
       if (!data.teams.length) return empty("没有可以显示的团队。");
+      // 正式团队在前，部门里不属于任何团队的成员（team_id 为空）排在最后。
+      const teams = [...data.teams].sort((a, b) => (a.team_id === "") - (b.team_id === ""));
       return h("div", null,
         h("p", { class: "hint" }, data.from + " 至 " + data.to + tzNote() + "，角色：" + label("role", ctx.me.role)),
-        data.teams.map((t) => teamNode(t, n)));
+        teams.map((t) => teamNode(t, n)));
     });
   days.addEventListener("change", load);
   body.append(h("div", { class: "toolbar" }, field("时间范围", days), h("button", { type: "button", on: { click: () => load() } }, "刷新")), out);

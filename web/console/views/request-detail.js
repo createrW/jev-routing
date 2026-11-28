@@ -91,6 +91,15 @@ export function traceViewModel(detail, me) {
   };
 }
 
+// attemptsTable 列出每次实际调用；服务端只对 AI 管理员、开发人员与平台管理员返回 Bifrost 日志链接，没有链接时不显示这一列。
+function attemptsTable(attempts) {
+  const withLogs = attempts.some((a) => a.logUrl);
+  const cols = ["#", "模型", "usage", "结果", "用量（tokens）", "费用", ...(withLogs ? ["Bifrost 日志"] : [])];
+  return table("每次实际调用", cols, attempts.map((a) => [String(a.no), a.model, h("span", null, a.usage, a.estimated ? badge("估算", "warn") : null),
+    a.outcome + " / " + a.status, [a.tokens, a.delivered ? h("br") : null, a.delivered], a.cost,
+    ...(withLogs ? [a.logUrl ? h("a", { href: a.logUrl, target: "_blank", rel: "noopener noreferrer" }, "打开 Bifrost 日志") : "—"] : [])]));
+}
+
 export async function render(root, ctx) {
   const id = ctx.params.id;
   const body = page(root, "请求详情", "请求 " + id);
@@ -143,11 +152,6 @@ export async function render(root, ctx) {
           ? h("ul", { class: "excluded" }, Object.entries(vm.excludedByReason).map(([reason, models]) => h("li", null, reason + "：" + models.join("、"))))
           : null),
       h("section", { "aria-labelledby": "att-h" }, h("h2", { id: "att-h" }, "Attempts"),
-        vm.attempts.length
-          ? table("每次实际调用", ["#", "模型", "usage", "结果", "用量（tokens）", "费用", "Bifrost 日志"],
-            vm.attempts.map((a) => [String(a.no), a.model, h("span", null, a.usage, a.estimated ? badge("估算", "warn") : null),
-              a.outcome + " / " + a.status, [a.tokens, a.delivered ? h("br") : null, a.delivered], a.cost,
-              a.logUrl ? h("a", { href: a.logUrl, target: "_blank", rel: "noopener noreferrer" }, "打开 Bifrost 日志") : "—"]))
-          : h("p", { class: "hint" }, "没有发生调用（例如在准入阶段被拒绝）")));
+        vm.attempts.length ? attemptsTable(vm.attempts) : h("p", { class: "hint" }, "没有发生调用（例如在准入阶段被拒绝）")));
   });
 }

@@ -1,7 +1,7 @@
 // “我的 AI”：今天的额度（企业时区 0 点刷新）、我的 Key（查看 / 复制）与近 14 天用量（计划 003 的 U11，R2、R5、R8）。
 import { h, replace } from "../dom.js";
-import { datetime, label, ratio, tzNote, usd } from "../format.js";
-import { badge, dialog, empty, inlineError, kv, page, progress, section, table, toneFor, widthClass, withStates } from "./common.js";
+import { datetime, label, ratio, tzNote, usdBrief as usd } from "../format.js";
+import { badge, dialog, empty, inlineError, kv, page, progress, section, table, toneFor, withStates } from "./common.js";
 
 // quotaViewModel 由 /me/quota 的 quota 生成展示数据（纯函数）。已用 = 已结算 + 在途冻结。
 export function quotaViewModel(q) {
@@ -160,12 +160,12 @@ function keysNode(data, ctx, reload) {
   const rows = data.items.map((k) => {
     const vm = keyViewModel(k);
     return [
-      h("span", { class: "mono" }, vm.prefix),
-      vm.kind,
+      h("span", { class: "mono nowrap" }, vm.prefix),
+      h("span", { class: "nowrap" }, vm.kind),
       vm.models,
       badge(vm.statusText, vm.tone),
       vm.expiresAt,
-      h("span", null, vm.lastRevealed, h("br"), "近 7 天查看 " + vm.reveals7d + " 次"),
+      h("span", null, vm.lastRevealed, h("br"), h("span", { class: "hint nowrap" }, "近 7 天查看 " + vm.reveals7d + " 次")),
       h("div", { class: "actions" },
         vm.canReveal ? h("button", { type: "button", class: "primary", on: { click: () => revealFlow(k, ctx, reload) } }, "查看 Key") : null,
         vm.canRefresh ? h("button", { type: "button", on: { click: reload } }, "刷新") : null,
@@ -178,16 +178,24 @@ function keysNode(data, ctx, reload) {
     h("p", { class: "hint" }, "需要另一个 Key（例如给某个项目单独使用）？", h("a", { href: "#/me/requests?new=new_key" }, "提交新 Key 申请"), "，审批通过后自动签发。"));
 }
 
+// heightClass 把百分比换成 5% 一档的高度类（样式里的 h-0 … h-100）。
+function heightClass(pct) {
+  return "h-" + Math.round(Math.max(0, Math.min(100, Number(pct) || 0)) / 5) * 5;
+}
+
 function usageNode(data) {
   const rows = usageRows(data.items);
   if (!rows.length) return empty("还没有用量记录。");
+  // 竖条图只作视觉提示（aria-hidden）：每根柱子是当天用掉的比例；同样的数据在下面的明细表里。
   return h("div", null,
-    h("ol", { class: "bars", "aria-hidden": "true" }, rows.map((r) =>
-      h("li", null, h("span", { class: "bar-day" }, String(r.day).slice(5)),
-        h("span", { class: "bar-track" }, h("span", { class: "bar " + widthClass(r.pct) + " tone-" + toneFor(r.pct) })),
-        h("span", { class: "bar-value" }, r.used)))),
-    table("每天的用量（" + data.from + " 至 " + data.to + tzNote() + "）", ["日期", "已用", "上限", "使用率", "其中在途冻结"],
-      rows.slice().reverse().map((r) => [r.day, r.used, r.limit, r.pct + "%", r.held])));
+    h("ol", { class: "vbars", "aria-hidden": "true" }, rows.map((r) =>
+      h("li", { title: r.day + "：" + r.used + " / " + r.limit },
+        h("span", { class: "vbar-value" }, r.pct ? r.pct + "%" : ""),
+        h("span", { class: "vbar-track" }, h("span", { class: "vbar " + heightClass(r.pct) + " tone-" + toneFor(r.pct) })),
+        h("span", { class: "vbar-day" }, String(r.day).slice(5))))),
+    h("details", { class: "usage-details" }, h("summary", null, "每天的明细（" + data.from + " 至 " + data.to + tzNote() + "）"),
+      table("每天的用量", ["日期", "已用", "上限", "使用率", "其中在途冻结"],
+        rows.slice().reverse().map((r) => [r.day, r.used, r.limit, r.pct + "%", r.held]))));
 }
 
 export async function render(root, ctx) {

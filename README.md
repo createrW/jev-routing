@@ -2,42 +2,42 @@
 
 # Jev Routing
 
-**可以在本机跑起来的企业 LLM 网关 MVP：受限 Key 的申请与审批、先预留后结算的预算账本、按意图分类的智能路由**
+**可以在本机跑起来的企业 LLM 网关 MVP：自动发放的受限 Key、按人每日额度与分级审批、先预留后结算的账本、按意图分类的智能路由**
 
 [![版本][badge-version]](CHANGELOG.md)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![运行方式][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](LICENSE)
 
-[快速开始](#快速开始) · [安装](#安装) · [用法](#用法) · [控制台截图](#控制台) · [文档](#文档) · [已知限制](#已知限制) · [贡献](#贡献)
+[快速开始](#快速开始) · [安装](#安装) · [用法](#用法) · [控制台截图](#控制台) · [从 v0.2 升级](#从-v02-升级) · [文档](#文档) · [已知限制](#已知限制) · [贡献](#贡献)
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-**工程师 Alice** · 申请 Key，查看自己的 Key 与用量
+**员工 Alice** · 今天的额度、自己的 Key 与用量
 
-![工程师 Alice 登录后的首页“我的 Key”][role-engineer]
+![员工 Alice 登录后的首页“我的 AI”][role-employee]
 
 </td>
 <td width="50%" valign="top">
 
-**部门经理 Bob** · 审批本部门的申请
+**部门负责人 Dan** · 逐级审批提额与新 Key 申请
 
-![部门经理 Bob 登录后的首页“待审批”][role-manager]
+![部门负责人 Dan 登录后的首页“审批”][role-manager]
 
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 
-**运维 Olivia** · 追踪每个请求，对账，撤销 Key
+**企业 AI 管理员 Olivia** · Key 分配、停用与撤销
 
-![运维 Olivia 登录后的首页“请求追踪”][role-ops]
+![企业 AI 管理员 Olivia 登录后的首页“Key 分配”][role-ai-admin]
 
 </td>
 <td width="50%" valign="top">
 
-**财务 Frank** · 按部门查看成本
+**开发人员 Devin** · 端口、并发、数据库与路由细节
 
-![财务 Frank 登录后的首页“部门成本”][role-finance]
+![开发人员 Devin 登录后的首页“开发者看板”][role-developer]
 
 </td>
 </tr>
@@ -49,7 +49,7 @@
 
 ## 简介
 
-**它做什么。** 工程师申请一个 Key，部门经理审批，机器人签发一个受限的 Key（只能用指定的模型、有预算上限、有有效期）。工程师用这个 Key 调用 OpenAI 兼容的推理接口；请求写 `model: auto` 时，网关按请求内容把它路由到合适档位的模型。每一笔花费在放行前先从预算里预留，结束后按实际用量结算，记入只追加的账本。运维按请求 ID 追踪每个请求为什么这样路由、花了多少钱，也可以随时撤销 Key；财务按部门看成本。
+**它做什么。** 企业里每个属于部门的员工自动拥有一个受限的 Key 和每天 $25 的 AI 额度（按企业时区 0 点刷新）。员工用 Key 调用 OpenAI 兼容的推理接口；请求写 `model: auto` 时，网关按请求内容把它路由到合适档位的模型。每一笔花费在放行前先从额度里预留，结束后按实际用量结算，记入只追加的账本。额度不够时员工申请临时提额，按金额逐级由团队负责人、部门负责人、企业管理层审批，最后一级通过后立即生效、到期自动恢复；需要另一个 Key 时同样走申请。企业 AI 管理员分配和回收 Key、处理异常请求与转人工的问题，开发人员看运行状态和每个请求的路由细节，财务按部门看成本。
 
 **它为什么存在。** 企业内部直接共用 provider 的 API Key 时，通常有三个问题：
 
@@ -57,21 +57,24 @@
 - 花费事后才知道：超支只能在账单出来以后发现，拦不住；
 - 所有请求都走同一个模型：简单问题也在用最贵的模型。
 
-本项目用一个本地 MVP 验证一套做法：受限凭证、放行时原子预留预算、按意图分类选模型，并且让每一个决定都能被追踪和解释。意图分类由外部服务 [Jev](https://docs.typesafe.ai) 给出，本地默认用一个 mock 代替它。
+本项目用一个本地 MVP 验证一套做法：受限凭证、按人封顶并在放行时原子预留的额度、有审批留痕的例外、按意图分类选模型，并且让每一个决定都能被追踪和解释。意图分类由外部服务 [Jev](https://docs.typesafe.ai) 给出，本地默认用一个 mock 代替它。
 
 底座是 [maximhq/bifrost](https://github.com/maximhq/bifrost) `transports/v2.6.0`（commit `172617bb045c6f43d697843c115e64f0155ed143`），以 Go 依赖的方式嵌入，不修改上游的 Go 源码，复用它的 provider 适配、virtual key（Bifrost 的受限凭证，下文简称 VK）、日志与控制台。可选构建的 Bifrost 控制台只删掉了上游的 `ui/app/enterprise` 目录，详见[与上游的边界](docs/contribution-boundary.md)。
 
 **主要能力**
 
-- **受限 Key 的生命周期**：申请 → 审批 → 签发 → 领取（明文只显示一次）→ 撤销或到期。每个 Key 绑定模型范围、预算上限和有效期。
-- **预算账本**：放行时按最坏情况冻结预算，结束后按 provider 回报的用量结算；用量未知时保持冻结并进入对账；分录只追加，`jevctl ledger verify` 校验零漂移。
-- **智能路由**：`model: auto` 时由 Jev 意图分类或静态规则给出期望档位，再在 Key 的模型范围、模型能力和剩余预算内选出主模型与 fallback 链。不会升到期望档位之上；唯一的例外是能力下限（期望档位及以下没有能服务该请求的模型时，升到范围内能服务的最低档位）。Jev 超时或出错时回退到静态规则。
-- **可解释的追踪**：每个请求都能查到路由原因、候选与排除原因、目标模型与实际模型、fallback、每次调用的用量、耗时与费用。库中不保存 prompt 或输出内容。
-- **按角色划分的控制台与控制面 API**：工程师、部门经理、运维、财务、管理员各看各的页面。
+- **按角色划分**：员工、团队负责人、部门负责人、企业管理层、企业 AI 管理员、开发人员、财务、平台管理员八种角色；控制面按路由声明角色、默认拒绝，再按本人、本团队、本部门、全部限定数据范围。
+- **Key 自动发放**：属于部门的人自动获得一个默认 Key，可以随时查看和复制（只有本人能看，每次查看都记入审计并限频）；需要另一个 Key 时提交申请，审批通过后自动签发。人员离开部门或被停用时自动回收。
+- **每日额度**：每人每天 $25，跨 Key 共享，作为日账户进入账本的原子准入：放行时按最坏情况冻结，结束后按 provider 回报的用量结算；用量未知时保持冻结并进入对账；分录只追加，`jevctl ledger verify` 校验零漂移。
+- **分级审批**：临时提额按总额需要一到三级审批，申请人自己处在较高层级时自动上移；最后一级通过后在同一个事务里生效，到期自动恢复，不需要定时任务。
+- **智能路由**：`model: auto` 时由 Jev 意图分类或静态规则给出期望档位，再在 Key 的模型范围、模型能力和剩余额度内选出主模型与 fallback 链。不会升到期望档位之上；唯一的例外是能力下限（期望档位及以下没有能服务该请求的模型时，升到范围内能服务的最低档位）。Jev 超时或出错时回退到静态规则。
+- **可解释的追踪**：每个请求都有一段服务端生成的白话解释；开发人员还能看到路由原因、候选与排除原因、Jev 分类、fallback 与每次调用的用量和费用。库中不保存 prompt 或输出内容。
+- **智能助手与转人工**：员工可以问“今天还剩多少额度”“这个请求为什么被拒绝”等问题，回答由系统数据确定性生成，不调用大模型；答不了的可以转人工，由 AI 管理员在系统外跟进并登记。
+- **开发者看板**：服务器、端口与入口、并发、数据库、最近的流量、后台任务、模型、评测结果和安全开关，凭据只显示“是否已配置”。
 - **评测与 mock**：四种路由策略的对比评测，以及一个确定性的 mock provider（支持故障注入）。
 
 > [!IMPORTANT]
-> 这是本地 MVP。默认配置使用 mock provider 和 mock Jev，**得到的结果只证明工程行为（路由、预留、结算、追踪、故障处理），不代表任何回答质量**。真实 Jev 与真实 provider 没有用真实凭证验证过，详见[已知限制](#已知限制)。
+> 这是本地 MVP。默认配置使用 mock provider 和 mock Jev，**得到的结果只证明工程行为（路由、预留、结算、审批、追踪、故障处理），不代表任何回答质量**。真实 Jev 与真实 provider 没有用真实凭证验证过，详见[已知限制](#已知限制)。
 
 ## 目录
 
@@ -85,11 +88,12 @@
 - [用法](#用法)
   - [启动、演示与停止](#启动演示与停止)
   - [调用推理接口](#调用推理接口)
-  - [控制台](#控制台)：[工程师](#工程师申请-key查看自己的-key-与用量) · [部门经理](#部门经理审批本部门的申请) · [运维](#运维追踪请求对账管理-key) · [财务](#财务按部门看成本)
+  - [控制台](#控制台)：[员工](#员工额度key申请与自助问答) · [管理者](#管理者逐级审批查看团队用量) · [企业 AI 管理员](#企业-ai-管理员key-分配异常问答运营对账与审计) · [开发人员](#开发人员运行状态与路由细节) · [财务](#财务按部门看成本)
   - [命令行参数](#命令行参数)
   - [常用配置项](#常用配置项)
   - [评测](#评测)
   - [测试](#测试)
+- [从 v0.2 升级](#从-v02-升级)
 - [文档](#文档)
 - [已知限制](#已知限制)
 - [贡献](#贡献)
@@ -103,8 +107,8 @@
 git clone https://github.com/createrW/jev-routing.git
 cd jev-routing
 
-docker compose up -d --build                # 构建镜像并启动网关与 mock provider
-docker compose exec jevgw jev-e2e           # 走一遍闭环：申请 → 审批 → 签发 → 调用 → 追踪 → 撤销 → 看成本 → 校验账本
+docker compose up -d --build                # 构建镜像并启动网关与 mock provider，等容器变为 healthy
+docker compose exec jevgw jev-e2e           # 走一遍闭环：默认 Key → 查看 → 调用 → 额度 → 一级与两级提额 → 转人工 → 撤销与换发 → 成本 → 校验账本
 docker compose exec jevgw jev-token alice   # 取 alice 的登录 token，用来登录控制台
 docker compose down                         # 停止；加 -v 同时删除数据卷
 ```
@@ -112,7 +116,7 @@ docker compose down                         # 停止；加 -v 同时删除数据
 启动之后：
 
 - 推理接口在 `http://127.0.0.1:8080/v1/chat/completions`，与 OpenAI 的接口兼容；
-- 控制台在 <http://127.0.0.1:8080/jev/>，用 `jev-token` 取到的 token 登录；
+- 控制台在 <http://127.0.0.1:8080/jev/>，用 `jev-token` 取到的 token 登录，换成其他人员的 ID 就能看到其他角色的页面；
 - `jev-e2e` 的最后一行应当是 `L1 闭环通过`，它前面的账本校验显示 `drifts=0`。
 
 在脚本或其他没有终端的环境里调用 `docker compose exec` 时加上 `-T`。
@@ -126,16 +130,17 @@ docker compose down                         # 停止；加 -v 同时删除数据
 ```mermaid
 flowchart LR
     client(["API 客户端<br/>OpenAI 兼容"])
-    gate["Gate<br/>校验 Key 与范围<br/>路由并预留预算"]
+    gate["Gate<br/>校验 Key 与范围<br/>路由并预留额度"]
     router["路由器<br/>Jev 分类或静态规则"]
     jev(["Jev API<br/>外部意图分类"])
     bifrost["嵌入的 Bifrost<br/>provider 适配与日志"]
     provider(["模型 provider<br/>mockllm / OpenAI"])
     settle["证据与结算"]
-    db[("jev.db<br/>账本 / 追踪 / 审计")]
+    db[("jev.db<br/>账本与日账户 / 追踪 / 审批 / 审计")]
     browser(["浏览器<br/>控制台 /jev/"])
-    cp["控制面 API<br/>申请 / 审批 / 领取 / 撤销<br/>追踪 / 成本 / 对账"]
-    robot["机器人<br/>签发与撤销 Key"]
+    cp["控制面 API<br/>额度 / Key / 审批 / 用量<br/>异常 / 问答 / 看板 / 成本"]
+    approval["审批引擎<br/>逐级决定，同事务生效"]
+    robot["机器人<br/>开通、签发与回收 Key"]
 
     client -->|"/v1/chat/completions"| gate
     gate --> router
@@ -146,21 +151,25 @@ flowchart LR
     gate -->|"预留"| db
     settle -->|"结算"| db
     browser --> cp
+    cp --> approval
+    approval --> db
     cp --> robot
     robot -->|"admin API"| bifrost
     cp --> db
 ```
 
-一次推理请求的路径：Gate 校验 Key，找到它对应的授权（grant），由路由器给出期望档位，在范围、能力、预算内选出主模型与 fallback 链并原子预留预算，然后才把请求交给 Bifrost；每次实际调用都必须在已批准的路由内，调用结束后按证据结算。完整说明见[架构与设计取舍](docs/design/architecture-and-tradeoffs.md)。
+一次推理请求的路径：Gate 校验 Key，找到它对应的授权（grant）和持有人今天的日账户，由路由器给出期望档位，在范围、能力和额度内选出主模型与 fallback 链并原子预留，然后才把请求交给 Bifrost；每次实际调用都必须在已批准的路由内，调用结束后按证据结算。完整说明见[架构与设计取舍](docs/design/architecture-and-tradeoffs.md)，角色、额度与审批的设计见[角色、每日额度与分级审批](docs/design/roles-quota-approvals.md)。
 
 | 组件 | 位置 |
 |---|---|
 | `jevgw`：嵌入 Bifrost 的网关进程 | `cmd/jevgw`、`internal/app`、`internal/bifrostboot` |
 | 网关插件：Gate、Attempt Guard（每次调用前核对它是否在已批准的路由内）、证据与结算、追踪 | `internal/gateway` |
-| 账本：原子预留、按调用结算、只追加分录、漂移校验 | `internal/ledger`、`internal/pricing`、`internal/store` |
+| 账本：日账户与原子预留、按调用结算、只追加分录、漂移校验 | `internal/ledger`、`internal/pricing`、`internal/store` |
 | 路由：策略、Jev 适配器（real / mock）、静态规则 | `internal/router`、`internal/jev`、`internal/policy` |
-| 机器人（受限服务账号）与 Bifrost admin 客户端 | `internal/robot`、`internal/bifrostadmin` |
-| 控制面 API 与控制台 | `internal/controlplane`、`web/console` |
+| 分级审批 | `internal/approval` |
+| 机器人（受限服务账号）：默认 Key 的开通与回收、签发与撤销 VK | `internal/robot`、`internal/bifrostadmin` |
+| 控制面 API、角色与数据范围、控制台 | `internal/controlplane`、`web/console` |
+| 白话解释、智能助手、开发者看板 | `internal/explain`、`internal/support`、`internal/devstatus` |
 | 对账器 | `internal/reconcile` |
 | 评测 | `internal/eval`、`eval/dataset.jsonl` |
 | mock provider | `cmd/mockllm`、`internal/mockllm` |
@@ -238,7 +247,7 @@ scripts/dev/build.sh          # 构建 jevgw、jevctl、mockllm 到 bin/
 
 | 文件 | 内容 |
 |---|---|
-| `config/jev.yaml` | 运行时配置：部门、人员与角色、策略、路由、Jev、对账。从 `config/jev.example.yaml` 复制后修改，未知的键一律拒绝。用 `scripts/dev/up.sh` 启动时，这个文件不存在会自动改用示例文件；直接运行 `bin/jevgw` 不会回退，需要先复制一份，或用 `-config config/jev.example.yaml` 指定。Docker 方式下，取消 `compose.yaml` 里挂载 `config/jev.yaml` 那一行的注释即可使用它 |
+| `config/jev.yaml` | 运行时配置：企业时区、部门与团队、人员与角色、每日额度、审批阈值、默认 Key、智能助手、策略、路由、Jev、对账。从 `config/jev.example.yaml` 复制后修改，未知的键一律拒绝。用 `scripts/dev/up.sh` 启动时，这个文件不存在会自动改用示例文件；直接运行 `bin/jevgw` 不会回退，需要先复制一份，或用 `-config config/jev.example.yaml` 指定。Docker 方式下，取消 `compose.yaml` 里挂载 `config/jev.yaml` 那一行的注释即可使用它 |
 | `config/models.yaml` | 可路由模型的注册表：档位、单价、上下文长度、能力 |
 | `.devenv/run/secrets.env` | 由 `scripts/dev/up.sh` 首次启动时生成（权限 0600），只追加缺失的条目：每个人员的登录 token、Bifrost 管理员凭证、加密密钥。脚本从不打印这些值 |
 | 数据卷 `jev-data` | Docker 方式下的全部状态，挂在容器内的 `/data`：账本 `jev.db`、Bifrost 数据目录，以及同样方式生成的 `secrets.env`。`docker compose down -v` 会把它一起删除 |
@@ -265,7 +274,7 @@ scripts/dev/build.sh          # 构建 jevgw、jevctl、mockllm 到 bin/
 
 | 操作 | Docker | 本机隔离环境 |
 |---|---|---|
-| 启动 | `docker compose up -d --build` | `scripts/dev/up.sh` |
+| 启动 | `docker compose up -d --build` | `scripts/dev/up.sh`（等到就绪检查 `/jev/readyz` 通过才返回） |
 | 闭环演示 | `docker compose exec jevgw jev-e2e` | `scripts/dev/e2e.sh` |
 | 取登录 token | `docker compose exec jevgw jev-token alice` | `.devenv/run/secrets.env` 里的 `JEV_TOKEN_ALICE` |
 | 看日志 | `docker compose logs -f jevgw` | `.devenv/run/jevgw.log` |
@@ -273,55 +282,70 @@ scripts/dev/build.sh          # 构建 jevgw、jevctl、mockllm 到 bin/
 | 停止 | `docker compose down` | `scripts/dev/down.sh` |
 | 停止并删除数据 | `docker compose down -v` | `scripts/dev/down.sh --purge` |
 
-两种方式跑的是同一个闭环脚本，依次完成申请、审批、签发、领取、调用、追踪、撤销、看成本、校验账本。一次全新安装后的实际输出（节选，ID 每次不同）：
+两种方式跑的是同一个闭环脚本。一次全新安装后在容器里的实际输出（节选，ID 每次不同）：
 
 ```text
-[e2e.sh] [1/10] alice 申请 mockllm/cheap-mini + mockllm/std-plus，预算 $2，有效期 1 天
-[e2e.sh] [2/10] bob（同部门经理）批准；机器人经 Bifrost admin REST 签发受限 VK
-[e2e.sh] [3/10] alice 领取 Key（仅一次）
-[e2e.sh]     key prefix sk-bf-2cde13…
-[e2e.sh] [4/10] 非流式调用 model=auto
-[e2e.sh]     request 01a21f63-… → jev / target mockllm/cheap-mini / served mockllm/cheap-mini
-[e2e.sh] [5/10] 流式调用 model=auto
-[e2e.sh]     request 01a21f63-… → jev / target mockllm/std-plus / served mockllm/std-plus
-[e2e.sh] [6/10] 越权与无效 Key 被拒
-[e2e.sh] [7/10] 按 x-jev-request-id 追踪（等待结算）
-[e2e.sh]     01a21f63-…: source=jev reason=jev_task_type=rewrite_summarize target=mockllm/cheap-mini served=mockllm/cheap-mini attempts=1 latency=8ms cost=8µ$
-[e2e.sh] [8/10] olivia（运维）撤销；同一个 Key 立即被拒
-[e2e.sh] [9/10] frank（财务）查看部门成本
-    platform: total=117µ$ admitted=2 rejected=2 in_flight_held=0µ$
-[e2e.sh] [10/10] jevctl ledger verify
-accounts=1 reservations=2 entries=6 drifts=0
-[e2e.sh] L1 闭环通过：grant 01a21f63-…，本次结算 117µ$
+[e2e.sh] [1/13] 就绪检查 /jev/readyz（刚启动时后台机器人跑完第一轮之前是 503，最多等 30 秒）
+[e2e.sh] [2/13] 等待 alice 的默认 Key 自动开通
+[e2e.sh]     default key grant 01a22151-…
+[e2e.sh] [3/13] alice 查看 Key 两次；olivia 在审计中看到两条查看记录
+[e2e.sh]     key prefix sk-bf-fbc53b…
+[e2e.sh]     审计中有 2 条查看记录
+[e2e.sh] [4/13] 非流式调用 model=auto
+[e2e.sh]     request 01a22151-… → jev / target mockllm/cheap-mini / served mockllm/cheap-mini
+[e2e.sh] [5/13] 流式调用 model=auto
+[e2e.sh]     request 01a22151-… → jev / target mockllm/strong-pro / served mockllm/strong-pro
+[e2e.sh] [6/13] 越权与无效 Key 被拒
+[e2e.sh] [7/13] 按 x-jev-request-id 追踪：开发人员看得到路由细节，员工只看到白话解释
+[e2e.sh]     01a22151-…: source=jev reason=jev_task_type=rewrite_summarize target=mockllm/cheap-mini served=mockllm/cheap-mini attempts=1 latency=13ms cost=8µ$
+[e2e.sh]     alice 看到：正常完成
+[e2e.sh] [8/13] alice 今天的额度按结算金额减少
+[e2e.sh]     今日已结算 713µ$ / 上限 25000000µ$，剩余 24999287µ$
+[e2e.sh] [9/13] 一级提额：每天 +$1 × 1 天（≤ $100 只需团队负责人 erin）
+[e2e.sh] [10/13] 两级提额：每天 +$4 × 30 天（合计 $120，需要 erin 与 bob）
+[e2e.sh]     今日上限 25000000 → 26000000 → 30000000 µ$
+[e2e.sh] [11/13] 智能助手：alice 问额度、要求转人工；olivia 在问答运营看到
+[e2e.sh]     转人工 01a22151-… 已进入队列（待转交 1）
+[e2e.sh] [12/13] olivia 撤销 alice 的默认 Key：旧 Key 立即被拒，新默认 Key 立即换发
+[e2e.sh]     新默认 Key 01a22151-…
+[e2e.sh] [13/13] frank（财务）查看部门成本；jevctl ledger verify
+    platform: total=713µ$ admitted=2 rejected=2 in_flight_held=0µ$
+    research: total=0µ$ admitted=0 rejected=0 in_flight_held=0µ$
+accounts=9 reservations=2 entries=12 drifts=0
+[e2e.sh] L1 闭环通过：默认 Key 01a22151-… → 01a22151-…，本次结算 713µ$
 ```
 
-输出里的 “L1 闭环” 指本项目的第一个业务闭环，也就是上面这十步；`e2e.sh` 是它的验收脚本，容器里的 `jev-e2e` 调用的就是它。
+输出里的 “L1 闭环” 指本项目的业务闭环，也就是上面这十三步；`e2e.sh` 是它的验收脚本，容器里的 `jev-e2e` 调用的就是它。同一个数据库可以反复运行：脚本开头会撤回 alice 上次中途失败遗留的审批中申请，提额金额很小，同一天跑几十次也碰不到每天的提额合计上限。
 
 ### 调用推理接口
 
-推理接口与 OpenAI 的 `POST /v1/chat/completions` 兼容，用领取到的 Key 鉴权。Key 通过控制台或控制面 API 获得，下面是用 API 的做法：
+推理接口与 OpenAI 的 `POST /v1/chat/completions` 兼容，用 Key 鉴权。Key 可以在控制台的“我的 AI”里查看和复制，下面是用控制面 API 的做法：
 
 ```bash
 BASE=http://127.0.0.1:8080
 tok() { grep "^JEV_TOKEN_$1=" .devenv/run/secrets.env | cut -d= -f2-; }
 # Docker 方式改用这一行：tok() { docker compose exec -T jevgw jev-token "$1"; }
 
-# alice（工程师）申请：模型范围、预算（micro-USD）、有效期（秒）、理由。响应里的 id 就是 <application_id>
-curl -s -X POST $BASE/jev/api/v1/applications -H "Authorization: Bearer $(tok ALICE)" -H 'Content-Type: application/json' \
-  -d '{"models":["mockllm/cheap-mini","mockllm/std-plus"],"budget_micros":2000000,"validity_seconds":86400,"reason":"内部问答"}'
+# alice 的 Key：属于部门的人自动拥有一个默认 Key。kind 为 default、effective_status 为 active 的那一项的 id 就是 <grant_id>
+curl -s $BASE/jev/api/v1/me/keys -H "Authorization: Bearer $(tok ALICE)"
 
-# bob（同部门的经理）批准，机器人随即签发受限 Key。响应里的 grant.id 就是 <grant_id>
-curl -s -X POST $BASE/jev/api/v1/applications/<application_id>/approve -H "Authorization: Bearer $(tok BOB)" -d '{}'
-
-# 签发是异步的：先看授权的状态，status 变成 active 之后才能领取（通常不到一秒）
-curl -s $BASE/jev/api/v1/grants/<grant_id> -H "Authorization: Bearer $(tok ALICE)"
-
-# alice 领取 Key：明文只返回这一次，在响应的 key 字段里
+# 查看 Key 明文（在响应的 key 字段里）。可以反复查看，每次都记入审计，每人每分钟最多 10 次
 curl -s -X POST $BASE/jev/api/v1/grants/<grant_id>/reveal -H "Authorization: Bearer $(tok ALICE)"
+
+# 今天的额度：上限、已结算、冻结、剩余与刷新时刻
+curl -s $BASE/jev/api/v1/me/quota -H "Authorization: Bearer $(tok ALICE)"
 
 # 用 Key 调用；model 写 auto 交给网关路由，也可以写范围内的具体模型
 curl -si $BASE/v1/chat/completions -H "Authorization: Bearer <key>" -H 'Content-Type: application/json' \
   -d '{"model":"auto","messages":[{"role":"user","content":"你好"}]}'
+
+# 额度不够时申请临时提额：每天 +$10，共 3 天（合计 $30，一级审批）。响应里的 id 就是 <request_id>
+curl -s -X POST $BASE/jev/api/v1/approval-requests -H "Authorization: Bearer $(tok ALICE)" -H 'Content-Type: application/json' \
+  -d '{"kind":"quota_increase","payload":{"extra_micros_per_day":10000000,"days":3},"reason":"上线压测"}'
+
+# alice 所在团队的负责人 erin 通过。step 是当前步骤号（从 0 开始）；最后一级通过后立即生效，今天的上限马上提高
+curl -s -X POST $BASE/jev/api/v1/approval-requests/<request_id>/approve -H "Authorization: Bearer $(tok ERIN)" \
+  -H 'Content-Type: application/json' -d '{"step":0}'
 ```
 
 响应头说明这次请求是怎么路由的：
@@ -333,130 +357,183 @@ curl -si $BASE/v1/chat/completions -H "Authorization: Bearer <key>" -H 'Content-
 | `x-jev-target-model` | 放行时选中的主模型 |
 | `x-jev-fallbacks` | 已批准的 fallback 链 |
 | `x-jev-served-model` | 实际提供服务的模型 |
-| `x-jev-reject-code` | 被拒绝时的错误码，例如 `model_not_permitted` |
+| `x-jev-reject-code` | 被拒绝时的错误码，例如 `daily_quota_exhausted`、`model_not_permitted` |
 
-接口细节见[推理接口文档](docs/api/inference.md)，控制面的全部接口见 [`api/openapi.yaml`](api/openapi.yaml)。
+今天的额度不够这次请求的冻结额时返回 `402 daily_quota_exhausted`，响应体里有当天的上限、已用、冻结、剩余、本次需要的冻结额与刷新时刻。接口细节见[推理接口文档](docs/api/inference.md)，控制面的全部接口见 [`api/openapi.yaml`](api/openapi.yaml)。
 
 ### 控制台
 
-启动后打开 <http://127.0.0.1:8080/jev/>，用某个人员的 token 登录：Docker 方式下是 `docker compose exec jevgw jev-token <人员 ID>` 的输出，本机隔离环境下是 `.devenv/run/secrets.env` 里 `JEV_TOKEN_<ID>` 的值。登录的是谁，看到的就是谁的页面和数据范围：
+启动后打开 <http://127.0.0.1:8080/jev/>，用某个人员的 token 登录：Docker 方式下是 `docker compose exec jevgw jev-token <人员 ID>` 的输出，本机隔离环境下是 `.devenv/run/secrets.env` 里 `JEV_TOKEN_<ID>` 的值。登录的是谁，看到的就是谁的页面和数据范围；导航由服务端返回的能力集合生成，页面里的时间都按企业时区显示并标注。
 
-| 角色（示例配置里的人员） | 页面（第一项是登录后的首页） | 数据范围 |
+| 角色（示例配置里的人员） | 工作页面（第一项是登录后的首页） | 数据范围 |
 |---|---|---|
-| 工程师（alice、carol） | 我的 Key、我的申请、我的请求 | 只有自己的 |
-| 部门经理（bob、dan） | 待审批、本部门请求、我的申请、我的 Key | 本部门的；“我的申请”“我的 Key”两页列出的也是本部门全部成员的 |
-| 运维（olivia） | 请求追踪、对账、Key 管理、审计 | 全部部门 |
-| 财务（frank） | 部门成本 | 各部门的汇总；看不到申请、Key 和单个请求 |
-| 管理员（root） | 请求追踪、对账、Key 管理、审计、部门成本 | 全部部门；不参与审批，也不能申请 |
+| 员工（alice、carol） | 无，首页是“我的 AI” | 只有自己的 |
+| 团队负责人（erin、hank） | 审批（一级）、团队用量、本团队请求 | 本团队 |
+| 部门负责人（bob、dan） | 审批（二级）、团队用量、本部门请求 | 本部门 |
+| 企业管理层（grace） | 审批（三级）、团队用量、请求追踪 | 全企业；不属于部门，没有个人 Key 与额度 |
+| 企业 AI 管理员（olivia） | Key 分配、异常请求、对账、智能问答、审计、请求追踪 | 全企业 |
+| 开发人员（devin） | 开发者看板、请求追踪（含路由细节） | 全企业 |
+| 财务（frank） | 部门成本 | 各部门的汇总；看不到 Key 和单个请求 |
+| 平台管理员（root） | AI 管理员、开发人员、财务三组页面的并集 | 全企业；不参与审批 |
 
-下面按角色各看一遍。所有截图来自同一个本地运行的真实控制台、同一份演示数据：平台工程部的工程师 Alice 和算法研究部的工程师 Carol 提交申请、领取 Key 并发出请求，两个部门的经理 Bob 和 Dan 负责审批（Bob 另外提交了一条自己的申请），前后十几分钟。
+属于部门的人（示例配置里除 grace、olivia、frank、root 以外的七个人）另外都有四个个人页面：我的 AI、我的申请、我的请求、智能助手。
 
-这份数据是为拍截图单独造的，有几点需要说明：
+下面按角色各看一遍。所有截图来自同一个本地运行的真实控制台、同一份演示数据。这份数据是为拍截图单独造的，有几点需要说明：
 
 - 数据由 mock provider 和 mock Jev 产生，金额按示例配置里 mock 模型的单价计算，不代表任何真实模型的回答质量或价格。
-- 主模型返回 503 和 Jev 超时是用 mock 的故障注入制造的（Jev 超时要在 dev 模式下才能注入）；连接中途断开是客户端读到一半主动断开的。
-- 有两个 Key 的状态在页面上不容易复现：Carol 那个已过期的 Key，申请时有效期只有 25 秒（控制台的申请表单里最短是 1 天，所以这一条是直接调用控制面 API 提交的）；她那个预算见底的 Key，上限是 $0.10，请求里还带了 mock 的 `[[mock:tokens=N]]` 标记，让 provider 每次多输出一些内容（见 [mock provider 的说明](docs/dev/mockllm.md)），几次调用就花掉了大半。
-- 照着[快速开始](#快速开始)跑一遍闭环，只能得到其中一小部分：一条申请、一个 Key 和几个请求。
+- 为了让额度和用量看得出变化，演示脚本先用强档模型发了约 2000 个请求（输出被策略上限截到 1024 tokens，每次约 $0.02），并让 carol 一直调用到当天的额度用完、请求被拒。
+- 主模型返回 500、上游全部失败、用量缺失是用 mock provider 的故障注入制造的，Jev 超时要在 dev 模式下才能注入（见 [mock provider 的说明](docs/dev/mockllm.md)）。
+- 审批、提问、转人工、撤销与停用都由演示脚本经控制面 API 完成，前后几分钟。
+- 照着[快速开始](#快速开始)跑一遍闭环，只能得到其中一小部分。
 
-#### 工程师：申请 Key，查看自己的 Key 与用量
+#### 员工：额度、Key、申请与自助问答
 
-Alice 是平台工程部的工程师，只看得到自己的申请、自己的 Key 和自己发出的请求。
+Alice 是平台工程部基础设施组的员工，只看得到自己的额度、Key、申请和请求。
 
-**我的 Key**：每个 Key 的模型范围、预算余额与上限、有效期。图里是三个处在不同状态的 Key：已批准但还没领取的（明文只在领取时显示一次，之后只显示前缀）、被运维撤销的（带着撤销原因）、已领取正在使用的。
+**我的 AI**：今天的额度（已用 = 已结算 + 在途冻结）、上限的构成、刷新时刻，自己的 Key 与最近的查看记录，以及近 14 天每天的用量。Alice 今天的上限是基础额度 $25 加上一笔 $5 的临时提额（团队负责人 erin 批准，今明两天有效，到期自动恢复）；在途冻结里是一个用量未知、等待对账的请求。点“查看 Key”在对话框里显示明文，关闭即清除。
 
-![工程师 Alice 的“我的 Key”][shot-keys]
+![员工 Alice 的“我的 AI”][shot-my-ai]
 
 <details>
-<summary>我的申请：提交申请，查看审批结果</summary>
+<summary>额度用完的样子：Carol 的“我的 AI”</summary>
 
-表单里选择模型范围、预算上限、有效期，以及预算不足时是降档还是拒绝。下面的申请记录里有待审批、已批准、已拒绝三种状态，被拒绝的那条带着经理填写的原因。
+算法研究部的 Carol 今天已经用掉 $24.99，剩下的不够一次强档请求的冻结额，再调用会被拒绝（`402 daily_quota_exhausted`），额度在企业时区的 0 点刷新。她已经提交了临时提额申请，正在等部门负责人审批。
 
-![工程师 Alice 的“我的申请”][shot-applications]
+![员工 Carol 的“我的 AI”：额度用完][shot-my-ai-exhausted]
 
 </details>
 
-“我的请求”和运维的“请求追踪”是同一张表，只是只列出自己的请求。
-
-#### 部门经理：审批本部门的申请
-
-Bob 是平台工程部的经理。Alice 提交的申请出现在他的“待审批”里；算法研究部的申请他看不到，也不能审批。
-
-**待审批**：批准后机器人随即签发受限 Key，拒绝必须填写原因。图里第一行是 Alice 的申请，可以批准或拒绝；第二行是 Bob 自己提交的，经理不能审批自己的申请，要由同部门的另一位经理处理。示例配置里每个部门只有一位经理，所以这一条会一直停在待审批。
-
-![部门经理 Bob 的“待审批”][shot-approvals]
-
 <details>
-<summary>本部门请求：部门里所有人的请求</summary>
+<summary>我的申请：临时提额、新 Key 与每一级的进度</summary>
 
-同一张请求表，范围是本部门：这里全是 Alice 的请求，没有算法研究部 Carol 的。可以对比下面运维看到的列表。
+Carol 的两条申请：一条新 Key 申请被团队负责人 hank 驳回（驳回必须写原因）；一条 $200 的临时提额需要两级审批，hank 已经通过，正在等部门负责人 dan。审批中的申请可以撤回。
 
-![部门经理 Bob 的“本部门请求”][shot-dept-requests]
+![员工 Carol 的“我的申请”][shot-my-requests]
 
 </details>
 
-#### 运维：追踪请求，对账，管理 Key
+<details>
+<summary>我的请求与请求详情：员工看到的是白话解释</summary>
 
-Olivia 是运维，能看到所有部门的请求和 Key，不参与审批，也看不到部门成本。
+“我的请求”只列出自己的请求，“说明”一列用白话解释每个请求的结果。点开一行，员工看到的是结果说明、请求的模型与实际服务的模型、耗时与费用，以及每次实际调用；路由原因、候选、Jev 分类这些细节只给开发人员与平台管理员（对照下面开发人员看到的同一个请求）。
 
-**请求追踪**：每个请求的路由来源、目标模型与实际模型、是否放行、耗时与费用。图里是最近的 9 个请求，两个部门的都有：
+![员工 Alice 的“我的请求”][shot-my-calls]
 
-- 第 1 行：Jev 超时，回退到静态规则；
-- 第 3 行：主模型失败，由 fallback 模型完成，所以目标模型与实际模型不同；
-- 第 4、6、8 行：被拒绝的请求，原因分别是预算不足、Key 已被撤销、请求的模型不在 Key 的范围内；
-- 第 7 行：连接中途断开，用量未知，预留的预算保持冻结；
-- 第 2 行和第 5 行看上去是普通的标准档请求，点开详情才看得出来：前者被 mock Jev 判为强档，但这个 Key 剩下的预算不够强档的冻结额，降到了标准档；后者是被能力下限提上来的，见下一张图。
+![员工 Alice 看到的请求详情][shot-request-employee]
 
-![运维 Olivia 的“请求追踪”][shot-requests]
-
-**请求详情**：点开任意一行，可以看到这个请求为什么这样路由。下面是上图第 5 行的详情：这个请求带工具调用，mock Jev 把它判为便宜档，但便宜档的模型不支持工具调用，于是能力下限把它提到了标准档。页面列出了路由原因、Jev 分类、候选与排除原因，以及每次调用的用量与费用。
-
-![请求详情：能力下限][shot-detail]
+</details>
 
 <details>
-<summary>另一个请求的详情：主模型返回 503 后由 fallback 模型完成</summary>
+<summary>智能助手：问额度、问被拒原因，答不了可以转人工</summary>
 
-请求追踪里第 3 行的详情。失败的那次调用标记为“确定未计费”，费用只算在成功的那次调用上。
+回答由系统数据确定性生成，不调用大模型；回答里的链接直接打开对应的页面（例如提额申请表单）。图里是部门负责人 Bob 的智能助手：负责人属于部门，同样有个人页面与额度。答不了的问题点“转人工”，由企业 AI 管理员在系统外跟进。
 
-![请求详情：fallback][shot-fallback]
+![智能助手][shot-assistant]
+
+</details>
+
+#### 管理者：逐级审批，查看团队用量
+
+团队负责人、部门负责人、企业管理层分别处理第一、二、三级审批。提额总额（每天增加额 × 天数）≤ $100 一级，≤ $500 两级，更多三级；新 Key 申请一级。只有轮到自己这一级的申请才出现在“审批”里，不能审批自己的申请。
+
+**审批**：部门负责人 Dan 看到的是 Carol 的 $200 提额：第一级已由团队负责人 hank 通过，现在轮到他，通过后立即生效。卡片上附有申请人今天与近 7 天的用量。
+
+![部门负责人 Dan 的“审批”][shot-approvals]
+
+<details>
+<summary>企业管理层的审批：申请人本身处在较高层级时会跳过一级</summary>
+
+Hank 是团队负责人，他申请的 $600 提额需要三级。第一级是他自己所在的团队、排除本人后无人可批，于是步骤变成“部门负责人 → 企业管理层”两步。Dan 已经通过，现在轮到企业管理层的 Grace。
+
+![企业管理层 Grace 的“审批”][shot-approvals-executive]
+
+</details>
+
+<details>
+<summary>团队用量：每个成员今天与最近 N 天的用量</summary>
+
+团队负责人看本团队，部门负责人看本部门，企业管理层看全部。Dan 看到的算法研究部：自然语言组的 Carol 今天用满了额度，Dan 自己不属于任何团队，排在最后。
+
+![部门负责人 Dan 的“团队用量”][shot-team-usage]
+
+</details>
+
+#### 企业 AI 管理员：Key 分配、异常、问答运营、对账与审计
+
+Olivia 是企业 AI 管理员，负责 Key 的分配与回收、处理异常请求和转人工的问题；不参与审批，看不到部门成本，也看不到路由细节。
+
+**Key 分配**：每个人的默认 Key 与申请所得的 Key、今天的额度使用、停用状态，以及签发中或失败的机器人任务。图里 Erin 的旧默认 Key 被撤销（模拟泄露），系统立即换发了新的；Dan 被停用，名下的 Key 已撤销，可以随时重新开通；Devin 多一个审批所得的 Key。撤销与停用都要填写原因并记入审计。
+
+![企业 AI 管理员 Olivia 的“Key 分配”][shot-key-admin]
+
+<details>
+<summary>异常请求：按类别计数，每条附可以直接转述给员工的说明</summary>
+
+最近 7 天被拒绝、经 fallback 完成、上游全部失败、用量未知、Jev 回退到静态规则等请求。用量未知的请求在对账页处理。
+
+![企业 AI 管理员 Olivia 的“异常请求”][shot-anomalies]
+
+</details>
+
+<details>
+<summary>智能问答：提问量、识别情况与转人工队列</summary>
+
+Carol 转人工的那条还在等待转交；Alice 的那条已经由 Olivia 在系统外建单，并在这里登记了外部单号与转交备注。本版不直接对接外部工单系统。
+
+![企业 AI 管理员 Olivia 的“智能问答”][shot-support-admin]
 
 </details>
 
 <details>
 <summary>对账：用量不明的请求怎么结算</summary>
 
-连接中途断开时拿不到 provider 回报的用量，预留的预算先保持冻结；宽限期（默认 10 分钟）过后按“已交付内容的估算加尾部余量”临时结算，运维再接受或调整。图里的四条从上到下是：刚断开、预算还冻结着的一条（请求追踪里的第 7 行）；已经临时结算、等待处理的一条；运维下调了 $0.001 的一条；运维接受了估算金额的一条。下调和接受时填写的原因是演示用的文字：mock provider 没有账单，这里没有同任何真实账单核对过。
+拿不到 provider 回报的用量时，预留的额度先保持冻结；宽限期（默认 10 分钟）过后按“已交付内容的估算加尾部余量”临时结算，AI 管理员再接受或调整。图里是那个用量缺失的请求，刚进入对账、还在冻结中。
 
-![运维 Olivia 的“对账”][shot-reconciliation]
-
-</details>
-
-<details>
-<summary>Key 管理：所有人的 Key，撤销与重置领取</summary>
-
-运维看到的是所有人的 Key，表里的“模型范围”一列换成了“申请人”。可以撤销任何一个有效的 Key（原因必填，立即生效），也可以重置领取，让弄丢明文的申请人再领取一次同一个 Key。图里的六个 Key 当中，有一个已过期，一个已被撤销，一个还没有被申请人领取。
-
-![运维 Olivia 的“Key 管理”][shot-key-admin]
+![企业 AI 管理员 Olivia 的“对账”][shot-reconciliation]
 
 </details>
 
 <details>
 <summary>审计：谁在什么时候做了什么</summary>
 
-图里是最近的 11 条记录：撤销 Key 及其原因、对账的接受与调整、Key 到期、领取与签发。被拒绝的动作也会记下来，第 2 行就是一次重复领取被拒绝。更早的申请与审批记录在列表下方，没有截进来。第 5、6 行的原因里提到的“provider 账单”是演示时填写的文字。审计里不包含 Key 明文或它的哈希。
+查看 Key、审批的每一步、生效、撤销、停用、转人工与登记转交都有记录。审计里不包含 Key 明文或它的哈希。
 
-![运维 Olivia 的“审计”][shot-audit]
+![企业 AI 管理员 Olivia 的“审计”][shot-audit]
+
+</details>
+
+#### 开发人员：运行状态与路由细节
+
+Devin 是开发人员，看开发者看板和所有请求的路由细节，不参与审批与 Key 管理。
+
+**开发者看板**：服务器与版本、监听地址与各入口、网关与 Jev 的并发、数据库（文件与 WAL 大小、迁移版本、各表行数），下面还有最近的流量（按结果、拒绝码、实际模型、路由来源，延迟 p50 / p95）、后台任务、模型注册表、路由评测与问答意图评测、安全开关与脱敏后的配置。数据缓存 5 秒，凭据只显示“是否已配置”。
+
+![开发人员 Devin 的“开发者看板”][shot-dev-overview]
+
+**请求追踪**：所有部门的请求，多一列路由来源。最上面几行依次是：模型不在 Key 的范围内被拒、上游全部失败、用量缺失等待对账、Jev 超时回退到静态规则、主模型失败由备用模型完成、几个正常完成的请求，以及 Carol 额度用完被拒的那一次。
+
+![开发人员 Devin 的“请求追踪”][shot-requests]
+
+**请求详情**：主模型失败、由备用模型完成的那个请求。开发人员能看到路由原因（mock Jev 判为 coding，期望标准档）、fallback 链、Jev 分类、候选与排除原因，以及每次调用的用量、费用和 Bifrost 日志链接；失败的那次调用标记为“确定未计费”。
+
+![开发人员 Devin 看到的请求详情][shot-request-detail]
+
+<details>
+<summary>Jev 超时后回退到静态规则的请求</summary>
+
+用 mock 的故障注入让 Jev 超时（dev 模式），网关按静态规则选了模型，请求照常完成。
+
+![请求详情：Jev 超时][shot-request-jev-timeout]
 
 </details>
 
 #### 财务：按部门看成本
 
-Frank 是财务，只有“部门成本”一页，看不到申请、Key 和单个请求。
+Frank 是财务，只有“部门成本”一页，看不到 Key 和单个请求。
 
-**部门成本**：已结算、临时结算、调整分列，合计是这三项之和；在途冻结和平台承担的路由费用单列，不计入合计。图里平台工程部有一笔 -$0.001 的调整，就是对账页上运维下调的那一条；算法研究部有 $0.004143 的在途冻结，来自那个刚断开的请求。路由费用一列是 0，因为 mock Jev 不产生路由费用。
+**部门成本**：已结算、临时结算、调整分列，合计是这三项之和；在途冻结和平台承担的路由费用单列，不计入合计。月份按 UTC 划分（每日额度的“天”按企业时区，两者在月初月末前后会有几小时的差异）。
 
 ![财务 Frank 的“部门成本”][shot-costs]
-
-管理员（root）看到的是运维与财务两组页面的并集，同样不参与审批。
 
 ### 命令行参数
 
@@ -467,10 +544,11 @@ Frank 是财务，只有“部门成本”一页，看不到申请、Key 和单�
 | `-app-dir` | 无，必填 | Bifrost 的数据目录；脚本使用 `.devenv/run/bifrost` |
 | `-config` | `config/jev.yaml` | 运行时配置 |
 | `-models` | `config/models.yaml` | 模型注册表 |
-| `-db` | `.devenv/run/jev.db` | 账本数据库 |
+| `-db` | `.devenv/run/jev.db` | 账本数据库；同一个数据库只允许一个进程打开 |
 | `-host` | `127.0.0.1` | 监听地址。监听非回环地址时走明文 HTTP，需要在前面加 TLS 终结 |
 | `-port` | `8080` | 监听端口 |
 | `-log-level` | `info` | `debug`、`info`、`warn`、`error` |
+| `-eval-report` | `eval/out/report.json` | 开发者看板上展示的路由评测报告（`jevctl eval` 的输出） |
 
 `jevctl`（运维命令行）：
 
@@ -481,7 +559,7 @@ bin/jevctl migrate status -db .devenv/run/jev.db    # 已应用与内置的迁�
 bin/jevctl principals -config config/jev.example.yaml   # 列出人员及其 token 环境变量名（不输出 token）
 
 set -a; source .devenv/run/secrets.env; set +a
-bin/jevctl reconcile run -as olivia                 # 立即执行一轮清扫与对账
+bin/jevctl reconcile run -as olivia                 # 立即执行一轮清扫与对账（已有一轮在跑时立即返回“正在运行”）
 ```
 
 Docker 方式下在容器里运行同样的命令，数据库路径换成 `/data/jev.db`，例如 `docker compose exec jevgw jevctl ledger verify -db /data/jev.db`。
@@ -494,16 +572,22 @@ Docker 方式下在容器里运行同样的命令，数据库路径换成 `/data
 
 | 配置项 | 示例值 | 说明 |
 |---|---|---|
+| `org.timezone` | `Asia/Shanghai` | 企业时区：每日额度在这个时区的 0 点刷新，用量按这个时区的日期汇总 |
+| `departments[].teams` | 见文件 | 部门下的团队；团队的 `team_lead` 是一级审批人 |
+| `quota.daily_base_micro_usd` | `25000000` | 每人每天的基础额度（$25）。没有关闭开关，改动从第二天新建的日账户起生效 |
+| `quota.max_extra_per_day_micro_usd` | `200000000` | 单人每天有效的临时提额合计上限（$200） |
+| `quota.max_raise_days` | `30` | 单次提额最长覆盖的天数 |
+| `approvals.quota_increase_levels` | ≤ $100 一级，≤ $500 两级，其余三级 | 提额总额对应的审批层数 |
+| `approvals.new_key_levels` | `1` | 新 Key 申请需要的审批层数 |
+| `approvals.max_pending_per_principal` | `5` | 每人同时处于审批中的申请数上限 |
+| `provisioning.default_key_validity` | `8760h` | 默认 Key 的有效期（365 天），到期自动换发 |
+| `provisioning.default_models` | `[]` | 默认 Key 的模型范围；空表示注册表里全部启用的模型 |
+| `support.message_retention_days` | `90` | 智能助手对话的保留天数 |
 | `router.default_strategy` | `jev` | 路由策略：`jev`、`static`、`fixed_cheap`、`fixed_strong` |
-| `router.static_rules` | 见文件 | 静态规则，按顺序匹配，命中即决定档位 |
 | `jev.mode` | `mock` | `mock`、`real`、`off`（`off` 表示只用静态规则） |
 | `jev.deadline` | `800ms` | Jev 调用的期限，超时回退到静态规则 |
-| `jev.probability_threshold` | `0.6` | 分类概率低于它时回退到静态规则 |
 | `policy.capability_floor` | `true` | 能力下限；设为 `false` 时宁可拒绝也不升档 |
-| `policy.max_fallbacks` | `2` | 每个 `auto` 请求最多的 fallback 数 |
-| `policy.default_budget_policy` | `downgrade` | 预算不足时降档；`reject` 表示只尝试期望档位 |
-| `policy.max_grant_budget_micro_usd` | `50000000` | 单个授权的预算上限（$50） |
-| `policy.max_grant_validity` | `720h` | 单个授权的有效期上限（30 天） |
+| `policy.default_max_output_tokens` | `1024` | 有效输出上限：客户端未指定、或指定了更大的 `max_tokens` 时都按它截断，用来控制最坏成本 |
 | `policy.max_in_flight_per_grant` | `16` | 每个 Key 同时进行的请求数上限，超出返回 429 |
 | `reconcile.grace_period` | `10m` | 用量未知的请求等多久后做临时结算 |
 
@@ -513,9 +597,9 @@ Docker 方式下在容器里运行同样的命令，数据库路径换成 `/data
 scripts/dev/eval.sh    # 以 dev 模式重启，跑四种策略，生成 eval/out/report.md，最后停止服务
 ```
 
-评测要用 dev 模式，只能在本机隔离环境里运行：dev 模式只允许监听回环地址，而容器里的网关必须监听全部网卡才能被端口映射访问到。
+评测要用 dev 模式，只能在本机隔离环境里运行：dev 模式只允许监听回环地址，而容器里的网关必须监听全部网卡才能被端口映射访问到。评测用的 Key 由 alice 提交新 Key 申请、团队负责人 erin 审批后签发。
 
-评测用 `eval/dataset.jsonl` 里的 28 条合成请求经过完整网关，对比四种路由策略。2026-11-27 的一次运行：
+评测用 `eval/dataset.jsonl` 里的 28 条合成请求经过完整网关，对比四种路由策略。2026-11-28 的一次运行（与 11-27 的结果相同）：
 
 | 策略 | 放行 / 拒绝 | 发生 fallback 的请求 | 触发能力下限 | 总费用 | 约束违规 |
 |---|---|---|---|---|---|
@@ -531,7 +615,7 @@ scripts/dev/eval.sh    # 以 dev 模式重启，跑四种策略，生成 eval/ou
 ```bash
 scripts/dev/test.sh           # go vet，带 -race 的一遍，不带 -race 的集成测试一遍，再加控制台的 Node 测试
 scripts/dev/e2e-full.sh       # 闭环 + 断连对账 + 控制台 + 评测 + 账本校验，最后停止服务
-scripts/dev/docker-e2e.sh     # Docker 路径的验收：构建、启动、容器内闭环、宿主机访问、重启后数据仍在、停止
+scripts/dev/docker-e2e.sh     # Docker 路径的验收：构建、启动、容器内闭环、宿主机访问与就绪检查、重启后数据仍在、停止
 docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍 Go 测试（不含控制台的 Node 测试）
 ```
 
@@ -541,12 +625,24 @@ docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍
 
 `test.sh` 分两遍的原因：固定版本的上游在 `-race` 下有两处已知的数据竞争（栈里没有本项目代码），所以嵌入 Bifrost 的集成测试只在第二遍运行。
 
+## 从 v0.2 升级
+
+v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备份。
+
+- **配置**：角色名 `engineer`、`manager`、`ops` 改为 `employee`、`dept_head`、`ai_admin`（旧名字会报错并提示新名字）。新增的 `org`、`departments[].teams`、`principals[].team`、`quota`、`approvals`、`provisioning`、`support` 都有默认值；要用一级审批，需要给部门配团队和团队负责人（`team_lead` 必须属于团队）；`executive` 不能属于部门。
+- **接口**：删除了 `/applications*`、`/grants/{id}/reset-reveal` 与 `GET /grants`；申请改用 `/approval-requests`，自己的 Key 用 `GET /me/keys`，`POST /grants/{id}/reveal` 改为可以反复查看。仓库里的控制台、`jevctl eval` 与脚本已经同步修改。
+- **数据**：首次启动时自动执行迁移 0004 与 0005，执行前在数据库旁边生成快照 `jev.db.pre-v0005-<UTC 时间>.bak`。v0.2 仍在审批中的申请被标为已取消，需要用新的申请流程重新提交；v0.2 已签发的 Key 继续可用（保留原来的预算上限，同时受每日额度约束），每个属于部门的人另外会自动获得一个默认 Key。
+- **回滚**：停止 `jevgw`，把快照复制为 `jev.db`（删除旁边的 `jev.db-wal` 与 `jev.db-shm`），再启动 v0.2 的二进制。快照之后的请求与签发的 Key 需要人工补记与停用，见[账本与对账](docs/design/ledger-and-reconciliation.md) §7。
+
+完整的设计与取舍见[角色、每日额度与分级审批](docs/design/roles-quota-approvals.md)。
+
 ## 文档
 
 | 文档 | 内容 |
 |---|---|
 | [启动文档](docs/getting-started.md) | 隔离环境、构建、启动、控制台、手工闭环、运维命令 |
 | [架构与设计取舍](docs/design/architecture-and-tradeoffs.md) | 架构、两条主线与关键设计取舍 |
+| [角色、每日额度与分级审批](docs/design/roles-quota-approvals.md) | v0.3 的角色与权限、每日额度、分级审批、Key 的开通与查看、各角色看板、智能助手、开发者看板、迁移与升级 |
 | [账本与对账](docs/design/ledger-and-reconciliation.md) | 准入、结算、对账、漂移校验、备份与恢复 |
 | [路由与 Jev](docs/design/routing-and-jev.md) | 路由决策、静态规则、Jev 语义与外发控制、评测结果 |
 | [威胁模型](docs/design/threat-model.md) | 威胁模型与信任边界 |
@@ -564,12 +660,13 @@ docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍
 完整清单见[未验证项](docs/unverified.md)，最重要的几条：
 
 - **真实外部调用没有验证过。** 没有 Jev 和 provider 的真实凭证：Jev 适配器只按公开文档实现并用文档样例做了解析测试；OpenAI 模板的单价没有与当前官方价目表核对。
+- **登录令牌泄漏等于 Key 泄漏。** 控制台的登录令牌是不过期的静态令牌，而 Key 可以反复查看。本版显式接受这个残余风险：查看只限本人、每次审计、限频，“我的 AI”展示最近的查看记录，发现异常可以找 AI 管理员撤销；令牌过期与轮换留到后续版本。
 - **评测结果来自 mock。** 档位映射没有经过离线评测校准，能力下限在真实流量下的触发频率与费用增幅未知。
-- **单进程、单机。** 状态保存在本地 SQLite 里，没有多副本与跨地域部署；本期不做 TLS，默认只监听回环地址。
+- **智能助手是规则问答。** 只覆盖额度、被拒原因、提额、申请进度、查看与申请 Key、模型、用量这几类问题，内嵌数据集上的识别率不代表任意提问；问题文字的去敏只识别凭证类特征，不识别个人信息。转人工不对接外部系统，需要 AI 管理员人工跟进。
+- **单进程、单机。** 状态保存在本地 SQLite 里，同一个数据库只允许一个进程打开；没有多副本与跨地域部署；本期不做 TLS，默认只监听回环地址。人员与组织改在配置文件里，改动需要重启。
 - **平台。** Docker 方式只在 colima 里的 linux/arm64 上构建并验证过，linux/amd64、Docker Desktop 和 Linux 上的 Docker Engine 都没有验证；本机隔离环境的引导脚本只支持 macOS arm64。
 - **Docker 方式少几样东西。** 评测与 dev 模式不可用；镜像里没有 Bifrost 自带的控制台；只能经宿主机的回环地址访问，因为 Host 头校验只放行回环地址，compose 也只把端口发布到 `127.0.0.1`。
-- **关闭时的取舍。** 收到停止信号时如果有请求卡住，最多等 20 秒，之后先结算、关闭账本再以非零码退出，此时上游自己的清理会被跳过。
-- **计价模型是简化的。** 没有建模缓存 token 折扣与分级计价。
+- **计价模型是简化的。** 没有建模缓存 token 折扣与分级计价；部门月度成本按 UTC 归属，每日额度按企业时区。
 
 ## 贡献
 
@@ -614,8 +711,7 @@ docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍
 完整的依赖许可证清单还没有生成，正式分发二进制或镜像之前需要补上；上面的数字只覆盖 `jevgw` 链接的 Go 模块，Docker 镜像里的 Debian 基础镜像与 apt 安装的软件包不在其中。数字的来历与明细见[与上游的边界](docs/contribution-boundary.md)第 5 节。
 
 <!-- 徽标与图片的引用定义。正文里按名字引用它们；图片路径都是相对仓库根目录的相对路径。 -->
-
-[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2.1-blue
+[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.0-blue
 [badge-go]: https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white
 [badge-node]: https://img.shields.io/badge/Node.js-24.22.3-339933?logo=nodedotjs&logoColor=white
 [badge-bifrost]: https://img.shields.io/badge/Bifrost-v2.6.0-6E56CF
@@ -623,18 +719,26 @@ docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍
 [badge-status]: https://img.shields.io/badge/%E7%8A%B6%E6%80%81-%E6%9C%AC%E5%9C%B0%20MVP-orange
 [badge-license]: https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green
 
-[role-engineer]: docs/img/role-engineer.png "工程师 Alice 登录后的首页：我的 Key"
-[role-manager]: docs/img/role-manager.png "部门经理 Bob 登录后的首页：待审批"
-[role-ops]: docs/img/role-ops.png "运维 Olivia 登录后的首页：请求追踪"
-[role-finance]: docs/img/role-finance.png "财务 Frank 登录后的首页：部门成本"
-[shot-keys]: docs/img/console-keys.png "工程师的“我的 Key”：模型范围、预算余额与上限、有效期"
-[shot-applications]: docs/img/console-applications.png "工程师的“我的申请”：申请表单与申请记录"
-[shot-approvals]: docs/img/console-approvals.png "部门经理的“待审批”：审批本部门的 Key 申请"
-[shot-dept-requests]: docs/img/console-dept-requests.png "部门经理的“本部门请求”：本部门所有人的请求"
-[shot-requests]: docs/img/console-requests.png "运维的“请求追踪”：路由来源、目标模型与实际模型、是否放行、耗时与费用"
-[shot-detail]: docs/img/console-request-detail.png "请求详情：路由原因、能力下限、Jev 分类、候选与排除原因、每次调用的用量与费用"
-[shot-fallback]: docs/img/console-request-fallback.png "请求详情：主模型返回 503 后由 fallback 模型完成"
-[shot-reconciliation]: docs/img/console-reconciliation.png "运维的“对账”：用量不明的请求先冻结、再临时结算，由运维接受或调整"
-[shot-key-admin]: docs/img/console-key-admin.png "运维的“Key 管理”：全部 Key，可撤销与重置领取"
-[shot-audit]: docs/img/console-audit.png "运维的“审计”：签发、领取、到期、撤销与对账处理的记录"
+[role-employee]: docs/img/role-employee.png "员工 Alice 登录后的首页：我的 AI"
+[role-manager]: docs/img/role-manager.png "部门负责人 Dan 登录后的首页：审批"
+[role-ai-admin]: docs/img/role-ai-admin.png "企业 AI 管理员 Olivia 登录后的首页：Key 分配"
+[role-developer]: docs/img/role-developer.png "开发人员 Devin 登录后的首页：开发者看板"
+[shot-my-ai]: docs/img/console-my-ai.png "员工的“我的 AI”：今天的额度、上限构成、刷新时刻、Key 与查看记录、近 14 天用量"
+[shot-my-ai-exhausted]: docs/img/console-my-ai-exhausted.png "额度用完的员工：今天已用 $24.99 / 上限 $25.00"
+[shot-my-requests]: docs/img/console-my-requests.png "员工的“我的申请”：被驳回的新 Key 申请与等待第二级的提额申请"
+[shot-my-calls]: docs/img/console-my-calls.png "员工的“我的请求”：每个请求的结果与白话说明"
+[shot-request-employee]: docs/img/console-request-employee.png "员工看到的请求详情：结果说明、模型、耗时、费用与每次调用，没有路由细节"
+[shot-assistant]: docs/img/console-assistant.png "智能助手：问今天的额度，回答带动作链接"
+[shot-approvals]: docs/img/console-approvals.png "部门负责人的“审批”：第一级已通过、轮到第二级的提额申请"
+[shot-approvals-executive]: docs/img/console-approvals-executive.png "企业管理层的“审批”：跳过申请人所在的一级后的三级申请"
+[shot-team-usage]: docs/img/console-team-usage.png "部门负责人的“团队用量”：本部门每个成员今天与近 14 天的用量"
+[shot-key-admin]: docs/img/console-key-admin.png "企业 AI 管理员的“Key 分配”：每个人的 Key、今天的额度使用、停用与重新开通"
+[shot-anomalies]: docs/img/console-anomalies.png "企业 AI 管理员的“异常请求”：按类别计数与白话说明"
+[shot-support-admin]: docs/img/console-support-admin.png "企业 AI 管理员的“智能问答”：提问量、按意图统计与转人工队列"
+[shot-reconciliation]: docs/img/console-reconciliation.png "企业 AI 管理员的“对账”：用量缺失的请求进入对账"
+[shot-audit]: docs/img/console-audit.png "企业 AI 管理员的“审计”：查看 Key、审批、撤销、停用与转人工的记录"
+[shot-dev-overview]: docs/img/console-dev-overview.png "开发人员的“开发者看板”：服务器、端口与入口、并发、数据库"
+[shot-requests]: docs/img/console-requests.png "开发人员的“请求追踪”：路由来源、目标与实际模型、决策与说明"
+[shot-request-detail]: docs/img/console-request-detail.png "开发人员看到的请求详情：路由原因、fallback 链、Jev 分类、候选与排除原因、每次调用"
+[shot-request-jev-timeout]: docs/img/console-request-jev-timeout.png "请求详情：Jev 超时后回退到静态规则"
 [shot-costs]: docs/img/console-costs.png "财务的“部门成本”：已结算、临时结算、调整与合计"

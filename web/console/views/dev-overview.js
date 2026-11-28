@@ -41,6 +41,28 @@ export function scalar(v) {
   return String(v);
 }
 
+// pretty 把配置分组（对象）展开成“键: 值”的多行文字，便于在表格里换行阅读。
+export function pretty(v) {
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    return Object.entries(v).sort((a, b) => a[0].localeCompare(b[0])).map(([k, x]) => k + ": " + scalar(x)).join("\n") || "—";
+  }
+  return scalar(v);
+}
+
+// pairsText 把计数对象写成“名称 数量，名称 数量”；labels 给出中文名，没有的保留原键。
+export function pairsText(obj, labels = {}) {
+  const entries = Object.entries(obj || {});
+  if (!entries.length) return "—";
+  return entries.map(([k, v]) => (labels[k] || k) + " " + scalar(v)).join("，");
+}
+
+const DRIFT_LABELS = { expired: "到期", deactivated: "停用", missing_vk: "缺少 VK", inactive_vk_for_active_grant: "有效 Key 的 VK 被停用", errors: "错误" };
+const RECON_LABELS = {
+  swept_released: "清扫释放", swept_usage_unknown: "清扫标为用量未知", resolved_with_usage: "补到用量", provisional: "临时结算",
+  accepted_releases: "确认释放", evidence_mismatches: "证据不匹配", cost_checked: "核对费用", cost_mismatches: "费用不一致", errors: "错误",
+};
+const BREAKER = { closed: "正常（熔断器闭合）", open: "熔断中（暂停调用 Jev）", half_open: "半开（试探恢复）", disabled: "未启用" };
+
 function card(id, title, ...content) {
   return h("section", { class: "card", "aria-labelledby": id }, h("h2", { id }, title), ...content);
 }
@@ -68,7 +90,7 @@ function servicesCard(s) {
     ["健康 / 就绪", h("span", { class: "mono" }, s.health + " · " + s.readiness)],
     ["Jev", (jev.mode || "—") + (jev.host ? "（" + jev.host + "）" : "")],
   ]),
-  Object.keys(s.providers || {}).length ? table("provider 地址", ["provider", "地址"], Object.entries(s.providers).map(([k, v]) => [k, h("span", { class: "mono" }, v)])) : null);
+  Object.keys(s.providers || {}).length ? table("provider 地址", ["provider", "地址"], Object.entries(s.providers).map(([k, v]) => [k, h("span", { class: "mono wrap-anywhere" }, v)])) : null);
 }
 
 function concurrencyCard(c) {
@@ -77,7 +99,7 @@ function concurrencyCard(c) {
   return card("dev-concurrency", "并发", kv([
     ["网关在途", (g.in_flight ?? "—") + (g.capacity ? " / 容量 " + g.capacity : "")],
     ["每个 Key 的上限", String(c.per_key_limit ?? "—")],
-    ["Jev", (j.state || "—") + (j.max_concurrency ? "，在途 " + j.in_flight + " / " + j.max_concurrency : "") +
+    ["Jev", (BREAKER[j.state] || j.state || "—") + (j.max_concurrency ? "，在途 " + j.in_flight + " / " + j.max_concurrency : "") +
       (j.failure_threshold ? "，连续失败 " + j.consecutive_failures + " / 熔断阈值 " + j.failure_threshold : "")],
   ]),
   (g.top_keys || []).length ? table("在途最多的 Key", ["grant", "在途"], g.top_keys.map((k) => [h("span", { class: "mono" }, k.grant_id), String(k.in_flight)])) : null);
@@ -119,11 +141,11 @@ function jobsCard(j) {
         ["机器人", h("span", null, badge(r.running ? "运行中" : "已停止", r.running ? "ok" : "danger"), " 最近循环 " + datetime(r.last_loop_at) + "，最近清扫 " + datetime(r.last_sweep_at))],
         ["待处理任务", pending + (r.oldest_pending_seconds ? "（最旧已等 " + uptime(r.oldest_pending_seconds) + "）" : "") + (r.failing ? "，失败过 " + r.failing : "")],
         ["最近一轮开通 / 回收", (r.last_provision || {}).issued + " / " + (r.last_provision || {}).revoked + (r.provision_error ? "，错误：" + r.provision_error : "")],
-        ["最近一轮漂移检查", scalar(r.last_drift) + (r.drift_error ? "，错误：" + r.drift_error : "")],
+        ["最近一轮漂移检查", pairsText(r.last_drift, DRIFT_LABELS) + (r.drift_error ? "，错误：" + r.drift_error : "")],
       ])
       : empty("机器人未运行。"),
     kv([["对账器", rc.status === "not_run" ? "尚未运行" : datetime(rc.at) + "，耗时 " + scalar(rc.duration) + (rc.error ? "，错误：" + rc.error : "")],
-      rc.report ? ["最近一次结果", scalar(rc.report)] : null]));
+      rc.report ? ["最近一次结果", pairsText(rc.report, RECON_LABELS)] : null]));
 }
 
 function modelsCard(m) {
@@ -173,7 +195,10 @@ function securityCard(s, settings) {
       ["Jev API Key", yes(s.jev_api_key_configured)],
       ["向 Jev 发送正文", yes(s.jev_send_content)],
     ]),
-    Object.keys(settings || {}).length ? table("配置开关（已脱敏）", ["键", "值"], Object.entries(settings).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => [h("span", { class: "mono" }, k), scalar(v)])) : null);
+    Object.keys(settings || {}).length
+      ? table("配置开关（已脱敏）", ["分组", "取值"], Object.entries(settings).sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([k, v]) => [h("span", { class: "mono" }, k), h("span", { class: "pre mono wrap-anywhere" }, pretty(v))]))
+      : null);
 }
 
 // overviewNode 渲染整个看板；缺少的分区不显示。

@@ -75,10 +75,11 @@ export async function render(root, ctx) {
         threadId = res.thread_id || threadId;
         escalated = false;
         input.value = "";
-        log.appendChild(messageNode({ role: "user", text: res.question || question }));
+        const now = new Date().toISOString();
+        log.appendChild(messageNode({ role: "user", text: res.question || question, created_at: now }));
         const actions = safeActions(res.actions);
         log.appendChild(h("div", { class: "msg msg-bot" },
-          h("p", { class: "msg-who" }, "智能助手"),
+          h("p", { class: "msg-who" }, "智能助手", h("span", { class: "hint" }, " " + datetime(now))),
           h("p", { class: "pre" }, res.text),
           actions.length ? h("p", { class: "actions" }, actions.map((a) => h("a", { href: a.href }, a.label))) : null));
         ctx.announce(res.text);
@@ -100,7 +101,7 @@ export async function render(root, ctx) {
     }
     // 只延续未转人工的最近一个对话；转过人工的对话只显示记录。
     threadId = latest.status === "open" ? latest.id : "";
-    return h("div", null,
+    return h("div", { class: "chat-thread" },
       latest.status === "escalated" ? h("p", { class: "hint" }, "上一个对话已转人工，下面是记录；新的提问会开始新对话。") : null,
       latest.messages.map(messageNode));
   });

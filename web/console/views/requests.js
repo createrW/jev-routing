@@ -2,7 +2,7 @@
 // 按 request id（响应头 x-jev-request-id）、决策与结算状态筛选；手动刷新，不自动轮询。
 // 路由来源只对开发人员与平台管理员返回（KTD10）：没有该字段时不显示这一列。
 import { h } from "../dom.js";
-import { datetime, duration, label, settlement, tzNote, usd } from "../format.js";
+import { datetime, duration, label, settlement, shortId, tzNote, usd } from "../format.js";
 import { badge, empty, field, page, pager, table, withStates } from "./common.js";
 
 export function requestRow(t) {
@@ -51,8 +51,9 @@ export async function render(root, ctx) {
       const showRoute = rows.some((r) => r.route !== null);
       const cols = ["Request ID", "时间" + tzNote(), ...(mine ? [] : ["员工"]), ...(showRoute ? ["路由来源"] : []), "目标模型", "实际模型", "决策", "说明", "耗时", "费用"];
       const cells = rows.map((r) => [
-        h("a", { href: "#/requests/" + encodeURIComponent(r.id), class: "mono" }, r.id), r.receivedAt, ...(mine ? [] : [r.who]),
-        ...(showRoute ? [r.route || "—"] : []), r.target, r.served, r.decision, r.explanation || "—", r.latency,
+        h("a", { href: "#/requests/" + encodeURIComponent(r.id), class: "mono", title: r.id }, shortId(r.id)), r.receivedAt, ...(mine ? [] : [r.who]),
+        ...(showRoute ? [r.route || "—"] : []), h("span", { class: "nowrap" }, r.target), h("span", { class: "nowrap" }, r.served), r.decision,
+        h("span", { class: "nowrap" }, r.explanation || "—"), r.latency,
         h("span", { class: "nowrap" }, r.cost, " ", badge(r.settlement.text, r.settlement.tone))]);
       return h("div", null, table(title, cols, cells), pager(data.next_cursor, load));
     });

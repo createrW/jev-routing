@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { datetime, duration, label, settlement, tokens, usd, usdToMicros, exclusionReason } from "../format.js";
+import { datetime, duration, label, settlement, tokens, usd, usdBrief, usdToMicros, exclusionReason } from "../format.js";
 
 test("usd formats micro-USD with 2..6 decimals", () => {
   assert.equal(usd(117), "$0.000117");
@@ -68,4 +68,21 @@ test("times are shown in the enterprise timezone and labeled", async () => {
   assert.equal(ratio(5, 0), 0);
   assert.equal(ratio(30, 20), 100);
   assert.equal(ratio(1, 3), 33.3);
+});
+
+test("usdBrief rounds quota amounts to cents but keeps sub-cent amounts visible", () => {
+  assert.equal(usdBrief(12_191_929), "$12.19");
+  assert.equal(usdBrief(17_808_071), "$17.81");
+  assert.equal(usdBrief(24_995_000), "$25.00");
+  assert.equal(usdBrief(414), "$0.000414", "a frozen sub-cent amount must not read as zero");
+  assert.equal(usdBrief(0), "$0.00");
+  assert.equal(usdBrief(-1_234_567), "-$1.23");
+  assert.equal(usdBrief(null), "—");
+});
+
+test("shortId keeps the head and tail of long request ids", async () => {
+  const { shortId } = await import("../format.js");
+  assert.equal(shortId("01a2215e-aed8-704e-9dc6-a96a32899aad"), "01a2215e…9aad");
+  assert.equal(shortId("r1"), "r1");
+  assert.equal(shortId(null), "");
 });

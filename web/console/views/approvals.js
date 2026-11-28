@@ -1,6 +1,6 @@
 // “审批”：轮到我这一级的申请（通过或驳回）与我处理过的历史（计划 003 的 U11，R13、R14、R16）。
 import { h } from "../dom.js";
-import { datetime, label, tzNote, usd } from "../format.js";
+import { datetime, label, ratio, tzNote, usdBrief } from "../format.js";
 import { badge, conflictText, empty, kv, page, reasonDialog, steps, withStates } from "./common.js";
 import { levelName, requestSummary, resultText, statusTone, waitingText } from "./my-requests.js";
 
@@ -8,8 +8,9 @@ import { levelName, requestSummary, resultText, statusTone, waitingText } from "
 export function usageText(u) {
   if (!u) return "—";
   const used = (d) => (Number(d.settled_micros) || 0) + (Number(d.held_micros) || 0);
+  const today = u.today || {};
   const week = (u.last_7_days || []).reduce((s, d) => s + used(d), 0);
-  return "今天已用 " + usd(used(u.today || {})) + " / 上限 " + usd((u.today || {}).limit_micros) + "；近 7 天合计 " + usd(week);
+  return "今天已用 " + usdBrief(used(today)) + " / 上限 " + usdBrief(today.limit_micros) + "（" + ratio(used(today), today.limit_micros) + "%）；近 7 天合计 " + usdBrief(week);
 }
 
 // isFinalStep 报告当前步骤是否是最后一级（通过即生效）。current_step 从 0 开始。

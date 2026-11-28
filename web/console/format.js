@@ -15,6 +15,21 @@ export function usd(micros) {
   return (neg ? "-$" : "$") + whole.toString() + "." + frac;
 }
 
+// usdBrief 用于额度与用量这类“看个大概”的金额：不少于 1 美分时四舍五入到分；
+// 不足 1 美分的非零金额保留原精度（例如在途冻结 $0.000414 不能显示成 $0.00）。费用与对账页面仍用 usd()。
+export function usdBrief(micros) {
+  if (micros === null || micros === undefined || Number.isNaN(Number(micros))) return "—";
+  const v = Math.trunc(Number(micros));
+  if (v !== 0 && Math.abs(v) < 10_000) return usd(v);
+  return usd(Math.round(v / 10_000) * 10_000);
+}
+
+// shortId 把请求 ID 缩短为“前 8 位…后 4 位”，用于表格（完整 ID 放在链接与悬停提示里）。
+export function shortId(id) {
+  const s = String(id ?? "");
+  return s.length > 16 ? s.slice(0, 8) + "…" + s.slice(-4) : s;
+}
+
 // usdToMicros 把用户输入的美元金额（最多六位小数，可带负号）换算为 micro-USD 整数。
 export function usdToMicros(input) {
   const s = String(input ?? "").trim().replace(/^\$/, "");

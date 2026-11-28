@@ -147,7 +147,9 @@ function renderChrome(current) {
     location.hash = "#/login";
   });
   const where = [me.department_name, me.team_name].filter(Boolean).join(" · ");
-  replace(who, h("span", null, me.name || me.id, "（", label("role", me.role), where ? "，" + where : "", "）"), " ", logout);
+  // 部门与团队在窄屏上隐藏（样式里的 .who-org），避免页眉折成两行；完整信息放在 title 里。
+  replace(who, h("span", { title: where || null }, me.name || me.id, "（", label("role", me.role),
+    where ? h("span", { class: "who-org" }, "，" + where) : null, "）"), " ", logout);
 }
 
 function show(view, params, focusTitle) {

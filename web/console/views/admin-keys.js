@@ -1,7 +1,7 @@
 // “Key 分配”（企业 AI 管理员）：每个人的默认 Key 与申请所得 Key、今天的额度使用、停用 / 重新开通、撤销 Key，
 // 以及签发中或失败的机器人任务（计划 003 的 U11，R5、R18）。
 import { h } from "../dom.js";
-import { datetime, label, ratio, tzNote, usd } from "../format.js";
+import { datetime, label, ratio, tzNote, usdBrief as usd } from "../format.js";
 import { badge, conflictText, empty, field, page, reasonDialog, section, table, toneFor, withStates } from "./common.js";
 
 // principalViewModel 生成一行人员的展示数据与可用操作（纯函数）。
@@ -99,17 +99,18 @@ function overview(data, ctx, filterText, reload) {
   const rows = items.map((p) => {
     const vm = principalViewModel(p);
     return [
-      h("span", null, vm.name, h("br"), h("span", { class: "hint mono" }, vm.id)),
-      vm.role,
+      h("span", { class: "nowrap" }, vm.name, h("br"), h("span", { class: "hint mono" }, vm.id)),
+      h("span", { class: "nowrap" }, vm.role),
       vm.where,
       h("span", null, vm.quota, vm.quota !== "—" ? badge(vm.pct + "%", toneFor(vm.pct)) : null),
       vm.keys.length
-        ? h("ul", { class: "plain" }, vm.keys.map((k) => h("li", null, h("span", { class: "mono" }, k.text), " ", badge(k.status, k.tone),
+        ? h("ul", { class: "plain" }, vm.keys.map((k) => h("li", { class: "nowrap" }, h("span", { class: "mono" }, k.text), " ", badge(k.status, k.tone),
           k.revocable ? h("button", { type: "button", class: "link", on: { click: () => revokeKey(ctx, k, vm, reload) } }, "撤销") : null)))
         : "—",
       h("span", null, badge(vm.status, vm.tone), vm.hint ? h("span", { class: "hint" }, " " + vm.hint) : null),
       h("div", { class: "actions" }, vm.actions.map((a) =>
-        h("button", { type: "button", class: a === "suspend" ? "danger" : "primary", on: { click: () => principalAction(ctx, vm, a, reload) } },
+        // 列表里的“停用”用普通按钮，避免满屏红色；确认对话框里的按钮才是危险色。
+        h("button", { type: "button", class: a === "suspend" ? null : "primary", on: { click: () => principalAction(ctx, vm, a, reload) } },
           a === "suspend" ? "停用" : "重新开通"))),
     ];
   });

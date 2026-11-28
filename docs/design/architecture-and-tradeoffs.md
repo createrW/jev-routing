@@ -2,6 +2,7 @@
 
 本文说明本地 MVP 的整体结构、一次请求与一次 Key 生命周期经过哪些组件，以及每个关键决策选了什么、放弃了什么、代价是什么。细节分别见：
 
+- 角色、每日额度、分级审批、Key 的开通与查看、各角色看板、智能助手与开发者看板（v0.3）：`docs/design/roles-quota-approvals.md`
 - 账本、结算与对账：`docs/design/ledger-and-reconciliation.md`
 - 路由与 Jev：`docs/design/routing-and-jev.md`
 - 威胁模型：`docs/design/threat-model.md`
@@ -14,8 +15,10 @@
 |---|---|---|
 | Key（凭证） | 调用推理接口的受限凭证 | Bifrost virtual key（VK），由机器人签发；jev.db 只存 VK id、前缀与 SHA-256 |
 | tokens（用量） | provider 回报的输入 / 输出 token 数 | attempt 证据与 Bifrost 日志行 |
-| 预算（花费上限） | grant 可产生的美元费用上限（micro-USD） | `budget_accounts`，按预留 / 结算记账 |
-| grant | 一次批准的结果：模型范围、预算、有效期、预算策略 | `grants` 表，与一个 VK 一一对应 |
+| 预算（花费上限） | 账户可产生的美元费用上限（micro-USD） | `budget_accounts`，按预留 / 结算记账；路径账户包括 Key 的授权账户、持有人当天的额度账户与部门账户 |
+| 每日额度（v0.3） | 每人每天的花费上限，基础额度加覆盖当天的临时提额，按企业时区的日期 | 日账户 `quota:<人员>:<日期>`，在准入事务里按需创建；临时提额是覆盖记录 |
+| grant | 一个 Key 的授权：模型范围、有效期、预算策略；v0.3 分为默认 Key 与申请所得的 Key | `grants` 表，与一个 VK 一一对应 |
+| 审批申请（v0.3） | 临时提额或新 Key 的申请，按金额解析出逐级的步骤 | `approval_requests` 与 `approval_steps`，`internal/approval` |
 | 机器人 | 受限服务账号，程序化持有 Bifrost admin 凭证 | `internal/robot`，经 admin REST 管理 VK 与 team |
 | Jev | 外部意图分类器，只给出分类答案，不是网关 | `internal/jev`（real / mock），由路由器调用 |
 
@@ -29,7 +32,8 @@
 │ 最外层包装：Host 头白名单（防 DNS 重绑定） → /jev 前缀分流（严格同源）                    │
 │                                                                                        │
 │  /jev/api/v1 控制面（internal/controlplane）      嵌入的 Bifrost v2.6.0（固定 commit）   │
-│   申请 / 审批 / 领取 / 撤销 / 追踪 / 成本 / 对账     ├─ /v1/chat/completions 推理         │
+│   额度 / Key / 审批 / 用量 / 异常 / 问答 / 看板     ├─ /v1/chat/completions 推理         │
+│   追踪 / 成本 / 对账（按角色与数据范围）            │                                    │
 │   /jev/ 控制台静态文件（web/console）               ├─ /api/* admin API 与 Bifrost 控制台 │
 │                                                    └─ 插件链：jev-gateway 位于最前       │
 │  jev-gateway 插件（internal/gateway）                                                   │
@@ -37,6 +41,8 @@
 │   Attempt Guard（PreLLMHook）：每次实际调用必须在已批准的路由内，并先登记 attempt          │
 │   证据（PostLLMHook）+ 结算（PostHook / 流式兜底定时器 / 响应头钩子）                      │
 │                                                                                        │
+│  审批引擎（internal/approval）、白话解释（internal/explain）、智能助手（internal/support） │
+│  开发者看板（internal/devstatus，只读汇总）                                               │
 │  机器人（internal/robot）── 回环 HTTP（Basic）──► Bifrost admin REST（VK、team）          │
 │  对账器（internal/reconcile）── 回环 HTTP ──► Bifrost 日志 API                           │
 │  账本（internal/ledger）+ jev.db（SQLite，WAL，单写连接）                                 │
@@ -47,19 +53,19 @@
 ```
 
 - 一个进程同时提供推理接口、Bifrost 控制台与 admin API、`/jev` 控制面与控制台。所有运行时状态在 `.devenv/run/`。
-- 两个数据库：Bifrost 自己的 `config.db` / `logs.db`（VK、日志），以及我们的 `jev.db`（目录、申请、grant、outbox、账本、追踪、对账、审计）。两者之间只通过 admin REST 与日志 API 交互，不跨库写。
+- 两个数据库：Bifrost 自己的 `config.db` / `logs.db`（VK、日志），以及我们的 `jev.db`（目录与团队、grant、outbox、账本与日账户、临时提额、审批、追踪、对账、问答、审计）。两者之间只通过 admin REST 与日志 API 交互，不跨库写。同一个 `jev.db` 只允许一个进程打开（文件锁）。
 
 ## 3. 两条主线
 
-### 3.1 Key 的生命周期
+### 3.1 Key 的生命周期（v0.3）
 
-1. 工程师在控制台或 API 提交申请（模型范围、预算、有效期、预算策略、理由）。
-2. 同部门经理批准：同一事务内创建 grant（`issuing`）、预算账户与 `issue_vk` outbox 记录，并写审计。
-3. 机器人同步尝试签发一次（失败则后台按退避重试）：确保部门 team → 按确定性名称 `jev-grant-<id>` 创建 VK（`allowed_models` 按 provider 分组、`expires_at`、预算熔断值 = 2 × 上限 + $1、metadata、`disable_content_logging=true`）→ 记录 VK id、哈希与前缀 → 以条件更新激活 grant。同名 409 时校验配置一致（或改为一致）后采用。
-4. 申请人领取：条件更新占位 → 实时从 Bifrost 读明文并核对哈希 → 提交为已领取；只展示一次。
-5. 调用：见 3.2。
-6. 运维撤销：事务内把 grant 标为 `revoked` 并写 `revoke_vk` outbox；新请求立即被 Gate 拒绝；VK 由 outbox 停用（并有漂移清扫兜底）。
-7. 财务按部门查看成本；运维处理对账项。
+1. 开通程序（机器人的一部分，启动时与每个清扫周期运行）发现某个有效、属于部门、未被停用的人员没有存活的默认 Key：同一事务内创建 grant（`kind=default`、`issuing`）、不设上限的授权账户与 `issue_vk` outbox 记录，并写审计。需要另一个 Key 时，员工提交新 Key 申请，最后一级审批通过时在同一事务里创建 `kind=applied` 的 grant。
+2. 机器人先认领 outbox 任务再签发（失败则后台按退避重试）：确保部门 team → 按确定性名称 `jev-grant-<id>` 创建 VK（`allowed_models` 按 provider 分组、`expires_at`、按天重置的预算熔断值、metadata、`disable_content_logging=true`）→ 记录 VK id、哈希与前缀 → 以条件更新激活 grant。同名 409 时校验配置一致（或改为一致）后采用。
+3. 所有者查看：实时从 Bifrost 读明文并核对哈希，每次写审计、按人限频；可以反复查看（v0.2 是“领取一次”）。
+4. 调用：见 3.2。每个请求同时受持有人当天的额度约束。
+5. AI 管理员撤销：事务内把 grant 标为 `revoked` 并写 `revoke_vk` outbox；新请求立即被 Gate 拒绝；VK 由 outbox 停用（并有漂移清扫兜底）。撤销的是默认 Key 时立即换发新的。停用某人会撤销其名下全部 Key 并停止自动开通。
+6. 人员从配置里移除、失去部门或换部门时，回收程序撤销其名下全部 Key（换部门的人随后按新部门重新开通）；默认 Key 到期后下一轮换发。
+7. 财务按部门查看成本；AI 管理员处理对账项与异常请求。
 
 ### 3.2 一次推理请求
 
@@ -67,7 +73,7 @@
 2. 识别 Key（SHA-256 → grant），校验状态、过期与端点；拒绝不允许的 `x-bf-*` / `x-jev-*` 头。
 3. 规范化请求体（保留字段白名单、`n=1`、输出上限）。
 4. 路由：显式模型走显式分支；`auto` 先做可行性预检查（范围、能力、预算），再由策略（fixed / static / jev）给出期望档位，按“期望档位内最便宜优先，再到更低档位”排序候选，fallback 不比主模型贵。
-5. 账本在一个写事务内按顺序选第一个放得下的候选并冻结 W（`held`）；放不下返回 402。
+5. 账本在一个写事务内按顺序选第一个放得下的候选并冻结 W（`held`）：路径上的每个账户（Key 的授权账户、持有人当天的额度账户、配置了上限的部门账户）都要放得下；放不下返回 402（额度不够是 `daily_quota_exhausted`）。
 6. 改写请求体（目标模型、fallback 链、输出上限、流式 usage），写追踪。
 7. 每次实际调用前，Attempt Guard 校验该调用在已批准的链上并登记 attempt（不在链上或没有准入记录的一律 403，且禁止 fallback）。
 8. PostLLMHook 收集证据（usage、已交付估算、错误分类）；请求结束时结算：按 attempt 终态矩阵得到 `settled` / `released` / `usage_unknown`。
@@ -100,7 +106,7 @@
 
 ## 6. 范围外（本期不做）
 
-Java 控制面、Kafka、多区域、SSO、TLS 终止、周期性预算重置、真实 provider 与真实 Jev 的联调（没有凭证，见 `docs/unverified.md`）。
+Java 控制面、Kafka、多区域、SSO、TLS 终止、真实 provider 与真实 Jev 的联调（没有凭证，见 `docs/unverified.md`）。v0.3 的每日额度用按天新建的日账户实现，不是周期性地重置预算。v0.3 本版不做的见 `docs/design/roles-quota-approvals.md` §11。
 
 ## 7. 反馈（feedback）：遗留问题与待验证项
 
@@ -133,8 +139,16 @@ Java 控制面、Kafka、多区域、SSO、TLS 终止、周期性预算重置、
 
 - 就绪等待失败时，机器人与对账器不会启动，也不重试，需要重启进程。
 - 生产模式的关闭（2026-11-27 修复）：上游 `Start()` 里的 `Server.Shutdown()` 不带期限，空连接或卡住的请求都会让它一直等。现在收到信号后持续断开从未承载过请求的连接，并设 20 秒兜底：到期仍未停就先结算并关闭账本再以非零码退出。兜底路径会跳过上游自己的清理，细节与未验证的部分见 `docs/unverified.md`。
-- 幂等键：处理中超过 2 分钟仍未回写的记录视为中断，同一 key 可以接管重做；创建申请若在提交后、回写前崩溃，重做会多出一条待审批申请。
-- principal token 没有有效期，泄露后的轮换方式是修改 `secrets.env` 并重启；以非回环地址监听时只打印明文 HTTP 警告，不做 TLS。
+- 幂等键：处理中超过 2 分钟仍未回写的记录视为中断，同一 key 可以接管重做；提交审批申请若在提交后、回写前崩溃，重做会多出一条审批中的申请。
+- principal token 没有有效期，泄露后的轮换方式是修改 `secrets.env` 并重启；以非回环地址监听时只打印明文 HTTP 警告，不做 TLS。v0.3 起 Key 可以反复查看，令牌泄漏等于 Key 泄漏（显式接受的残余风险，见威胁模型）。
+
+**v0.3 新增（2026-11-28）**
+
+- 智能助手是规则问答，内嵌数据集上的识别率（98.4%）与规则同源；问题去敏只识别凭证类特征，不识别个人信息；转人工不对接外部系统。
+- 部门月度成本按 UTC 归属，每日额度按企业时区，两者在月初月末前后有几小时的差异；修改基础额度从第二天新建的日账户起生效。
+- `policy.max_grant_budget_micro_usd` 与 `policy.max_grant_validity` 是 v0.2 的配置，v0.3 只做校验、不再生效（新 Key 申请的有效期固定为 1–30 天）。
+- 人员与组织改在配置文件里，改动需要重启；从移出配置到 Key 被撤销之间有窗口，紧急情况用 AI 管理员的“停用”。
+- 审批没有超时上报与代理审批人；AI 管理员可以停用任何人员，只记审计。
 - Bifrost 管理面与员工推理入口共用同一个监听器，admin 登录没有失败限速；只在单机回环部署下可接受，对外部署前需要独立的管理端口或来源限制。
 
 **计划文档的已知残余（第 3 轮复核的 P2；计划已标记 completed，不再改写）**
