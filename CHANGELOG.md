@@ -27,3 +27,5 @@
 - v0.1.1 2026-11-27 15:07:31 zy (Claude Code): jevgw 的关闭有了上限：收到信号后断开从未发送请求的空连接；在途请求最多等 20 秒，之后在 5 秒内结算、关闭账本并以非零码退出；再次发送信号立即走这条兜底路径；down.sh 的强杀等待改为 30 秒 (user-visible)
 - v0.1.2 2026-11-27 16:20:44 zy (Claude Code): 重写 README：项目简介、目录、快速开始、安装（环境要求与配置）、用法（示例输出、控制台截图、命令行参数、常用配置项）、贡献指南与许可证说明；新增架构图与 docs/img 下的控制台截图，排版参考了 10 个同类高星项目 (user-visible)
 - v0.2.0 2026-11-27 17:54:48 zy (Claude Code): 新增 Docker 运行方式：Dockerfile、compose.yaml 与容器入口脚本；docker compose up 即可启动，容器内 jev-e2e 跑同一个闭环脚本，jev-token 取登录 token；README 的快速开始与环境要求改为 Docker 为主，本机隔离环境保留给开发、测试与评测 (user-visible)
+- v0.2.1 2026-11-27 19:27:16 zy (Claude Code): README 的控制台截图改为按角色展示：首屏并排放工程师、部门经理、运维、财务登录后各自的首页，“控制台”一节按角色重排，补上我的申请、本部门请求、对账、Key 管理、审计的截图，角色表增加数据范围一列（README 与 docs/getting-started.md）；截图用同一份演示数据重新拍摄 (user-visible)
+- v0.2.1 2026-11-27 19:27:16 zy (Claude Code): 本项目以 MIT 许可证发布：新增 LICENSE 与 THIRD_PARTY_NOTICES.md，README 与上游边界文档写明第三方部分各自的许可证，并记录了一次依赖许可证扫描的结果 (user-visible)

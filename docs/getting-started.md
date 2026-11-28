@@ -92,15 +92,17 @@ bin/jevctl ledger verify -db .devenv/run/jev.db
 
 ## 5. 控制台
 
-打开 http://127.0.0.1:8080/jev/ ，输入某个 principal 的 token（`.devenv/run/secrets.env` 中 `JEV_TOKEN_<ID>` 的值）。不同角色看到不同的页面：
+打开 http://127.0.0.1:8080/jev/ ，输入某个 principal 的 token（`.devenv/run/secrets.env` 中 `JEV_TOKEN_<ID>` 的值）。登录的是谁，看到的就是谁的页面和数据范围：
 
-| 角色 | 首页与页面 |
-|---|---|
-| 工程师（alice、carol） | 我的 Key、我的申请、我的请求 |
-| 部门经理（bob、dan） | 待审批、本部门请求、我的申请、我的 Key |
-| 运维（olivia） | 请求追踪、对账、Key 管理、审计 |
-| 财务（frank） | 部门成本 |
-| 管理员（root） | 请求追踪、对账、Key 管理、审计、部门成本（不参与审批） |
+| 角色 | 页面（第一项是登录后的首页） | 数据范围 |
+|---|---|---|
+| 工程师（alice、carol） | 我的 Key、我的申请、我的请求 | 只有自己的 |
+| 部门经理（bob、dan） | 待审批、本部门请求、我的申请、我的 Key | 本部门的；“我的申请”“我的 Key”两页列出的也是本部门全部成员的 |
+| 运维（olivia） | 请求追踪、对账、Key 管理、审计 | 全部部门 |
+| 财务（frank） | 部门成本 | 各部门的汇总；看不到申请、Key 和单个请求 |
+| 管理员（root） | 请求追踪、对账、Key 管理、审计、部门成本 | 全部部门；不参与审批，也不能申请 |
+
+每个角色的页面截图见 [README 的“控制台”一节](../README.md#控制台)。
 
 请求详情展示路由来源与原因、Jev 分类与免责说明、候选与排除原因、目标与实际模型、fallback、attempts、耗时、费用与结算状态。
 

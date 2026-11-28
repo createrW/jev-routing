@@ -4,13 +4,46 @@
 
 **可以在本机跑起来的企业 LLM 网关 MVP：受限 Key 的申请与审批、先预留后结算的预算账本、按意图分类的智能路由**
 
-[![版本][badge-version]](CHANGELOG.md)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![运行方式][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](#许可证)
+[![版本][badge-version]](CHANGELOG.md)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![运行方式][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](LICENSE)
 
 [快速开始](#快速开始) · [安装](#安装) · [用法](#用法) · [控制台截图](#控制台) · [文档](#文档) · [已知限制](#已知限制) · [贡献](#贡献)
 
-![请求追踪列表][shot-requests]
+<table>
+<tr>
+<td width="50%" valign="top">
 
-<sub>本地运行的真实控制台：每个请求的路由来源、目标模型与实际模型、耗时与费用。数据由 mock provider 和 mock Jev 产生。</sub>
+**工程师 Alice** · 申请 Key，查看自己的 Key 与用量
+
+![工程师 Alice 登录后的首页“我的 Key”][role-engineer]
+
+</td>
+<td width="50%" valign="top">
+
+**部门经理 Bob** · 审批本部门的申请
+
+![部门经理 Bob 登录后的首页“待审批”][role-manager]
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+**运维 Olivia** · 追踪每个请求，对账，撤销 Key
+
+![运维 Olivia 登录后的首页“请求追踪”][role-ops]
+
+</td>
+<td width="50%" valign="top">
+
+**财务 Frank** · 按部门查看成本
+
+![财务 Frank 登录后的首页“部门成本”][role-finance]
+
+</td>
+</tr>
+</table>
+
+<sub>本地运行的真实控制台：同一个实例、同一份数据，四个角色登录后各自看到的首页。数据由 mock provider 和 mock Jev 产生。</sub>
 
 </div>
 
@@ -52,7 +85,7 @@
 - [用法](#用法)
   - [启动、演示与停止](#启动演示与停止)
   - [调用推理接口](#调用推理接口)
-  - [控制台](#控制台)
+  - [控制台](#控制台)：[工程师](#工程师申请-key查看自己的-key-与用量) · [部门经理](#部门经理审批本部门的申请) · [运维](#运维追踪请求对账管理-key) · [财务](#财务按部门看成本)
   - [命令行参数](#命令行参数)
   - [常用配置项](#常用配置项)
   - [评测](#评测)
@@ -306,46 +339,124 @@ curl -si $BASE/v1/chat/completions -H "Authorization: Bearer <key>" -H 'Content-
 
 ### 控制台
 
-启动后打开 <http://127.0.0.1:8080/jev/>，用某个人员的 token 登录：Docker 方式下是 `docker compose exec jevgw jev-token <人员 ID>` 的输出，本机隔离环境下是 `.devenv/run/secrets.env` 里 `JEV_TOKEN_<ID>` 的值。不同角色看到不同的页面：
+启动后打开 <http://127.0.0.1:8080/jev/>，用某个人员的 token 登录：Docker 方式下是 `docker compose exec jevgw jev-token <人员 ID>` 的输出，本机隔离环境下是 `.devenv/run/secrets.env` 里 `JEV_TOKEN_<ID>` 的值。登录的是谁，看到的就是谁的页面和数据范围：
 
-| 角色（示例配置里的人员） | 页面 |
-|---|---|
-| 工程师（alice、carol） | 我的 Key、我的申请、我的请求 |
-| 部门经理（bob、dan） | 待审批、本部门请求、我的申请、我的 Key |
-| 运维（olivia） | 请求追踪、对账、Key 管理、审计 |
-| 财务（frank） | 部门成本 |
-| 管理员（root） | 请求追踪、对账、Key 管理、审计、部门成本 |
+| 角色（示例配置里的人员） | 页面（第一项是登录后的首页） | 数据范围 |
+|---|---|---|
+| 工程师（alice、carol） | 我的 Key、我的申请、我的请求 | 只有自己的 |
+| 部门经理（bob、dan） | 待审批、本部门请求、我的申请、我的 Key | 本部门的；“我的申请”“我的 Key”两页列出的也是本部门全部成员的 |
+| 运维（olivia） | 请求追踪、对账、Key 管理、审计 | 全部部门 |
+| 财务（frank） | 部门成本 | 各部门的汇总；看不到申请、Key 和单个请求 |
+| 管理员（root） | 请求追踪、对账、Key 管理、审计、部门成本 | 全部部门；不参与审批，也不能申请 |
 
-下面的截图来自本地运行的真实控制台，数据由 mock provider 和 mock Jev 产生。
+下面按角色各看一遍。所有截图来自同一个本地运行的真实控制台、同一份演示数据：平台工程部的工程师 Alice 和算法研究部的工程师 Carol 提交申请、领取 Key 并发出请求，两个部门的经理 Bob 和 Dan 负责审批（Bob 另外提交了一条自己的申请），前后十几分钟。
 
-**请求追踪（运维）**：每个请求的路由来源、目标模型与实际模型、是否放行、耗时与费用。第一行请求了 Key 范围之外的模型，被拒绝；第六行是主模型失败后由 fallback 模型完成。
+这份数据是为拍截图单独造的，有几点需要说明：
 
-![请求追踪列表][shot-requests]
+- 数据由 mock provider 和 mock Jev 产生，金额按示例配置里 mock 模型的单价计算，不代表任何真实模型的回答质量或价格。
+- 主模型返回 503 和 Jev 超时是用 mock 的故障注入制造的（Jev 超时要在 dev 模式下才能注入）；连接中途断开是客户端读到一半主动断开的。
+- 有两个 Key 的状态在页面上不容易复现：Carol 那个已过期的 Key，申请时有效期只有 25 秒（控制台的申请表单里最短是 1 天，所以这一条是直接调用控制面 API 提交的）；她那个预算见底的 Key，上限是 $0.10，请求里还带了 mock 的 `[[mock:tokens=N]]` 标记，让 provider 每次多输出一些内容（见 [mock provider 的说明](docs/dev/mockllm.md)），几次调用就花掉了大半。
+- 照着[快速开始](#快速开始)跑一遍闭环，只能得到其中一小部分：一条申请、一个 Key 和几个请求。
 
-**请求详情**：这个请求带工具调用，Jev 把它判为便宜档，但便宜档的模型不支持工具调用，于是能力下限把它提到了标准档。页面列出了路由原因、Jev 分类、候选与排除原因，以及每次调用的用量与费用。
+#### 工程师：申请 Key，查看自己的 Key 与用量
+
+Alice 是平台工程部的工程师，只看得到自己的申请、自己的 Key 和自己发出的请求。
+
+**我的 Key**：每个 Key 的模型范围、预算余额与上限、有效期。图里是三个处在不同状态的 Key：已批准但还没领取的（明文只在领取时显示一次，之后只显示前缀）、被运维撤销的（带着撤销原因）、已领取正在使用的。
+
+![工程师 Alice 的“我的 Key”][shot-keys]
+
+<details>
+<summary>我的申请：提交申请，查看审批结果</summary>
+
+表单里选择模型范围、预算上限、有效期，以及预算不足时是降档还是拒绝。下面的申请记录里有待审批、已批准、已拒绝三种状态，被拒绝的那条带着经理填写的原因。
+
+![工程师 Alice 的“我的申请”][shot-applications]
+
+</details>
+
+“我的请求”和运维的“请求追踪”是同一张表，只是只列出自己的请求。
+
+#### 部门经理：审批本部门的申请
+
+Bob 是平台工程部的经理。Alice 提交的申请出现在他的“待审批”里；算法研究部的申请他看不到，也不能审批。
+
+**待审批**：批准后机器人随即签发受限 Key，拒绝必须填写原因。图里第一行是 Alice 的申请，可以批准或拒绝；第二行是 Bob 自己提交的，经理不能审批自己的申请，要由同部门的另一位经理处理。示例配置里每个部门只有一位经理，所以这一条会一直停在待审批。
+
+![部门经理 Bob 的“待审批”][shot-approvals]
+
+<details>
+<summary>本部门请求：部门里所有人的请求</summary>
+
+同一张请求表，范围是本部门：这里全是 Alice 的请求，没有算法研究部 Carol 的。可以对比下面运维看到的列表。
+
+![部门经理 Bob 的“本部门请求”][shot-dept-requests]
+
+</details>
+
+#### 运维：追踪请求，对账，管理 Key
+
+Olivia 是运维，能看到所有部门的请求和 Key，不参与审批，也看不到部门成本。
+
+**请求追踪**：每个请求的路由来源、目标模型与实际模型、是否放行、耗时与费用。图里是最近的 9 个请求，两个部门的都有：
+
+- 第 1 行：Jev 超时，回退到静态规则；
+- 第 3 行：主模型失败，由 fallback 模型完成，所以目标模型与实际模型不同；
+- 第 4、6、8 行：被拒绝的请求，原因分别是预算不足、Key 已被撤销、请求的模型不在 Key 的范围内；
+- 第 7 行：连接中途断开，用量未知，预留的预算保持冻结；
+- 第 2 行和第 5 行看上去是普通的标准档请求，点开详情才看得出来：前者被 mock Jev 判为强档，但这个 Key 剩下的预算不够强档的冻结额，降到了标准档；后者是被能力下限提上来的，见下一张图。
+
+![运维 Olivia 的“请求追踪”][shot-requests]
+
+**请求详情**：点开任意一行，可以看到这个请求为什么这样路由。下面是上图第 5 行的详情：这个请求带工具调用，mock Jev 把它判为便宜档，但便宜档的模型不支持工具调用，于是能力下限把它提到了标准档。页面列出了路由原因、Jev 分类、候选与排除原因，以及每次调用的用量与费用。
 
 ![请求详情：能力下限][shot-detail]
 
 <details>
-<summary>另一个例子：主模型返回 503 后由 fallback 模型完成</summary>
+<summary>另一个请求的详情：主模型返回 503 后由 fallback 模型完成</summary>
 
-失败的那次调用标记为“确定未计费”，费用只算在成功的那次调用上。
+请求追踪里第 3 行的详情。失败的那次调用标记为“确定未计费”，费用只算在成功的那次调用上。
 
 ![请求详情：fallback][shot-fallback]
 
 </details>
 
-**待审批（部门经理）**：经理只能审批本部门的申请，不能审批自己的申请，拒绝必须填写原因。
+<details>
+<summary>对账：用量不明的请求怎么结算</summary>
 
-![待审批][shot-approvals]
+连接中途断开时拿不到 provider 回报的用量，预留的预算先保持冻结；宽限期（默认 10 分钟）过后按“已交付内容的估算加尾部余量”临时结算，运维再接受或调整。图里的四条从上到下是：刚断开、预算还冻结着的一条（请求追踪里的第 7 行）；已经临时结算、等待处理的一条；运维下调了 $0.001 的一条；运维接受了估算金额的一条。下调和接受时填写的原因是演示用的文字：mock provider 没有账单，这里没有同任何真实账单核对过。
 
-**我的 Key（工程师）**：模型范围、预算余额与上限、有效期。明文只在领取时显示一次，之后只显示前缀。
+![运维 Olivia 的“对账”][shot-reconciliation]
 
-![我的 Key][shot-keys]
+</details>
 
-**部门成本（财务）**：已结算、临时结算、调整分列；在途冻结和平台承担的路由费用单列，不计入合计。
+<details>
+<summary>Key 管理：所有人的 Key，撤销与重置领取</summary>
 
-![部门成本][shot-costs]
+运维看到的是所有人的 Key，表里的“模型范围”一列换成了“申请人”。可以撤销任何一个有效的 Key（原因必填，立即生效），也可以重置领取，让弄丢明文的申请人再领取一次同一个 Key。图里的六个 Key 当中，有一个已过期，一个已被撤销，一个还没有被申请人领取。
+
+![运维 Olivia 的“Key 管理”][shot-key-admin]
+
+</details>
+
+<details>
+<summary>审计：谁在什么时候做了什么</summary>
+
+图里是最近的 11 条记录：撤销 Key 及其原因、对账的接受与调整、Key 到期、领取与签发。被拒绝的动作也会记下来，第 2 行就是一次重复领取被拒绝。更早的申请与审批记录在列表下方，没有截进来。第 5、6 行的原因里提到的“provider 账单”是演示时填写的文字。审计里不包含 Key 明文或它的哈希。
+
+![运维 Olivia 的“审计”][shot-audit]
+
+</details>
+
+#### 财务：按部门看成本
+
+Frank 是财务，只有“部门成本”一页，看不到申请、Key 和单个请求。
+
+**部门成本**：已结算、临时结算、调整分列，合计是这三项之和；在途冻结和平台承担的路由费用单列，不计入合计。图里平台工程部有一笔 -$0.001 的调整，就是对账页上运维下调的那一条；算法研究部有 $0.004143 的在途冻结，来自那个刚断开的请求。路由费用一列是 0，因为 mock Jev 不产生路由费用。
+
+![财务 Frank 的“部门成本”][shot-costs]
+
+管理员（root）看到的是运维与财务两组页面的并集，同样不参与审批。
 
 ### 命令行参数
 
@@ -486,34 +597,44 @@ docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍
 5. 提交信息用简体中文，以 `feat:`、`fix:`、`docs:` 等前缀开头，正文说明为什么要改。
 6. 不要修改上游 Bifrost 的代码：本项目把它作为依赖嵌入，边界见[与上游的边界](docs/contribution-boundary.md)。
 7. 不要提交任何密钥、token 或 `.devenv/` 下的内容。
+8. 提交的改动以本仓库的 [MIT 许可证](LICENSE)发布；提交即表示你有权这样授权。
 
 较大的改动（新的能力、跨多个组件的调整）请先在 Issue 里对齐方案。本仓库用 [spec-first](https://github.com/leo-kuang-ai/spec-first) 管理开发流程，计划文档放在 `docs/plans/`，约定见 [`CLAUDE.md`](CLAUDE.md)。
 
 ## 许可证
 
-**本仓库目前没有附带开源许可证。** 在维护者选定许可证之前，本项目自己的代码保留所有权利：可以阅读，但没有被授予复制、修改或分发的许可。
+本项目自己的代码与文档以 [MIT 许可证](LICENSE) 发布：可以自由使用、复制、修改、合并、发布、分发、再许可和出售，条件是在软件的所有副本或重要部分中保留版权声明与许可声明；软件按“原样”提供，不附带任何担保，作者也不对使用它造成的损失承担责任。条款以 `LICENSE` 文件里的英文原文为准。
 
-第三方部分各自适用它们的许可证：
+第三方部分各自适用它们的许可证，不在这份 MIT 许可的范围内：
 
-- [Bifrost](https://github.com/maximhq/bifrost) 使用 Apache License 2.0。`jevgw` 嵌入了 Bifrost 的代码（以及可选构建出的控制台），分发这样的二进制时需要随附 Apache-2.0 许可证文本，保留上游的版权与归属声明，上游若提供 NOTICE 文件也要一并附带。
-- 其他 Go 依赖以 `go.mod` 中各模块的许可证为准，例如 `mattn/go-sqlite3` 为 MIT。
-- `.claude/` 目录下的 spec-first 工作流文件来自 [spec-first](https://github.com/leo-kuang-ai/spec-first)，使用 MIT 许可证；其中夹带的少量第三方材料同为 MIT，许可证文本随文件保留在相应目录里。
+- [Bifrost](https://github.com/maximhq/bifrost) 使用 Apache License 2.0。`jevgw` 嵌入了 Bifrost 的代码（以及可选构建出的控制台），分发这样的二进制时需要随附 Apache-2.0 许可证文本，保留上游的版权与归属声明。上游没有 NOTICE 文件，它的第三方归属写在其仓库根目录的 `THIRD_PARTY_NOTICES.md` 里。
+- 其他 Go 依赖以各模块自己的许可证为准。macOS arm64 本机构建的 `jevgw` 链接了 228 个 Go 模块（Linux 构建多 1 到 4 个），其中没有 GPL、LGPL 或 AGPL；绝大多数是 Apache-2.0、MIT 或 BSD，有 3 个模块全部或部分使用 MPL-2.0，另有十几个模块带有 NOTICE 文件。
+- `.claude/` 目录下的 spec-first 工作流文件来自 [spec-first](https://github.com/leo-kuang-ai/spec-first)，使用 MIT 许可证，它的版权声明与许可证文本收在 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 里；其中夹带的少量第三方材料同为 MIT，许可证文本随文件保留在相应目录里。
 
-依赖的许可证清单还没有生成，正式分发前需要补上，详见[与上游的边界](docs/contribution-boundary.md)第 5 节。
+完整的依赖许可证清单还没有生成，正式分发二进制或镜像之前需要补上；上面的数字只覆盖 `jevgw` 链接的 Go 模块，Docker 镜像里的 Debian 基础镜像与 apt 安装的软件包不在其中。数字的来历与明细见[与上游的边界](docs/contribution-boundary.md)第 5 节。
 
 <!-- 徽标与图片的引用定义。正文里按名字引用它们；图片路径都是相对仓库根目录的相对路径。 -->
 
-[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2.0-blue
+[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2.1-blue
 [badge-go]: https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white
 [badge-node]: https://img.shields.io/badge/Node.js-24.22.3-339933?logo=nodedotjs&logoColor=white
 [badge-bifrost]: https://img.shields.io/badge/Bifrost-v2.6.0-6E56CF
 [badge-platform]: https://img.shields.io/badge/%E8%BF%90%E8%A1%8C-Docker%20%7C%20macOS%20arm64-2496ED?logo=docker&logoColor=white
 [badge-status]: https://img.shields.io/badge/%E7%8A%B6%E6%80%81-%E6%9C%AC%E5%9C%B0%20MVP-orange
-[badge-license]: https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-%E6%9C%AA%E9%80%89%E5%AE%9A-lightgrey
+[badge-license]: https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green
 
-[shot-requests]: docs/img/console-requests.png "请求追踪：路由来源、目标模型与实际模型、是否放行、耗时与费用"
+[role-engineer]: docs/img/role-engineer.png "工程师 Alice 登录后的首页：我的 Key"
+[role-manager]: docs/img/role-manager.png "部门经理 Bob 登录后的首页：待审批"
+[role-ops]: docs/img/role-ops.png "运维 Olivia 登录后的首页：请求追踪"
+[role-finance]: docs/img/role-finance.png "财务 Frank 登录后的首页：部门成本"
+[shot-keys]: docs/img/console-keys.png "工程师的“我的 Key”：模型范围、预算余额与上限、有效期"
+[shot-applications]: docs/img/console-applications.png "工程师的“我的申请”：申请表单与申请记录"
+[shot-approvals]: docs/img/console-approvals.png "部门经理的“待审批”：审批本部门的 Key 申请"
+[shot-dept-requests]: docs/img/console-dept-requests.png "部门经理的“本部门请求”：本部门所有人的请求"
+[shot-requests]: docs/img/console-requests.png "运维的“请求追踪”：路由来源、目标模型与实际模型、是否放行、耗时与费用"
 [shot-detail]: docs/img/console-request-detail.png "请求详情：路由原因、能力下限、Jev 分类、候选与排除原因、每次调用的用量与费用"
 [shot-fallback]: docs/img/console-request-fallback.png "请求详情：主模型返回 503 后由 fallback 模型完成"
-[shot-approvals]: docs/img/console-approvals.png "待审批：部门经理审批本部门的 Key 申请"
-[shot-keys]: docs/img/console-keys.png "我的 Key：模型范围、预算余额与上限、有效期"
-[shot-costs]: docs/img/console-costs.png "部门成本：已结算、临时结算、调整与合计"
+[shot-reconciliation]: docs/img/console-reconciliation.png "运维的“对账”：用量不明的请求先冻结、再临时结算，由运维接受或调整"
+[shot-key-admin]: docs/img/console-key-admin.png "运维的“Key 管理”：全部 Key，可撤销与重置领取"
+[shot-audit]: docs/img/console-audit.png "运维的“审计”：签发、领取、到期、撤销与对账处理的记录"
+[shot-costs]: docs/img/console-costs.png "财务的“部门成本”：已结算、临时结算、调整与合计"
