@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,6 +30,7 @@ type Store struct {
 	R    *sql.DB
 	Path string
 	now  func() time.Time
+	lock *instanceLock
 }
 
 // Options 配置 Open。
@@ -59,8 +61,13 @@ func Open(ctx context.Context, path string, opt Options) (*Store, error) {
 		opt.Migrations = embeddedMigrations()
 	}
 
+	lock, err := acquireInstanceLock(abs)
+	if err != nil {
+		return nil, err
+	}
 	w, err := sql.Open("sqlite3", dsn(abs, opt.BusyTimeout, true))
 	if err != nil {
+		lock.release()
 		return nil, err
 	}
 	w.SetMaxOpenConns(1)
@@ -68,20 +75,23 @@ func Open(ctx context.Context, path string, opt Options) (*Store, error) {
 	w.SetConnMaxLifetime(0)
 	if _, err := SnapshotBeforeMigrate(ctx, w, abs, opt.Migrations, opt.Now()); err != nil {
 		w.Close()
+		lock.release()
 		return nil, err
 	}
 	if err := Migrate(ctx, w, opt.Migrations); err != nil {
 		w.Close()
+		lock.release()
 		return nil, err
 	}
 	r, err := sql.Open("sqlite3", dsn(abs, opt.BusyTimeout, false))
 	if err != nil {
 		w.Close()
+		lock.release()
 		return nil, err
 	}
 	r.SetMaxOpenConns(opt.ReadConns)
 	r.SetMaxIdleConns(opt.ReadConns)
-	s := &Store{W: w, R: r, Path: abs, now: opt.Now}
+	s := &Store{W: w, R: r, Path: abs, now: opt.Now, lock: lock}
 	if err := s.CheckPragmas(ctx); err != nil {
 		s.Close()
 		return nil, err
@@ -103,7 +113,13 @@ func dsn(path string, busy time.Duration, write bool) string {
 		q.Set("_query_only", "true")
 		q.Set("_txlock", "deferred")
 	}
-	return "file:" + path + "?" + q.Encode()
+	return "file:" + uriPath(path) + "?" + q.Encode()
+}
+
+// uriPath 转义 SQLite URI 文件名里有特殊含义的字符：路径含 ?、# 或 % 时，
+// 不转义会被误当成参数、片段或转义序列（审计确认的防御性问题，计划 003 的 KTD15）。
+func uriPath(path string) string {
+	return strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(path)
 }
 
 // CheckPragmas 从两个池各取一个新连接读回关键参数。
@@ -169,6 +185,8 @@ func (s *Store) Close() error {
 	if s.W != nil {
 		errs = append(errs, s.W.Close())
 	}
+	errs = append(errs, s.lock.release())
+	s.lock = nil
 	return errors.Join(errs...)
 }
 

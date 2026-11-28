@@ -84,11 +84,29 @@ func (m *memAdmin) SetActive(_ context.Context, id string, active bool) error {
 	return bifrostadmin.ErrNotFound
 }
 
+// 测试组织：平台部（infra、web 两个团队）与研究部（nlp 团队），八种角色都有人。
+var teams = []store.Team{{ID: "infra", DepartmentID: "platform", Name: "基础设施组"}, {ID: "web", DepartmentID: "platform", Name: "前端组"},
+	{ID: "nlp", DepartmentID: "research", Name: "自然语言组"}}
+
 var principals = []config.Principal{
-	{ID: "alice", Role: "engineer", Department: "platform"}, {ID: "amy", Role: "engineer", Department: "platform"},
-	{ID: "bob", Role: "manager", Department: "platform"}, {ID: "bea", Role: "manager", Department: "platform"},
-	{ID: "carol", Role: "engineer", Department: "research"}, {ID: "dan", Role: "manager", Department: "research"},
-	{ID: "olivia", Role: "ops"}, {ID: "frank", Role: "finance"}, {ID: "root", Role: "admin"},
+	{ID: "alice", Role: "employee", Department: "platform", Team: "infra"}, {ID: "amy", Role: "employee", Department: "platform", Team: "web"},
+	{ID: "bob", Role: "dept_head", Department: "platform"}, {ID: "bea", Role: "dept_head", Department: "platform"},
+	{ID: "carol", Role: "employee", Department: "research", Team: "nlp"}, {ID: "dan", Role: "dept_head", Department: "research"},
+	{ID: "erin", Role: "team_lead", Department: "platform", Team: "infra"}, {ID: "hank", Role: "team_lead", Department: "research", Team: "nlp"},
+	{ID: "devin", Role: "developer", Department: "platform", Team: "infra"}, {ID: "grace", Role: "executive"},
+	{ID: "olivia", Role: "ai_admin"}, {ID: "frank", Role: "finance"}, {ID: "root", Role: "admin"},
+}
+
+// roleUser 是每种角色的代表人员（矩阵测试与字段过滤测试使用）。
+var roleUser = map[string]string{roleEmployee: "alice", roleTeamLead: "erin", roleDeptHead: "bob", roleExecutive: "grace",
+	roleAIAdmin: "olivia", roleDeveloper: "devin", roleFinance: "frank", roleAdmin: "root"}
+
+func storePrincipals(ps []config.Principal) []store.Principal {
+	var out []store.Principal
+	for _, p := range ps {
+		out = append(out, store.Principal{ID: p.ID, Name: p.ID, Role: string(p.Role), DepartmentID: p.Department, TeamID: p.Team})
+	}
+	return out
 }
 
 func token(id string) string { return "tok-" + id + "-0123456789abcdef0123456789abcdef" }
@@ -111,11 +129,7 @@ func newCP(t *testing.T) *cp {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	var sp []store.Principal
-	for _, p := range principals {
-		sp = append(sp, store.Principal{ID: p.ID, Name: p.ID, Role: string(p.Role), DepartmentID: p.Department})
-	}
-	if _, err := st.SyncDirectory(ctx, []store.Department{{ID: "platform", Name: "平台"}, {ID: "research", Name: "研究"}}, sp); err != nil {
+	if _, err := st.SyncDirectory(ctx, []store.Department{{ID: "platform", Name: "平台"}, {ID: "research", Name: "研究"}}, teams, storePrincipals(principals)); err != nil {
 		t.Fatal(err)
 	}
 	_, file, _, _ := runtime.Caller(0)
@@ -213,13 +227,13 @@ func TestAuthentication(t *testing.T) {
 		t.Fatalf("me: %d %v %v", code, out, h)
 	}
 	// principal 从配置中移除（inactive）后 token 失效。
-	var keep []store.Principal
+	var keep []config.Principal
 	for _, p := range principals {
 		if p.ID != "alice" {
-			keep = append(keep, store.Principal{ID: p.ID, Name: p.ID, Role: string(p.Role), DepartmentID: p.Department})
+			keep = append(keep, p)
 		}
 	}
-	if _, err := c.st.SyncDirectory(context.Background(), []store.Department{{ID: "platform", Name: "平台"}, {ID: "research", Name: "研究"}}, keep); err != nil {
+	if _, err := c.st.SyncDirectory(context.Background(), []store.Department{{ID: "platform", Name: "平台"}, {ID: "research", Name: "研究"}}, teams, storePrincipals(keep)); err != nil {
 		t.Fatal(err)
 	}
 	if code, _, _ := c.call("alice", "GET", "/me", nil); code != 401 {
@@ -506,9 +520,13 @@ func (c *cp) seedRequest(grantID, principal, dept, model string, completion int6
 		c.t.Fatalf("admit: %v", err)
 	}
 	now := store.Millis(time.Now())
-	if _, err := c.st.W.Exec(`INSERT INTO request_traces (jev_request_id, grant_id, principal_id, department_id, received_at, endpoint, stream,
-		requested_model, strategy, route_source, route_reason, target_model, fallbacks_json, decision) VALUES (?, ?, ?, ?, ?, '/v1/chat/completions', 0,
-		'auto', 'static', 'static', 'default', ?, '[]', 'admitted')`, id, grantID, principal, dept, now, model); err != nil {
+	// 与网关一致：追踪记录准入时人员所在团队的快照。路由细节字段用于验证按角色过滤（KTD10）。
+	if _, err := c.st.W.Exec(`INSERT INTO request_traces (jev_request_id, grant_id, principal_id, team_id, department_id, received_at, endpoint, stream,
+		requested_model, strategy, route_source, route_reason, desired_tier, target_model, fallbacks_json, candidates_json, jev_json,
+		jev_content_sent, jev_chars_sent, routing_cost_micros, decision)
+		VALUES (?, ?, ?, (SELECT team_id FROM principals WHERE id = ?), ?, ?, '/v1/chat/completions', 0,
+		'auto', 'static', 'static', 'default', 'cheap', ?, '[]', '[{"model":"x"}]', '{"task_type":"simple_qa"}', 0, 0, 7, 'admitted')`,
+		id, grantID, principal, principal, dept, now, model); err != nil {
 		c.t.Fatal(err)
 	}
 	if err := c.led.RegisterAttempt(ctx, ledger.AttemptStart{ReservationID: id, AttemptNo: 0, Model: model}); err != nil {
@@ -562,7 +580,8 @@ func TestTracesAndCosts(t *testing.T) {
 	if code, _, _ := c.call("carol", "GET", "/requests/"+r1, nil); code != 404 {
 		t.Fatalf("cross-department trace detail must be 404: %d", code)
 	}
-	if code, _, _ := c.call("frank", "GET", "/requests/"+r1, nil); code != 404 {
+	// 不属于部门的财务没有任何请求可见范围：直接 403（计划 003 的 U3）。
+	if code, _, _ := c.call("frank", "GET", "/requests/"+r1, nil); code != 403 {
 		t.Fatalf("finance trace detail: %d", code)
 	}
 	code, d, _ := c.call("alice", "GET", "/requests/"+r1, nil)

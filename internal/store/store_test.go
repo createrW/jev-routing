@@ -25,8 +25,8 @@ func openTestStore(t *testing.T) *Store {
 func seed(t *testing.T, s *Store) {
 	t.Helper()
 	if _, err := s.SyncDirectory(context.Background(),
-		[]Department{{ID: "platform", Name: "平台"}},
-		[]Principal{{ID: "alice", Role: "engineer", DepartmentID: "platform"}, {ID: "bob", Role: "manager", DepartmentID: "platform"}}); err != nil {
+		[]Department{{ID: "platform", Name: "平台"}}, nil,
+		[]Principal{{ID: "alice", Role: "employee", DepartmentID: "platform"}, {ID: "bob", Role: "dept_head", DepartmentID: "platform"}}); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, s, `INSERT INTO applications (id, applicant_id, department_id, models_json, budget_micros, validity_seconds, budget_policy, reason, status, created_at, updated_at)
@@ -152,7 +152,7 @@ func TestSyncDirectoryDeactivatesButNeverDeletes(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t)
 	seed(t, s)
-	res, err := s.SyncDirectory(ctx, []Department{{ID: "platform"}}, []Principal{{ID: "alice", Role: "engineer", DepartmentID: "platform"}})
+	res, err := s.SyncDirectory(ctx, []Department{{ID: "platform"}}, nil, []Principal{{ID: "alice", Role: "employee", DepartmentID: "platform"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,8 +163,8 @@ func TestSyncDirectoryDeactivatesButNeverDeletes(t *testing.T) {
 	if err != nil || bob.Active {
 		t.Fatalf("bob = %+v err %v, want present and inactive", bob, err)
 	}
-	if _, err := s.SyncDirectory(ctx, []Department{{ID: "platform"}}, []Principal{
-		{ID: "alice", Role: "engineer", DepartmentID: "platform"}, {ID: "bob", Role: "manager", DepartmentID: "platform"}}); err != nil {
+	if _, err := s.SyncDirectory(ctx, []Department{{ID: "platform"}}, nil, []Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform"}, {ID: "bob", Role: "dept_head", DepartmentID: "platform"}}); err != nil {
 		t.Fatal(err)
 	}
 	if bob, _ = s.GetPrincipal(ctx, "bob"); !bob.Active {
@@ -179,5 +179,89 @@ func TestSyncDirectoryDeactivatesButNeverDeletes(t *testing.T) {
 func TestKeyHashIsHexSHA256(t *testing.T) {
 	if got, want := KeyHash("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"; got != want {
 		t.Fatalf("KeyHash(abc) = %s, want %s", got, want)
+	}
+}
+
+func TestSyncDirectoryWritesTeamsAuditsChangesAndKeepsSuspension(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	depts := []Department{{ID: "platform"}}
+	teams := []Team{{ID: "infra", DepartmentID: "platform", Name: "基础设施组"}, {ID: "web", DepartmentID: "platform"}}
+	people := []Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform", TeamID: "infra"},
+		{ID: "erin", Role: "team_lead", DepartmentID: "platform", TeamID: "infra"},
+		{ID: "grace", Role: "executive"},
+	}
+	res, err := s.SyncDirectory(ctx, depts, teams, people)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(res.Changed, ",") != "alice,erin,grace" || len(res.Removed) != 0 {
+		t.Fatalf("first sync = %+v", res)
+	}
+	got, err := s.ListTeams(ctx)
+	if err != nil || len(got) != 2 || got[0].Name != "基础设施组" || got[1].Name != "web" || !got[0].Active {
+		t.Fatalf("teams = %+v err %v", got, err)
+	}
+	if a, _ := s.GetPrincipal(ctx, "alice"); a.TeamID != "infra" || !a.IsAIUser() {
+		t.Errorf("alice = %+v, want team infra and an AI user", a)
+	}
+	if g, _ := s.GetPrincipal(ctx, "grace"); g.IsAIUser() {
+		t.Errorf("an executive without a department is not an AI user: %+v", g)
+	}
+	// 重复同步没有变化，不写审计。
+	if res, _ := s.SyncDirectory(ctx, depts, teams, people); len(res.Changed)+len(res.Removed) != 0 {
+		t.Errorf("unchanged sync reported changes: %+v", res)
+	}
+
+	// AI 管理员停用了 alice；同步不得覆盖停用状态。
+	exec(t, s, `UPDATE principals SET ai_suspended = 1, suspended_at = 1, suspended_by = 'olivia', suspended_reason = '离职交接' WHERE id = 'alice'`)
+	// alice 换到 web 组；erin 被移出配置。
+	people = []Principal{{ID: "alice", Role: "employee", DepartmentID: "platform", TeamID: "web"}, {ID: "grace", Role: "executive"}}
+	res, err = s.SyncDirectory(ctx, depts, teams, people)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(res.Changed, ",") != "alice" || strings.Join(res.Removed, ",") != "erin" {
+		t.Fatalf("second sync = %+v", res)
+	}
+	a, _ := s.GetPrincipal(ctx, "alice")
+	if !a.AISuspended || a.TeamID != "web" || !a.Active {
+		t.Errorf("alice after sync = %+v, want still suspended, team web, active", a)
+	}
+	if e, _ := s.GetPrincipal(ctx, "erin"); e.Active {
+		t.Errorf("erin should be inactive after removal: %+v", e)
+	}
+	// infra 组移出配置后标为 inactive（永不删除，历史数据的外键保持有效）。
+	if res, err := s.SyncDirectory(ctx, depts, teams[1:], people); err != nil || res.Deactivated != 1 {
+		t.Fatalf("removing team infra: %+v err %v", res, err)
+	}
+	if got, _ := s.ListTeams(ctx); len(got) != 2 || got[0].ID != "infra" || got[0].Active {
+		t.Errorf("teams after removing infra = %+v", got)
+	}
+
+	actions := map[string]int{}
+	rows, err := s.R.Query(`SELECT action, actor_kind, actor_id FROM audit_log WHERE object_type = 'principal'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var action, kind, id string
+		if err := rows.Scan(&action, &kind, &id); err != nil {
+			t.Fatal(err)
+		}
+		if kind != ActorSystem || id != "directory" {
+			t.Errorf("directory audit actor = %s:%s", kind, id)
+		}
+		actions[action]++
+	}
+	if actions["directory.principal.added"] != 3 || actions["directory.principal.changed"] != 1 || actions["directory.principal.removed"] != 1 {
+		t.Errorf("directory audit actions = %v", actions)
+	}
+	var before, after string
+	s.R.QueryRow(`SELECT before_state, after_state FROM audit_log WHERE action = 'directory.principal.changed'`).Scan(&before, &after)
+	if !strings.Contains(before, "team=infra") || !strings.Contains(after, "team=web") {
+		t.Errorf("change audit before %q after %q", before, after)
 	}
 }

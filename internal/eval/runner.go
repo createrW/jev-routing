@@ -21,7 +21,10 @@ type Config struct {
 	MockURL        string // mockllm，例如 http://127.0.0.1:18080
 	ApplicantToken string
 	ApproverToken  string
-	Strategies     []string
+	// TraceToken 读取请求详情（含路由细节）用的 token：路由细节只对开发人员与平台管理员可见（计划 003 的 KTD10）。
+	// 为空时用 ApplicantToken（此时读不到路由细节，校验会报告缺失）。
+	TraceToken string
+	Strategies []string
 	Models         []string // 评测 grant 的模型范围
 	BudgetMicros   int64
 	MaxTokens      int
@@ -341,7 +344,11 @@ func (c *client) trace(ctx context.Context, id string) (*Trace, error) {
 				CapabilityFloor *CapabilityFloor `json:"capability_floor"`
 			} `json:"candidates"`
 		}
-		if _, err := c.api(ctx, c.cfg.ApplicantToken, "GET", "/requests/"+url.PathEscape(id), nil, &d); err != nil {
+		tok := c.cfg.TraceToken
+		if tok == "" {
+			tok = c.cfg.ApplicantToken
+		}
+		if _, err := c.api(ctx, tok, "GET", "/requests/"+url.PathEscape(id), nil, &d); err != nil {
 			return nil, err
 		}
 		t := d.Trace

@@ -110,8 +110,12 @@ func Build(ctx context.Context, o Options) (*App, error) {
 			a.close()
 		}
 	}()
-	if err := syncDirectory(ctx, st, cfg); err != nil {
+	sync, err := syncDirectory(ctx, st, cfg)
+	if err != nil {
 		return nil, err
+	}
+	if len(sync.Changed)+len(sync.Removed) > 0 {
+		o.Logger.Info("directory sync: %d principal(s) added or changed, %d removed", len(sync.Changed), len(sync.Removed))
 	}
 	deptLimits := map[string]*int64{}
 	for _, d := range cfg.Departments {
@@ -158,7 +162,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 		SweepThreshold: max(rc.ProviderRequestTimeout.D(), rc.StreamIdleTimeout.D(), rc.MaxStreamDuration.D()) + grace},
 		a.Plugin.Manager().Active, o.Logger)
 	a.Control = controlplane.New(controlplane.Deps{Store: st, Ledger: a.Ledger, Registry: reg, Robot: a.Robot, Reconciler: a.Reconciler,
-		Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Logger: o.Logger})
+		Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger})
 	a.Gateway, err = bifrostboot.Boot(ctx, bifrostboot.BootOptions{
 		Registry: reg,
 		Config: bifrostboot.Options{AppDir: o.AppDir, ListenHost: o.ListenHost, ListenPort: o.ListenPort,
@@ -188,17 +192,21 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	return a, nil
 }
 
-func syncDirectory(ctx context.Context, st *store.Store, cfg *config.Config) error {
+// syncDirectory 把配置中的部门、团队与人员同步进数据库（目录变化写审计，计划 003 的 KTD14）。
+func syncDirectory(ctx context.Context, st *store.Store, cfg *config.Config) (store.SyncResult, error) {
 	depts := make([]store.Department, 0, len(cfg.Departments))
+	var teams []store.Team
 	for _, d := range cfg.Departments {
 		depts = append(depts, store.Department{ID: d.ID, Name: d.Name})
+		for _, t := range d.Teams {
+			teams = append(teams, store.Team{ID: t.ID, DepartmentID: d.ID, Name: t.Name})
+		}
 	}
 	principals := make([]store.Principal, 0, len(cfg.Principals))
 	for _, p := range cfg.Principals {
-		principals = append(principals, store.Principal{ID: p.ID, Name: p.Name, Role: string(p.Role), DepartmentID: p.Department})
+		principals = append(principals, store.Principal{ID: p.ID, Name: p.Name, Role: string(p.Role), DepartmentID: p.Department, TeamID: p.Team})
 	}
-	_, err := st.SyncDirectory(ctx, depts, principals)
-	return err
+	return st.SyncDirectory(ctx, depts, teams, principals)
 }
 
 // classifier 按 jev.mode 构造分类器；off 返回无类型的 nil（路由器据此回退到静态规则）。

@@ -57,8 +57,8 @@ func newIntegration(t *testing.T) *itEnv {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := st.SyncDirectory(context.Background(), []store.Department{{ID: "platform"}}, []store.Principal{
-		{ID: "alice", Role: "engineer", DepartmentID: "platform"}, {ID: "olivia", Role: "ops"}}); err != nil {
+	if _, err := st.SyncDirectory(context.Background(), []store.Department{{ID: "platform"}}, nil, []store.Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform"}, {ID: "olivia", Role: "ai_admin"}}); err != nil {
 		t.Fatal(err)
 	}
 	admin := &lossyAdmin{Client: bifrostadmin.New(stack.BaseURL, testutil.TestAdminUser, testutil.TestAdminPassword)}

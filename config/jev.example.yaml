@@ -4,35 +4,68 @@
 # .devenv/run/secrets.env 中生成 JEV_TOKEN_<PRINCIPAL_ID>（大写），jevgw 启动时只读取环境变量，
 # 在内存中保留哈希（KTD11）。dev 模式只能由环境变量开启，不在本文件中配置。
 
+org:
+  timezone: Asia/Shanghai              # 企业时区：每日额度在这个时区的 0 点刷新，用量按这个时区的日期汇总
+
+# 部门下设团队。团队的 team_lead 是一级审批人，部门的 dept_head 是二级审批人，executive 是三级审批人。
 departments:
   - id: platform
     name: 平台工程部
     # budget_limit_micro_usd: 200000000   # 可选的部门预算上限（$200）；不写表示不限
+    teams:
+      - id: platform-infra
+        name: 基础设施组
   - id: research
     name: 算法研究部
+    teams:
+      - id: research-nlp
+        name: 自然语言组
 
-# 角色：engineer / manager / ops / finance / admin。engineer 与 manager 必须属于一个部门；
-# manager 只能审批本部门的申请。从配置中移除的 principal 会被标记为 inactive，永不删除。
+# 角色：employee（员工）、team_lead（团队负责人）、dept_head（部门负责人）、executive（企业管理层）、
+# ai_admin（企业 AI 管理员）、developer（开发人员）、finance（财务）、admin（平台管理员）。
+# 属于某个部门的人是 AI 用户：自动获得默认 Key 与每日额度，可以提交提额与新 Key 申请。
+# employee、team_lead、dept_head 必须属于部门；team_lead 必须属于团队；dept_head 不属于团队；executive 不属于部门。
+# 从配置中移除的人员会被标记为 inactive（永不删除），他们的 Key 会被自动撤销。
 principals:
   - id: alice
     name: Alice
-    role: engineer
+    role: employee
     department: platform
+    team: platform-infra
+  - id: erin
+    name: Erin
+    role: team_lead
+    department: platform
+    team: platform-infra
+  - id: devin
+    name: Devin
+    role: developer
+    department: platform
+    team: platform-infra
   - id: bob
     name: Bob
-    role: manager
+    role: dept_head
     department: platform
   - id: carol
     name: Carol
-    role: engineer
+    role: employee
     department: research
+    team: research-nlp
+  - id: hank
+    name: Hank
+    role: team_lead
+    department: research
+    team: research-nlp
   - id: dan
     name: Dan
-    role: manager
+    role: dept_head
     department: research
+  - id: grace
+    name: Grace
+    role: executive
   - id: olivia
     name: Olivia
-    role: ops
+    role: ai_admin
   - id: frank
     name: Frank
     role: finance
@@ -48,6 +81,30 @@ policy:
   default_budget_policy: downgrade       # downgrade（预算不足时降档）或 reject（只尝试期望档位）
   max_in_flight_per_grant: 16            # 每个 Key 同时进行的请求数上限（0 表示不限），超出返回 429
   capability_floor: true                 # 期望档位及以下没有可服务的模型时，升到 Key 范围内可服务的最低档位；false 恢复“宁可拒绝也不升档”
+
+quota:
+  daily_base_micro_usd: 25000000         # 每人每天的基础额度：$25（没有关闭开关，见 docs/design/roles-quota-approvals.md）
+  max_extra_per_day_micro_usd: 200000000 # 单人每天的有效临时提额合计上限：$200
+  max_raise_days: 30                     # 单次提额最长覆盖 30 天
+
+approvals:
+  # 提额总额（每天增加额 × 天数）对应的审批层数：≤ $100 一级；≤ $500 两级；其余三级。
+  quota_increase_levels:
+    - up_to_micro_usd: 100000000
+      levels: 1
+    - up_to_micro_usd: 500000000
+      levels: 2
+    - levels: 3
+  new_key_levels: 1                      # 新 Key 申请需要的审批层数
+  max_pending_per_principal: 5           # 每人同时处于审批中的申请数上限
+
+provisioning:
+  default_key_validity: 8760h            # 默认 Key 有效期 365 天，到期自动换发
+  default_models: []                     # 空表示注册表中全部启用的模型
+  default_budget_policy: downgrade       # 额度不足时降档（downgrade）或只试期望档位（reject）
+
+support:
+  message_retention_days: 90             # 问答消息的保留天数
 
 router:
   default_strategy: jev                  # jev | static | fixed_cheap | fixed_strong

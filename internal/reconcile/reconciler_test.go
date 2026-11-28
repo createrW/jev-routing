@@ -67,8 +67,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := st.SyncDirectory(context.Background(), []store.Department{{ID: "platform"}}, []store.Principal{
-		{ID: "alice", Role: "engineer", DepartmentID: "platform"}}); err != nil {
+	if _, err := st.SyncDirectory(context.Background(), []store.Department{{ID: "platform"}}, nil, []store.Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform"}}); err != nil {
 		t.Fatal(err)
 	}
 	now := store.Millis(c.Now())

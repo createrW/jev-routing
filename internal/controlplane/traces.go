@@ -11,21 +11,24 @@ import (
 )
 
 // traceView 是请求追踪的元数据（库中不保存 prompt 或输出内容）。
+// 路由细节（策略、来源、原因、期望档位、fallback 链）只对开发人员与平台管理员输出（KTD10）；
+// 对其他角色这些字段不出现在响应里（omitempty + filterRouting 置空）。
 type traceView struct {
 	JevRequestID    string          `json:"jev_request_id"`
 	GrantID         *string         `json:"grant_id"`
 	PrincipalID     *string         `json:"principal_id"`
+	TeamID          *string         `json:"team_id"`
 	DepartmentID    *string         `json:"department_id"`
 	ReceivedAt      string          `json:"received_at"`
 	Endpoint        string          `json:"endpoint"`
 	Stream          bool            `json:"stream"`
 	RequestedModel  *string         `json:"requested_model"`
-	Strategy        *string         `json:"strategy"`
-	RouteSource     *string         `json:"route_source"`
-	RouteReason     *string         `json:"route_reason"`
-	DesiredTier     *string         `json:"desired_tier"`
+	Strategy        *string         `json:"strategy,omitempty"`
+	RouteSource     *string         `json:"route_source,omitempty"`
+	RouteReason     *string         `json:"route_reason,omitempty"`
+	DesiredTier     *string         `json:"desired_tier,omitempty"`
 	TargetModel     *string         `json:"target_model"`
-	Fallbacks       json.RawMessage `json:"fallbacks"`
+	Fallbacks       json.RawMessage `json:"fallbacks,omitempty"`
 	Decision        string          `json:"decision"`
 	RejectStatus    *int64          `json:"reject_status"`
 	RejectCode      *string         `json:"reject_code"`
@@ -38,7 +41,7 @@ type traceView struct {
 	CompletedAt     *string         `json:"completed_at"`
 }
 
-const traceSelect = `SELECT jev_request_id, grant_id, principal_id, department_id, received_at, endpoint, stream, requested_model, strategy,
+const traceSelect = `SELECT jev_request_id, grant_id, principal_id, team_id, department_id, received_at, endpoint, stream, requested_model, strategy,
 	route_source, route_reason, desired_tier, target_model, fallbacks_json, decision, reject_status, reject_code, served_model,
 	attempts_count, latency_ms, ttft_ms, cost_micros, settlement_state, completed_at FROM request_traces`
 
@@ -65,16 +68,16 @@ func rawJSON(v sql.NullString) json.RawMessage {
 
 func scanTrace(row rowScanner) (traceView, error) {
 	var v traceView
-	var grant, principal, dept, reqModel, strategy, src, reason, tier, target, fallbacks, rejCode, served, settle sql.NullString
+	var grant, principal, team, dept, reqModel, strategy, src, reason, tier, target, fallbacks, rejCode, served, settle sql.NullString
 	var rejStatus, attempts, latency, ttft, cost, completed sql.NullInt64
 	var received int64
 	var stream int
-	if err := row.Scan(&v.JevRequestID, &grant, &principal, &dept, &received, &v.Endpoint, &stream, &reqModel, &strategy,
+	if err := row.Scan(&v.JevRequestID, &grant, &principal, &team, &dept, &received, &v.Endpoint, &stream, &reqModel, &strategy,
 		&src, &reason, &tier, &target, &fallbacks, &v.Decision, &rejStatus, &rejCode, &served,
 		&attempts, &latency, &ttft, &cost, &settle, &completed); err != nil {
 		return v, err
 	}
-	v.GrantID, v.PrincipalID, v.DepartmentID = nstr(grant), nstr(principal), nstr(dept)
+	v.GrantID, v.PrincipalID, v.TeamID, v.DepartmentID = nstr(grant), nstr(principal), nstr(team), nstr(dept)
 	v.ReceivedAt, v.Stream = ts(received), stream == 1
 	v.RequestedModel, v.Strategy, v.RouteSource, v.RouteReason = nstr(reqModel), nstr(strategy), nstr(src), nstr(reason)
 	v.DesiredTier, v.TargetModel, v.Fallbacks = nstr(tier), nstr(target), rawJSON(fallbacks)
@@ -87,10 +90,30 @@ func scanTrace(row rowScanner) (traceView, error) {
 	return v, nil
 }
 
+// filterRouting 去掉非开发角色不应看到的路由细节（KTD10）。
+func filterRouting(v *traceView, p store.Principal) {
+	if canSeeRouting(p) {
+		return
+	}
+	v.Strategy, v.RouteSource, v.RouteReason, v.DesiredTier, v.Fallbacks = nil, nil, nil, nil, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	var wh where
-	if !scope(p, &wh, "principal_id", "department_id") {
-		s.fail(w, r, errForbidden)
+	sc := requestScopeOf(p)
+	if r.URL.Query().Get("mine") == "1" {
+		// “我的请求”：任何 AI 用户只看自己的。
+		sc = requestScope{selfID: sc.selfID}
+	}
+	if !sc.apply(&wh, "principal_id", "team_id", "department_id") {
+		s.fail(w, r, errNoScope)
 		return
 	}
 	pg, err := parsePage(r)
@@ -100,7 +123,8 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Pr
 	}
 	q := r.URL.Query()
 	for param, col := range map[string]string{"grant_id": "grant_id", "request_id": "jev_request_id", "decision": "decision",
-		"settlement_state": "settlement_state", "served_model": "served_model"} {
+		"settlement_state": "settlement_state", "served_model": "served_model", "principal_id": "principal_id",
+		"team_id": "team_id", "department_id": "department_id", "reject_code": "reject_code"} {
 		if v := q.Get(param); v != "" {
 			wh.add(col+" = ?", v)
 		}
@@ -131,6 +155,7 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Pr
 			s.fail(w, r, err)
 			return
 		}
+		filterRouting(&v, p)
 		items = append(items, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -155,8 +180,8 @@ type attemptView struct {
 	UsageEstimated           bool    `json:"usage_estimated"`
 	DeliveredOutputTokensEst *int64  `json:"delivered_output_tokens_est"`
 	FirstContentAt           *string `json:"first_content_at"`
-	BifrostLogID             *string `json:"bifrost_log_id,omitempty"`  // 仅 ops / admin
-	BifrostLogURL            *string `json:"bifrost_log_url,omitempty"` // 仅 ops / admin；Bifrost admin API，需要 admin 凭证
+	BifrostLogID             *string `json:"bifrost_log_id,omitempty"`  // 仅 AI 管理员、开发人员与平台管理员
+	BifrostLogURL            *string `json:"bifrost_log_url,omitempty"` // 同上；Bifrost admin API，需要 admin 凭证
 }
 
 type reservationView struct {
@@ -173,6 +198,11 @@ type reservationView struct {
 func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	id := r.PathValue("id")
 	ctx := r.Context()
+	sc := requestScopeOf(p)
+	if sc.none() {
+		s.fail(w, r, errNoScope)
+		return
+	}
 	var out map[string]any
 	err := s.d.Store.ReadTx(ctx, func(tx *sql.Tx) error {
 		v, err := scanTrace(tx.QueryRowContext(ctx, traceSelect+` WHERE jev_request_id = ?`, id))
@@ -182,16 +212,10 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 		if err != nil {
 			return err
 		}
-		owner, dept := "", ""
-		if v.PrincipalID != nil {
-			owner = *v.PrincipalID
-		}
-		if v.DepartmentID != nil {
-			dept = *v.DepartmentID
-		}
-		if p.Role == roleFinance || !canSee(p, owner, dept) {
+		if !sc.contains(deref(v.PrincipalID), deref(v.TeamID), deref(v.DepartmentID)) {
 			return store.ErrNotFound
 		}
+		filterRouting(&v, p)
 		var candidates, jevAnswer sql.NullString
 		var contentSent int
 		var charsSent, reserve, promptBytes, promptEst, maxOut sql.NullInt64
@@ -202,10 +226,12 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 			return err
 		}
 		out = map[string]any{
-			"trace": v, "candidates": rawJSON(candidates), "jev": rawJSON(jevAnswer),
-			"jev_content_sent": contentSent == 1, "jev_chars_sent": nint(charsSent), "routing_cost_micros": routingCost,
-			"reserve_micros": nint(reserve), "prompt_bytes": nint(promptBytes), "prompt_tokens_est": nint(promptEst),
+			"trace": v, "reserve_micros": nint(reserve), "prompt_bytes": nint(promptBytes), "prompt_tokens_est": nint(promptEst),
 			"max_output_tokens": nint(maxOut), "attempts": []attemptView{}, "reservation": nil,
+		}
+		if canSeeRouting(p) {
+			out["candidates"], out["jev"] = rawJSON(candidates), rawJSON(jevAnswer)
+			out["jev_content_sent"], out["jev_chars_sent"], out["routing_cost_micros"] = contentSent == 1, nint(charsSent), routingCost
 		}
 		var res reservationView
 		var finalized sql.NullInt64

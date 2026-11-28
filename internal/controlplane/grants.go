@@ -98,8 +98,8 @@ func (s *Server) loadGrant(ctx context.Context, id string, p store.Principal) (g
 
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	var wh where
-	if !scope(p, &wh, "g.principal_id", "g.department_id") {
-		s.fail(w, r, errForbidden)
+	if !requestScopeOf(p).apply(&wh, "g.principal_id", "", "g.department_id") {
+		s.fail(w, r, errNoScope)
 		return
 	}
 	pg, err := parsePage(r)
@@ -137,7 +137,7 @@ func (s *Server) listGrants(w http.ResponseWriter, r *http.Request, p store.Prin
 
 func (s *Server) getGrant(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	v, err := s.loadGrant(r.Context(), r.PathValue("id"), p)
-	if err == nil && !canSee(p, v.PrincipalID, v.DepartmentID) {
+	if err == nil && !s.ownerVisible(r.Context(), requestScopeOf(p), v.PrincipalID, v.DepartmentID) {
 		err = store.ErrNotFound
 	}
 	if err != nil {
@@ -182,10 +182,6 @@ type revokeReq struct {
 }
 
 func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !canRevoke(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	var req revokeReq
 	if err := decode(r, &req); err != nil {
 		s.fail(w, r, err)
@@ -222,10 +218,6 @@ type resetRevealReq struct {
 
 // resetReveal 由运维重置领取状态（带审计），申请人可以再领取一次同一个 Key（KTD12）。
 func (s *Server) resetReveal(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !canRevoke(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	var req resetRevealReq
 	if err := decode(r, &req); err != nil {
 		s.fail(w, r, err)

@@ -47,7 +47,7 @@ func newUnit(t *testing.T, capacity int, devMode bool, storeOpts ...store.Option
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := st.SyncDirectory(ctx, []store.Department{{ID: "platform"}}, []store.Principal{{ID: "alice", Role: "engineer", DepartmentID: "platform"}}); err != nil {
+	if _, err := st.SyncDirectory(ctx, []store.Department{{ID: "platform"}}, nil, []store.Principal{{ID: "alice", Role: "employee", DepartmentID: "platform"}}); err != nil {
 		t.Fatal(err)
 	}
 	_, file, _, _ := runtime.Caller(0)

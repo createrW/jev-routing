@@ -20,6 +20,8 @@ func TestAuditIsWrittenInTheSameTransactionAsTheStateChange(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t)
 	seed(t, s)
+	// 目录同步本身会写审计（人员新增），所以比较的是业务事务前后的行数。
+	before := countAudit(t, s)
 	boom := errors.New("business failure")
 	err := s.WriteTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE applications SET status = 'rejected' WHERE id = 'app-1'`); err != nil {
@@ -34,8 +36,8 @@ func TestAuditIsWrittenInTheSameTransactionAsTheStateChange(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v", err)
 	}
-	if n := countAudit(t, s); n != 0 {
-		t.Errorf("audit row survived a rolled-back business transaction (%d rows)", n)
+	if n := countAudit(t, s); n != before {
+		t.Errorf("audit row survived a rolled-back business transaction (%d rows, %d before)", n, before)
 	}
 	var status string
 	s.R.QueryRow(`SELECT status FROM applications WHERE id = 'app-1'`).Scan(&status)

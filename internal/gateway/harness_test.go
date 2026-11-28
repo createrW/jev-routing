@@ -67,8 +67,8 @@ func newHarness(t *testing.T, o harnessOpts) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := st.SyncDirectory(ctx, []store.Department{{ID: "platform"}}, []store.Principal{
-		{ID: "alice", Role: "engineer", DepartmentID: "platform"}, {ID: "bob", Role: "manager", DepartmentID: "platform"}}); err != nil {
+	if _, err := st.SyncDirectory(ctx, []store.Department{{ID: "platform"}}, nil, []store.Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform"}, {ID: "bob", Role: "dept_head", DepartmentID: "platform"}}); err != nil {
 		t.Fatal(err)
 	}
 	reg, err := models.Load(filepath.Join(testutil.RepoRoot(), "config", "models.yaml"), func(string) string { return "" })

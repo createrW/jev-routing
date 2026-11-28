@@ -55,10 +55,10 @@ func newFixture(t *testing.T, limit int64) *fixture {
 	}
 	t.Cleanup(func() { st.Close() })
 	f := &fixture{t: t, ctx: context.Background(), st: st, l: New(st, clock.Now), clock: clock, grantID: "g-1", account: "grant:g-1"}
-	if _, err := st.SyncDirectory(f.ctx, []store.Department{{ID: "platform"}}, []store.Principal{
-		{ID: "alice", Role: "engineer", DepartmentID: "platform"},
-		{ID: "bob", Role: "manager", DepartmentID: "platform"},
-		{ID: "olivia", Role: "ops"},
+	if _, err := st.SyncDirectory(f.ctx, []store.Department{{ID: "platform"}}, nil, []store.Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform"},
+		{ID: "bob", Role: "dept_head", DepartmentID: "platform"},
+		{ID: "olivia", Role: "ai_admin"},
 	}); err != nil {
 		t.Fatal(err)
 	}

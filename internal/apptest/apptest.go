@@ -24,7 +24,7 @@ import (
 )
 
 // Principals 是 config/jev.example.yaml 中的 principal。
-var Principals = []string{"alice", "bob", "carol", "dan", "olivia", "frank", "root"}
+var Principals = []string{"alice", "erin", "devin", "bob", "carol", "hank", "dan", "grace", "olivia", "frank", "root"}
 
 // Env 是一个运行中的栈。
 type Env struct {

@@ -6,6 +6,7 @@ package controlplane
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,8 +61,10 @@ type Deps struct {
 	Tokens     *Tokens
 	// DevMode 为 true 时允许申请评测用的 allow_strategy_override grant（KTD11、KTD16）。
 	DevMode bool
-	Now     func() time.Time
-	Logger  Logger
+	// Location 是企业时区（每日额度与用量按它划分日期）；为空时用 UTC。
+	Location *time.Location
+	Now      func() time.Time
+	Logger   Logger
 }
 
 // Server 实现 http.Handler。
@@ -69,6 +72,8 @@ type Server struct {
 	d      Deps
 	mux    *http.ServeMux
 	routes []string
+	// allowed 记录每条路由声明的允许角色（"METHOD /jev/api/v1/..." → 角色集合），供矩阵测试核对。
+	allowed map[string]roleSet
 }
 
 // New 创建控制面并注册路由。
@@ -76,27 +81,27 @@ func New(d Deps) *Server {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	s := &Server{d: d, mux: http.NewServeMux()}
-	s.route("GET", "/me", s.me)
-	s.route("GET", "/models", s.listModels)
-	s.route("POST", "/applications", s.createApplication)
-	s.route("GET", "/applications", s.listApplications)
-	s.route("GET", "/applications/{id}", s.getApplication)
-	s.route("POST", "/applications/{id}/approve", s.approveApplication)
-	s.route("POST", "/applications/{id}/reject", s.rejectApplication)
-	s.route("GET", "/grants", s.listGrants)
-	s.route("GET", "/grants/{id}", s.getGrant)
-	s.route("POST", "/grants/{id}/reveal", s.revealGrant)
-	s.route("POST", "/grants/{id}/revoke", s.revokeGrant)
-	s.route("GET", "/requests", s.listRequests)
-	s.route("GET", "/requests/{id}", s.getRequest)
-	s.route("POST", "/grants/{id}/reset-reveal", s.resetReveal)
-	s.route("GET", "/costs/departments", s.departmentCosts)
-	s.route("GET", "/reconciliation", s.listReconciliation)
-	s.route("POST", "/reconciliation/run", s.runReconciliation)
-	s.route("POST", "/reconciliation/{id}/accept", s.acceptItem)
-	s.route("POST", "/reconciliation/{id}/adjust", s.adjustItem)
-	s.route("GET", "/audit", s.listAudit)
+	s := &Server{d: d, mux: http.NewServeMux(), allowed: map[string]roleSet{}}
+	s.route("GET", "/me", everyone, s.me)
+	s.route("GET", "/models", everyone, s.listModels)
+	s.route("POST", "/applications", aiUserRoles, s.createApplication)
+	s.route("GET", "/applications", everyone, s.listApplications)
+	s.route("GET", "/applications/{id}", everyone, s.getApplication)
+	s.route("POST", "/applications/{id}/approve", rolesOf(roleDeptHead), s.approveApplication)
+	s.route("POST", "/applications/{id}/reject", rolesOf(roleDeptHead), s.rejectApplication)
+	s.route("GET", "/grants", everyone, s.listGrants)
+	s.route("GET", "/grants/{id}", everyone, s.getGrant)
+	s.route("POST", "/grants/{id}/reveal", aiUserRoles, s.revealGrant)
+	s.route("POST", "/grants/{id}/revoke", opsRoles, s.revokeGrant)
+	s.route("GET", "/requests", everyone, s.listRequests)
+	s.route("GET", "/requests/{id}", everyone, s.getRequest)
+	s.route("POST", "/grants/{id}/reset-reveal", opsRoles, s.resetReveal)
+	s.route("GET", "/costs/departments", costRoles, s.departmentCosts)
+	s.route("GET", "/reconciliation", opsRoles, s.listReconciliation)
+	s.route("POST", "/reconciliation/run", opsRoles, s.runReconciliation)
+	s.route("POST", "/reconciliation/{id}/accept", opsRoles, s.acceptItem)
+	s.route("POST", "/reconciliation/{id}/adjust", opsRoles, s.adjustItem)
+	s.route("GET", "/audit", opsRoles, s.listAudit)
 	s.mux.HandleFunc(APIPrefix+"/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})
@@ -111,18 +116,42 @@ func (s *Server) Routes() []string {
 	return out
 }
 
+// RouteRoles 返回每条路由声明的允许角色（按固定顺序），供角色 × 路由矩阵测试与文档使用。
+func (s *Server) RouteRoles() map[string][]string {
+	out := make(map[string][]string, len(s.allowed))
+	for route, set := range s.allowed {
+		out[route] = set.sorted()
+	}
+	return out
+}
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
 
 type handlerFunc func(w http.ResponseWriter, r *http.Request, p store.Principal)
 
-func (s *Server) route(method, path string, h handlerFunc) {
+// route 注册一条路由。allowed 是允许的角色集合（不得为空）：认证之后、处理函数之前检查，
+// 不在集合里的角色返回 403（KTD3 的默认拒绝）。数据范围仍由处理函数检查。
+func (s *Server) route(method, path string, allowed roleSet, h handlerFunc) {
 	full := APIPrefix + path
+	if len(allowed) == 0 {
+		panic("controlplane: route " + method + " " + full + " declares no roles")
+	}
+	for r := range allowed {
+		if !everyone[r] {
+			panic("controlplane: route " + method + " " + full + " declares unknown role " + r)
+		}
+	}
 	s.routes = append(s.routes, method+" "+full)
+	s.allowed[method+" "+full] = allowed
 	// 写操作接入通用幂等存储；领取 Key 的响应含明文，不进入存储（KTD12）。
 	idempotent := method == http.MethodPost && path != "/grants/{id}/reveal"
 	s.mux.HandleFunc(method+" "+full, func(w http.ResponseWriter, r *http.Request) {
 		p, ok := s.authenticate(w, r)
 		if !ok {
+			return
+		}
+		if !allowed[p.Role] {
+			s.fail(w, r, errForbidden)
 			return
 		}
 		if key := r.Header.Get("Idempotency-Key"); idempotent && key != "" {
@@ -131,6 +160,30 @@ func (s *Server) route(method, path string, h handlerFunc) {
 		}
 		h(w, r, p)
 	})
+}
+
+// location 返回企业时区。
+func (s *Server) location() *time.Location {
+	if s.d.Location == nil {
+		return time.UTC
+	}
+	return s.d.Location
+}
+
+// ownerVisible 报告范围是否包含某人员名下、属于某部门的资源；团队范围按人员当前的团队归属判断
+// （申请与 Key 没有团队快照）。
+func (s *Server) ownerVisible(ctx context.Context, sc requestScope, ownerID, deptID string) bool {
+	if sc.contains(ownerID, "", deptID) {
+		return true
+	}
+	if sc.teamID == "" {
+		return false
+	}
+	var team sql.NullString
+	if err := s.d.Store.R.QueryRowContext(ctx, `SELECT team_id FROM principals WHERE id = ?`, ownerID).Scan(&team); err != nil {
+		return false
+	}
+	return team.Valid && team.String == sc.teamID
 }
 
 func (s *Server) warn(format string, args ...any) {
@@ -155,6 +208,10 @@ func errf(status int, code, format string, args ...any) *apiError {
 var (
 	errForbidden = &apiError{Status: http.StatusForbidden, Code: "forbidden", Message: "your role does not allow this action"}
 	errNotFound  = &apiError{Status: http.StatusNotFound, Code: "not_found", Message: "resource not found"}
+	errNotAIUser = &apiError{Status: http.StatusForbidden, Code: "not_ai_user",
+		Message: "only members of a department have AI keys, a daily quota and personal pages"}
+	// errNoScope：角色允许访问这个接口，但此人没有任何可见的数据（例如不属于部门的财务查看请求）。
+	errNoScope = &apiError{Status: http.StatusForbidden, Code: "no_data_scope", Message: "there is no data in your scope for this resource"}
 )
 
 func setCommonHeaders(w http.ResponseWriter) {

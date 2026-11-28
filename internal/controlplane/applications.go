@@ -20,18 +20,26 @@ const (
 	maxCommentChars = 2000
 )
 
+// me 返回当前人员、所属部门与团队的名字、企业时区，以及能力集合（控制台据此生成导航，KTD3）。
 func (s *Server) me(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	deptName := ""
+	deptName, teamName := "", ""
 	if p.DepartmentID != "" {
-		_ = s.d.Store.R.QueryRowContext(r.Context(), `SELECT name FROM departments WHERE id = ?`, p.DepartmentID).Scan(&deptName)
+		if err := s.d.Store.R.QueryRowContext(r.Context(), `SELECT name FROM departments WHERE id = ?`, p.DepartmentID).Scan(&deptName); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if p.TeamID != "" {
+		if err := s.d.Store.R.QueryRowContext(r.Context(), `SELECT name FROM teams WHERE id = ?`, p.TeamID).Scan(&teamName); err != nil {
+			s.fail(w, r, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"id": p.ID, "name": p.Name, "role": p.Role, "department_id": p.DepartmentID, "department_name": deptName,
-		"capabilities": map[string]bool{
-			"apply": canApply(p), "decide": canDecide(p), "revoke": canRevoke(p),
-			"view_costs": canSeeCosts(p), "view_bifrost_logs": canSeeBifrostLogs(p),
-			"view_requests": p.Role != roleFinance,
-		},
+		"id": p.ID, "name": p.Name, "role": p.Role,
+		"department_id": p.DepartmentID, "department_name": deptName, "team_id": p.TeamID, "team_name": teamName,
+		"ai_user": isAIUser(p), "ai_suspended": p.AISuspended, "timezone": s.location().String(),
+		"capabilities": capabilities(p),
 	})
 }
 
@@ -170,8 +178,8 @@ func (s *Server) validateApplication(req *createApplicationReq) error {
 }
 
 func (s *Server) createApplication(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !canApply(p) {
-		s.fail(w, r, errForbidden)
+	if !isAIUser(p) {
+		s.fail(w, r, errNotAIUser)
 		return
 	}
 	var req createApplicationReq
@@ -211,8 +219,8 @@ func (s *Server) createApplication(w http.ResponseWriter, r *http.Request, p sto
 
 func (s *Server) listApplications(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	var wh where
-	if !scope(p, &wh, "a.applicant_id", "a.department_id") {
-		s.fail(w, r, errForbidden)
+	if !requestScopeOf(p).apply(&wh, "a.applicant_id", "", "a.department_id") {
+		s.fail(w, r, errNoScope)
 		return
 	}
 	pg, err := parsePage(r)
@@ -260,7 +268,7 @@ func paged[T any](items []T, limit int, id func(T) string) map[string]any {
 
 func (s *Server) getApplication(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	v, err := s.loadApplication(r.Context(), s.d.Store.R, r.PathValue("id"))
-	if err == nil && !canSee(p, v.ApplicantID, v.DepartmentID) {
+	if err == nil && !s.ownerVisible(r.Context(), requestScopeOf(p), v.ApplicantID, v.DepartmentID) {
 		err = store.ErrNotFound
 	}
 	if err != nil {
@@ -291,10 +299,6 @@ type approveReq struct {
 }
 
 func (s *Server) approveApplication(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !canDecide(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	var req approveReq
 	if err := decode(r, &req); err != nil {
 		s.fail(w, r, err)
@@ -384,10 +388,6 @@ type rejectReq struct {
 }
 
 func (s *Server) rejectApplication(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !canDecide(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	var req rejectReq
 	if err := decode(r, &req); err != nil {
 		s.fail(w, r, err)

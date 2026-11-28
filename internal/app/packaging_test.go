@@ -151,7 +151,7 @@ func TestEnsureSecretsOnlyAppendsAndNeverPrints(t *testing.T) {
 	if err := os.Chmod(secrets, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out := run("alice\tengineer\tplatform\tJEV_TOKEN_ALICE\nbob\tmanager\tplatform\tJEV_TOKEN_BOB\n")
+	out := run("alice\temployee\tplatform\tJEV_TOKEN_ALICE\nbob\tdept_head\tplatform\tJEV_TOKEN_BOB\n")
 	first := read()
 	want := []string{"JEV_BIFROST_ADMIN_USER", "JEV_BIFROST_ADMIN_PASSWORD", "JEV_BIFROST_ENCRYPTION_KEY", "JEV_TOKEN_ALICE", "JEV_TOKEN_BOB"}
 	if len(first) != len(want) {
@@ -179,7 +179,7 @@ func TestEnsureSecretsOnlyAppendsAndNeverPrints(t *testing.T) {
 
 	// 再跑一次并多出一个人员：只追加新条目，已有的行逐字节不变。
 	before, _ := os.ReadFile(secrets)
-	out = run("alice\tengineer\tplatform\tJEV_TOKEN_ALICE\nbob\tmanager\tplatform\tJEV_TOKEN_BOB\ncarol\tengineer\tresearch\tJEV_TOKEN_CAROL\n")
+	out = run("alice\temployee\tplatform\tJEV_TOKEN_ALICE\nbob\tdept_head\tplatform\tJEV_TOKEN_BOB\ncarol\temployee\tresearch\tJEV_TOKEN_CAROL\n")
 	after, _ := os.ReadFile(secrets)
 	if !bytes.HasPrefix(after, before) {
 		t.Fatal("existing entries changed on the second run")

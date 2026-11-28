@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 )
 
 //go:embed migrations/*.sql
@@ -41,7 +43,16 @@ type Migration struct {
 	Name     string
 	SQL      string
 	Checksum string
+	// ForeignKeysOff 表示迁移文件首行声明了 "-- jev:foreign-keys-off"：它要重建被外键引用的表，
+	// 必须在关闭外键检查的连接上执行，提交前用 PRAGMA foreign_key_check 校验（KTD13）。
+	ForeignKeysOff bool
 }
+
+// foreignKeysOffDirective 是迁移文件首行的声明。
+const foreignKeysOffDirective = "-- jev:foreign-keys-off"
+
+// ErrForeignKeyViolation 表示关闭外键检查执行的迁移留下了外键不一致的数据，整批迁移已回滚。
+var ErrForeignKeyViolation = errors.New("store: migration left foreign key violations")
 
 // LoadMigrations 读取 fsys 根目录下的 NNNN_name.sql，按版本排序。
 func LoadMigrations(fsys fs.FS) ([]Migration, error) {
@@ -66,7 +77,9 @@ func LoadMigrations(fsys fs.FS) ([]Migration, error) {
 			return nil, err
 		}
 		sum := sha256.Sum256(data)
-		out = append(out, Migration{Version: v, Name: m[2], SQL: string(data), Checksum: hex.EncodeToString(sum[:])})
+		firstLine, _, _ := strings.Cut(string(data), "\n")
+		out = append(out, Migration{Version: v, Name: m[2], SQL: string(data), Checksum: hex.EncodeToString(sum[:]),
+			ForeignKeysOff: strings.TrimSpace(firstLine) == foreignKeysOffDirective})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Version < out[j].Version })
 	return out, nil
@@ -75,7 +88,11 @@ func LoadMigrations(fsys fs.FS) ([]Migration, error) {
 // Migrate 在一个 BEGIN IMMEDIATE 事务内校验已应用的迁移并按序应用待执行的迁移：
 // 整个过程持有写锁；任何一步失败都回滚全部待执行迁移，版本表保持不变（KTD2）。
 // 迁移文件中不得包含不能在事务内执行的语句（VACUUM、修改 journal_mode 等）。
-func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
+//
+// 待执行的迁移中有声明 "-- jev:foreign-keys-off" 的，整批在一个专用连接上执行：事务开始前在该连接上关闭外键检查
+// （PRAGMA foreign_keys 在事务内是空操作），提交前 PRAGMA foreign_key_check 必须为空，结束后无论成败都恢复外键检查。
+// 必须先取出专用连接再开事务：直接对连接池开事务时 PRAGMA 可能落在别的连接上（KTD13）。
+func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS) (err error) {
 	migrations, err := LoadMigrations(fsys)
 	if err != nil {
 		return err
@@ -87,7 +104,31 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 		maxKnown = max(maxKnown, m.Version)
 	}
 
-	tx, err := db.BeginTx(ctx, nil)
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return classify(err)
+	}
+	defer conn.Close()
+	fkOff, err := pendingNeedsForeignKeysOff(ctx, conn, migrations)
+	if err != nil {
+		return err
+	}
+	if fkOff {
+		if err := setForeignKeys(ctx, conn, false); err != nil {
+			return err
+		}
+		defer func() {
+			// 归还连接前恢复外键检查；恢复失败时丢弃这个连接，避免带着关闭的外键检查回到连接池。
+			if rerr := setForeignKeys(context.WithoutCancel(ctx), conn, true); rerr != nil {
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+				if err == nil {
+					err = rerr
+				}
+			}
+		}()
+	}
+
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return classify(err)
 	}
@@ -149,7 +190,97 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 			return err
 		}
 	}
+	if fkOff {
+		if err := checkForeignKeys(ctx, tx); err != nil {
+			return err
+		}
+	}
 	return classify(tx.Commit())
+}
+
+// pendingNeedsForeignKeysOff 报告是否有待执行的迁移声明了 jev:foreign-keys-off。
+// 版本表可能还不存在（全新数据库）；那时所有迁移都是待执行的。
+func pendingNeedsForeignKeysOff(ctx context.Context, conn *sql.Conn, migrations []Migration) (bool, error) {
+	applied := map[int]bool{}
+	var exists int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'jev_schema_migrations'`).Scan(&exists); err != nil {
+		return false, classify(err)
+	}
+	if exists == 1 {
+		rows, err := conn.QueryContext(ctx, `SELECT version FROM jev_schema_migrations`)
+		if err != nil {
+			return false, classify(err)
+		}
+		for rows.Next() {
+			var v int
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return false, err
+			}
+			applied[v] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return false, err
+		}
+		rows.Close()
+	}
+	for _, m := range migrations {
+		if m.ForeignKeysOff && !applied[m.Version] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// setForeignKeys 在连接上设置外键检查并读回确认（PRAGMA 设置失败时 SQLite 不报错，只能读回判断）。
+func setForeignKeys(ctx context.Context, conn *sql.Conn, on bool) error {
+	want := 0
+	stmt := "PRAGMA foreign_keys = OFF"
+	if on {
+		want, stmt = 1, "PRAGMA foreign_keys = ON"
+	}
+	if _, err := conn.ExecContext(ctx, stmt); err != nil {
+		return classify(err)
+	}
+	var got int
+	if err := conn.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&got); err != nil {
+		return classify(err)
+	}
+	if got != want {
+		return fmt.Errorf("store: PRAGMA foreign_keys is %d after setting it to %d", got, want)
+	}
+	return nil
+}
+
+// checkForeignKeys 运行 PRAGMA foreign_key_check，有任何违反就报错（最多列出 10 条）。
+func checkForeignKeys(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		return classify(err)
+	}
+	defer rows.Close()
+	var problems []string
+	n := 0
+	for rows.Next() {
+		var table, parent string
+		var rowid sql.NullInt64
+		var fkid int
+		if err := rows.Scan(&table, &rowid, &parent, &fkid); err != nil {
+			return err
+		}
+		n++
+		if len(problems) < 10 {
+			problems = append(problems, fmt.Sprintf("%s rowid %d -> %s", table, rowid.Int64, parent))
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if n > 0 {
+		return fmt.Errorf("%w: %d row(s), e.g. %s", ErrForeignKeyViolation, n, strings.Join(problems, "; "))
+	}
+	return nil
 }
 
 // SchemaVersion 返回已应用的最高迁移版本。

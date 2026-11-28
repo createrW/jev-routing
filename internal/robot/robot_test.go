@@ -152,8 +152,8 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	if _, err := st.SyncDirectory(context.Background(), []store.Department{{ID: "platform"}}, []store.Principal{
-		{ID: "alice", Role: "engineer", DepartmentID: "platform"}, {ID: "olivia", Role: "ops"}}); err != nil {
+	if _, err := st.SyncDirectory(context.Background(), []store.Department{{ID: "platform"}}, nil, []store.Principal{
+		{ID: "alice", Role: "employee", DepartmentID: "platform"}, {ID: "olivia", Role: "ai_admin"}}); err != nil {
 		t.Fatal(err)
 	}
 	a := newFakeAdmin()
@@ -460,7 +460,7 @@ func TestRevealProtocol(t *testing.T) {
 		t.Fatalf("reveal of an issuing grant: %v", err)
 	}
 	e.r.IssueNow(e.ctx, g2)
-	e.st.SyncDirectory(e.ctx, []store.Department{{ID: "platform"}}, []store.Principal{{ID: "olivia", Role: "ops"}})
+	e.st.SyncDirectory(e.ctx, []store.Department{{ID: "platform"}}, nil, []store.Principal{{ID: "olivia", Role: "ai_admin"}})
 	if _, err := e.r.Reveal(e.ctx, g2, "alice"); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("reveal by an inactive applicant: %v", err)
 	}

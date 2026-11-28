@@ -35,10 +35,6 @@ type reconItemView struct {
 
 // listReconciliation 列出对账项（ops / admin）：可按 status、kind、reservation_id 过滤，游标为 id。
 func (s *Server) listReconciliation(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !isOperator(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	pg, err := parsePage(r)
 	if err != nil {
 		s.fail(w, r, err)
@@ -95,10 +91,6 @@ func (s *Server) listReconciliation(w http.ResponseWriter, r *http.Request, p st
 }
 
 func (s *Server) runReconciliation(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !isOperator(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	if s.d.Reconciler == nil {
 		s.fail(w, r, errf(http.StatusServiceUnavailable, "unavailable", "the reconciler is not running"))
 		return
@@ -126,10 +118,6 @@ func (s *Server) adjustItem(w http.ResponseWriter, r *http.Request, p store.Prin
 
 // itemAction 接受或调整一个对账项：调整写一条带 actor、reason 与对账项 id 的 adjust 分录，申请人不能调整自己的费用（KTD22）。
 func (s *Server) itemAction(w http.ResponseWriter, r *http.Request, p store.Principal, adjust bool) {
-	if !isOperator(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	var req itemActionReq
 	if err := decode(r, &req); err != nil {
 		s.fail(w, r, err)
@@ -199,10 +187,6 @@ type auditView struct {
 
 // listAudit 只读查询审计日志（ops / admin）：可按 object_type、object_id、action、actor_id 过滤，游标为自增 id。
 func (s *Server) listAudit(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !isOperator(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	pg, err := parsePage(r)
 	if err != nil {
 		s.fail(w, r, err)

@@ -17,7 +17,7 @@ func TestBackupAndMigrationStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SyncDirectory(ctx, []Department{{ID: "platform", Name: "平台"}}, []Principal{{ID: "alice", Role: "engineer", DepartmentID: "platform"}}); err != nil {
+	if _, err := s.SyncDirectory(ctx, []Department{{ID: "platform", Name: "平台"}}, nil, []Principal{{ID: "alice", Role: "employee", DepartmentID: "platform"}}); err != nil {
 		t.Fatal(err)
 	}
 	dst := filepath.Join(dir, "backup.db")

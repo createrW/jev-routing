@@ -66,10 +66,6 @@ func (s *Server) costPeriod(r *http.Request) (time.Time, time.Time, error) {
 // 只统计 grant 账户上的分录，避免部门账户的镜像分录重复计数。在途冻结单列且不计入合计；
 // Jev 路由费用（routing_cost）由平台承担，单列且不计入部门合计。
 func (s *Server) departmentCosts(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !canSeeCosts(p) {
-		s.fail(w, r, errForbidden)
-		return
-	}
 	from, to, err := s.costPeriod(r)
 	if err != nil {
 		s.fail(w, r, err)

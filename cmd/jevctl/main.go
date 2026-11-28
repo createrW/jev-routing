@@ -219,6 +219,7 @@ func runEval(args []string) int {
 	outDir := fs.String("out", "eval/out", "output directory for report.md / report.json / observations.json")
 	applicant := fs.String("applicant", "alice", "principal that applies for and uses the evaluation grant")
 	approver := fs.String("approver", "bob", "manager that approves the evaluation grant")
+	traceReader := fs.String("trace-reader", "devin", "developer or admin that reads routing details of the evaluation requests")
 	strategies := fs.String("strategies", strings.Join(eval.Strategies, ","), "comma-separated strategies")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -228,6 +229,10 @@ func runEval(args []string) int {
 		return fail("%v", err)
 	}
 	apprTok, err := tokenFor(*approver)
+	if err != nil {
+		return fail("%v", err)
+	}
+	traceTok, err := tokenFor(*traceReader)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -241,7 +246,7 @@ func runEval(args []string) int {
 		return fail("%v", err)
 	}
 	cfg := eval.Config{BaseURL: strings.TrimRight(*base, "/"), MockURL: strings.TrimRight(*mock, "/"), ApplicantToken: appTok,
-		ApproverToken: apprTok, Strategies: strings.Split(*strategies, ","), HTTP: noProxyClient(60 * time.Second),
+		ApproverToken: apprTok, TraceToken: traceTok, Strategies: strings.Split(*strategies, ","), HTTP: noProxyClient(60 * time.Second),
 		Progress: func(done, total int) {
 			if done%20 == 0 || done == total {
 				fmt.Fprintf(os.Stderr, "jevctl eval: %d/%d requests\n", done, total)

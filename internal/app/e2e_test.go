@@ -29,7 +29,7 @@ func TestL1ClosedLoop(t *testing.T) {
 		t.Skip("embedded Bifrost has known upstream data races; integration tests run in the non-race pass")
 	}
 	testutil.IsolateEnv(t)
-	who := []string{"alice", "bob", "carol", "dan", "olivia", "frank", "root"}
+	who := []string{"alice", "erin", "devin", "bob", "carol", "hank", "dan", "grace", "olivia", "frank", "root"}
 	tokens := map[string]string{}
 	for _, id := range who {
 		tokens[id] = "e2e-token-" + id + "-0123456789abcdef0123456789"
@@ -184,8 +184,12 @@ func TestL1ClosedLoop(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if trace["served_model"] != served1 || trace["route_source"] == nil || trace["cost_micros"].(float64) <= 0 {
+	// 员工的视图没有路由细节；开发人员的视图有（计划 003 的 KTD10）。
+	if _, leaked := trace["route_source"]; trace["served_model"] != served1 || leaked || trace["cost_micros"].(float64) <= 0 {
 		t.Fatalf("trace = %v (served header %q)", trace, served1)
+	}
+	if code, d := api("devin", "GET", "/requests/"+reqID, nil); code != 200 || d["trace"].(map[string]any)["route_source"] == nil || d["candidates"] == nil {
+		t.Fatalf("developer trace view must include routing details: %d %v", code, d)
 	}
 	if code, list := api("bob", "GET", "/requests?request_id="+reqID, nil); code != 200 || len(list["items"].([]any)) != 1 {
 		t.Fatalf("manager lookup by request id: %d %v", code, list)
