@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/maximhq/bifrost/core/schemas"
 )
@@ -17,6 +18,10 @@ const (
 	CodeNoCapableModel       = "no_capable_model"
 	CodeInvalidRequest       = "invalid_request"
 	CodeBudgetInsufficient   = "budget_insufficient"
+	// CodeDailyQuotaExhausted：当日额度放不下这个请求（计划 003 的 R9）。
+	CodeDailyQuotaExhausted = "daily_quota_exhausted"
+	// CodeNoDailyQuota：Key 的所有者不属于任何部门，没有每日额度可以约束它（只可能来自 v0.2 遗留数据）。
+	CodeNoDailyQuota = "no_daily_quota"
 	CodeLedgerUnavailable    = "ledger_unavailable"
 	CodeRouteNotApproved     = "route_not_approved"
 	CodeRateLimited          = "rate_limited"
@@ -31,6 +36,8 @@ type gwError struct {
 	Message string
 	// Extra 合并进 error 对象（例如 402 的剩余额、冻结额与所需 W）。
 	Extra map[string]any
+	// RetryAfter 大于 0 时写入 Retry-After 响应头（秒）：限流、排空与暂时不可用的 429/503（计划 003 的 KTD15）。
+	RetryAfter int
 }
 
 func (e *gwError) Error() string { return e.Code + ": " + e.Message }
@@ -56,11 +63,11 @@ func (e *gwError) body() []byte {
 }
 
 func (e *gwError) response() *schemas.HTTPResponse {
-	return &schemas.HTTPResponse{
-		StatusCode: e.Status,
-		Headers:    map[string]string{"Content-Type": "application/json"},
-		Body:       e.body(),
+	headers := map[string]string{"Content-Type": "application/json"}
+	if e.RetryAfter > 0 {
+		headers["Retry-After"] = strconv.Itoa(e.RetryAfter)
 	}
+	return &schemas.HTTPResponse{StatusCode: e.Status, Headers: headers, Body: e.body()}
 }
 
 func errInvalidAPIKey(msg string) *gwError {
@@ -72,5 +79,5 @@ func errInvalidRequest(msg string) *gwError {
 }
 
 func errLedgerUnavailable(msg string) *gwError {
-	return &gwError{Status: http.StatusServiceUnavailable, Code: CodeLedgerUnavailable, Message: msg}
+	return &gwError{Status: http.StatusServiceUnavailable, Code: CodeLedgerUnavailable, Message: msg, RetryAfter: 1}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"unicode/utf8"
 )
 
 // 问题名（我们自己命名，模型看不到问题名）。
@@ -109,7 +110,18 @@ type systemOneResponse struct {
 	Usage   *Usage               `json:"usage"`
 }
 
-// ParseResponse 解析并校验 200 响应：两个答案都在、类型正确、choice 在选项内、score 在分级范围内。
+// 响应校验的上界（计划 003 的 KTD15）：Jev 的响应会写进请求追踪，不能让它把任意大小或越界的数值带进库里。
+const (
+	maxModelRunes     = 64
+	maxLabelBytes     = 64
+	maxProbabilityMap = 16
+	maxLegendRunes    = 120
+	maxUsageTokens    = 10_000_000
+)
+
+// ParseResponse 解析并校验 200 响应：两个答案都在、类型正确、choice 在选项内、score 在分级范围内；
+// 置信度与概率在 [0,1]，用量非负且有上界，概率表与说明的条数和长度有上界（越界即“响应无效”，路由回退静态规则）。
+// 模型名截断到固定长度后才进入结果。
 func ParseResponse(body []byte) (*Result, error) {
 	var r systemOneResponse
 	if err := json.Unmarshal(body, &r); err != nil {
@@ -141,10 +153,52 @@ func ParseResponse(body []byte) (*Result, error) {
 	if math.IsNaN(*cx.Score) || *cx.Score < 0 || *cx.Score > MaxComplexity {
 		return nil, bad("%s score %v outside [0,%d]", QuestionComplexity, *cx.Score, MaxComplexity)
 	}
+	for name, a := range map[string]rawAnswer{QuestionTaskType: tt, QuestionComplexity: cx} {
+		if !unit(*a.Confidence) {
+			return nil, bad("%s confidence %v outside [0,1]", name, *a.Confidence)
+		}
+		if len(a.Probabilities) > maxProbabilityMap {
+			return nil, bad("%s has %d probabilities (max %d)", name, len(a.Probabilities), maxProbabilityMap)
+		}
+		for label, p := range a.Probabilities {
+			if len(label) > maxLabelBytes || !unit(p) {
+				return nil, bad("%s probability for a label is malformed or outside [0,1]", name)
+			}
+		}
+	}
+	if len(cx.Legend) > maxProbabilityMap {
+		return nil, bad("%s legend has %d entries (max %d)", QuestionComplexity, len(cx.Legend), maxProbabilityMap)
+	}
+	legend := make(map[string]string, len(cx.Legend))
+	for k, v := range cx.Legend {
+		if len(k) > maxLabelBytes {
+			return nil, bad("%s legend label too long", QuestionComplexity)
+		}
+		legend[k] = truncateRunes(v, maxLegendRunes)
+	}
+	if r.Usage.InputTokens < 0 || r.Usage.OutputTokens < 0 || r.Usage.InputTokens > maxUsageTokens || r.Usage.OutputTokens > maxUsageTokens {
+		return nil, bad("usage outside [0,%d]", maxUsageTokens)
+	}
+	if len(legend) == 0 {
+		legend = nil
+	}
+	cx.Legend = legend
 	return &Result{
-		Model:      r.Model,
+		Model:      truncateRunes(r.Model, maxModelRunes),
 		TaskType:   ChoiceAnswer{Choice: *tt.Choice, Confidence: *tt.Confidence, Probabilities: tt.Probabilities},
 		Complexity: ScoreAnswer{Score: *cx.Score, Confidence: *cx.Confidence, Probabilities: cx.Probabilities, Legend: cx.Legend},
 		Usage:      *r.Usage,
 	}, nil
+}
+
+// unit 报告 v 是否是 [0,1] 内的有限数。
+func unit(v float64) bool { return !math.IsNaN(v) && v >= 0 && v <= 1 }
+
+// truncateRunes 把 s 截断到最多 n 个字符。
+func truncateRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	r := []rune(s)
+	return string(r[:n])
 }

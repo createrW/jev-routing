@@ -811,15 +811,34 @@ func TestCapabilityFloorAdmitsUnderRejectBudgetPolicy(t *testing.T) {
 }
 
 func TestCapabilityFloorDoesNotUpgradeFurtherWhenTheFloorTierDoesNotFit(t *testing.T) { // AE4
-	u := floorUnit(t)
-	// grant 余额充足，预检查通过；部门上限放不下标准档的预留，由账本准入拒绝。
+	// 预检查用路径上最紧的账户（计划 003 的 KTD1），预检查通过时同一时刻的准入一般也放得下。这里复现两者之间的竞争：
+	// dev 模式下让 mock Jev 延迟 400ms，在路由期间把部门上限降到放不下标准档，由账本准入拒绝。
+	u := newUnit(t, 0, true)
+	u.p.d.Policy.CapabilityFloor = true
 	gid := u.grant("sk-bf-dept", "active", floorScope, 10_000_000, time.Hour)
-	deptLimit := int64(1)
-	if _, err := u.led.SyncDepartmentAccounts(u.ctx, map[string]*int64{"platform": &deptLimit}); err != nil {
+	if _, err := u.st.W.Exec(`UPDATE grants SET allow_strategy_override = 1 WHERE id = ?`, gid); err != nil {
 		t.Fatal(err)
 	}
-	if status, code := u.gateCode("sk-bf-dept", toolsBody); status != http.StatusPaymentRequired || code != CodeBudgetInsufficient {
-		t.Fatalf("status=%d code=%s, want 402 budget_insufficient", status, code)
+	ample := int64(10_000_000)
+	if _, err := u.led.SyncDepartmentAccounts(u.ctx, map[string]*int64{"platform": &ample}); err != nil {
+		t.Fatal(err)
+	}
+	lowered := make(chan error, 1)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_, err := u.st.W.Exec(`UPDATE budget_accounts SET limit_micros = 1 WHERE id = 'dept:platform'`)
+		lowered <- err
+	}()
+	resp, err := u.p.HTTPTransportPreHook(schemas.NewBifrostContext(context.Background(), schemas.NoDeadline),
+		httpReq("sk-bf-dept", toolsBody, map[string]string{HeaderStrategy: "jev", HeaderMockFault: "latency=400ms"}))
+	if err := <-lowered; err != nil {
+		t.Fatal(err)
+	}
+	if err != nil || resp == nil || resp.StatusCode != http.StatusPaymentRequired || !strings.Contains(string(resp.Body), CodeBudgetInsufficient) {
+		t.Fatalf("resp = %+v err %v, want 402 budget_insufficient", resp, err)
+	}
+	if strings.Contains(string(resp.Body), "limit_micros") {
+		t.Fatalf("a department rejection must not expose the department's numbers: %s", resp.Body)
 	}
 	tr := u.lastTrace(gid)
 	if tr.Decision != "rejected" || tr.RejectCode != CodeBudgetInsufficient || tr.Floor == nil || tr.Floor.ToTier != models.TierStd {

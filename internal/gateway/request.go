@@ -19,6 +19,9 @@ var keptFields = map[string]bool{
 	"seed": true, "reasoning_effort": true,
 }
 
+// promptBearingFields 是原样转发、内容会进入 prompt 的字段：它们的字节数计入预留估算（PromptShape.PassthroughBytes）。
+var promptBearingFields = []string{"response_format", "tool_choice", "stop", "logit_bias", "user"}
+
 var rejectedFields = map[string]string{
 	"modalities":         "audio/multimodal output is not supported",
 	"audio":              "audio output is not supported",
@@ -76,6 +79,11 @@ func parseCanonical(body []byte) (*canonicalRequest, *gwError) {
 		}
 		if keptFields[k] {
 			c.kept[k] = v
+		}
+	}
+	for _, k := range promptBearingFields {
+		if v, ok := raw[k]; ok && string(v) != "null" {
+			c.Shape.PassthroughBytes += int64(len(v))
 		}
 	}
 	if v, ok := raw["service_tier"]; ok {

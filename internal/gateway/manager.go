@@ -58,7 +58,9 @@ type reqState struct {
 	Attempts   map[int]*attemptState
 	lastSeen   time.Time
 
-	finalizing   atomic.Bool
+	finalizing atomic.Bool
+	// counted 表示这个请求正占用它所属 Key 的在途名额（受 Manager.mu 保护）：加入时占用，结算成功、删除或被清扫时归还一次。
+	counted      bool
 	timerArmed   bool
 	finalized    bool
 	finalState   string
@@ -103,9 +105,11 @@ func (s *reqState) servedModel() string {
 }
 
 // Manager 保存在途请求的状态，有容量上限；已结算的状态保留一小段时间，供响应头钩子读取。
+// 每个 Key 的在途数单独计数（O(1) 加入与归还，计划 003 的 KTD15），不在全局锁下扫描全部状态。
 type Manager struct {
 	mu       sync.Mutex
 	states   map[string]*reqState
+	perGrant map[string]int
 	capacity int
 	linger   time.Duration
 	// staleAfter 是心跳过期时间：未结算的请求超过它没有任何活动就不再视为进行中。
@@ -127,31 +131,91 @@ func NewManager(capacity int, linger, staleAfter time.Duration, now func() time.
 	if now == nil {
 		now = time.Now
 	}
-	return &Manager{states: map[string]*reqState{}, capacity: capacity, linger: linger, staleAfter: staleAfter, now: now}
+	return &Manager{states: map[string]*reqState{}, perGrant: map[string]int{}, capacity: capacity, linger: linger, staleAfter: staleAfter, now: now}
 }
 
-// Add 登记新请求；容量已满时返回 ErrCapacity，同一 grant 的在途请求数达到 perGrant（> 0）时返回 ErrGrantBusy。
-// 已开始 Finalize 的请求不再计为在途（不会再发起 provider 调用）。
+// Add 登记新请求并占用它所属 Key 的一个在途名额；容量已满时返回 ErrCapacity，
+// 同一 grant 的在途请求数达到 perGrant（> 0）时返回 ErrGrantBusy。Gate 在调用 Jev 之前调用它，
+// 被拒绝的请求必须 Remove（归还名额）。
 func (m *Manager) Add(s *reqState, perGrant int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.states) >= m.capacity {
 		return ErrCapacity
 	}
-	if perGrant > 0 {
-		n := 0
-		for _, o := range m.states {
-			if o.Grant.ID == s.Grant.ID && !o.finalizing.Load() {
-				n++
-			}
-		}
-		if n >= perGrant {
-			return ErrGrantBusy
-		}
+	if perGrant > 0 && m.perGrant[s.Grant.ID] >= perGrant {
+		return ErrGrantBusy
 	}
 	s.lastSeen = m.now()
 	m.states[s.ID] = s
+	s.counted = true
+	m.perGrant[s.Grant.ID]++
 	return nil
+}
+
+// release 归还请求占用的在途名额（调用方持有 m.mu），重复调用无副作用。
+func (m *Manager) release(s *reqState) {
+	if !s.counted {
+		return
+	}
+	s.counted = false
+	if n := m.perGrant[s.Grant.ID] - 1; n > 0 {
+		m.perGrant[s.Grant.ID] = n
+	} else {
+		delete(m.perGrant, s.Grant.ID)
+	}
+}
+
+// Done 在结算成功后归还在途名额（状态继续保留 linger 时长，供响应头钩子读取）。
+func (m *Manager) Done(s *reqState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.release(s)
+}
+
+// InFlightStats 是在途请求的只读统计（开发者看板，KTD11）。
+type InFlightStats struct {
+	// InFlight 是占用在途名额的请求数；States 还包括结算后短暂保留的状态。
+	InFlight int           `json:"in_flight"`
+	States   int           `json:"states"`
+	Capacity int           `json:"capacity"`
+	TopKeys  []KeyInFlight `json:"top_keys"`
+}
+
+// KeyInFlight 是一个 Key 的在途请求数。
+type KeyInFlight struct {
+	GrantID  string `json:"grant_id"`
+	InFlight int    `json:"in_flight"`
+}
+
+// Stats 返回在途统计与在途最多的 top 个 Key。
+func (m *Manager) Stats(top int) InFlightStats {
+	m.mu.Lock()
+	out := InFlightStats{States: len(m.states), Capacity: m.capacity}
+	keys := make([]KeyInFlight, 0, len(m.perGrant))
+	for id, n := range m.perGrant {
+		out.InFlight += n
+		keys = append(keys, KeyInFlight{GrantID: id, InFlight: n})
+	}
+	m.mu.Unlock()
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].InFlight != keys[j].InFlight {
+			return keys[i].InFlight > keys[j].InFlight
+		}
+		return keys[i].GrantID < keys[j].GrantID
+	})
+	if len(keys) > top {
+		keys = keys[:top]
+	}
+	out.TopKeys = keys
+	return out
+}
+
+// InFlight 返回某个 Key 占用的在途名额数（测试与看板用）。
+func (m *Manager) InFlight(grantID string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.perGrant[grantID]
 }
 
 // Pending 返回已准入、尚未开始结算的请求 id。
@@ -181,11 +245,14 @@ func (m *Manager) Get(id string) *reqState {
 	return m.states[id]
 }
 
-// Remove 删除请求状态。
+// Remove 删除请求状态并归还它的在途名额。
 func (m *Manager) Remove(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.states, id)
+	if s, ok := m.states[id]; ok {
+		m.release(s)
+		delete(m.states, id)
+	}
 }
 
 // Touch 记录请求仍有活动（清扫器据此跳过仍在进行的请求）。
@@ -224,6 +291,7 @@ func (m *Manager) Sweep() {
 		s.mu.Unlock()
 		done = done || stuck
 		if done {
+			m.release(s)
 			delete(m.states, id)
 		}
 	}

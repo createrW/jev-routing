@@ -96,12 +96,13 @@ func (p *Plugin) insertTrace(ctx context.Context, id string, g *store.GrantInfo,
 	if s.Decision.JevContentSent {
 		sent = 1
 	}
-	_, err := p.d.Store.W.ExecContext(ctx, `INSERT INTO request_traces (jev_request_id, grant_id, principal_id, department_id, received_at,
+	// team_id 是请求时人员所在团队的快照（团队负责人按它看本团队的请求，计划 003 的 R4）。
+	_, err := p.d.Store.W.ExecContext(ctx, `INSERT INTO request_traces (jev_request_id, grant_id, principal_id, team_id, department_id, received_at,
 		endpoint, stream, requested_model, strategy, route_source, route_reason, desired_tier, target_model, fallbacks_json, candidates_json,
 		jev_json, jev_content_sent, jev_chars_sent, routing_cost_micros, reserve_micros, prompt_bytes, prompt_tokens_est, max_output_tokens,
 		decision, reject_status, reject_code, bifrost_request_id, content_logged)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
-		id, g.ID, g.PrincipalID, g.DepartmentID, store.Millis(s.ReceivedAt),
+		VALUES (?, ?, ?, (SELECT team_id FROM principals WHERE id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+		id, g.ID, g.PrincipalID, g.PrincipalID, g.DepartmentID, store.Millis(s.ReceivedAt),
 		s.Endpoint, stream, nullable(truncateUTF8(s.RequestedModel, maxModelBytes)), nullable(string(s.Decision.Strategy)), nullable(s.Decision.Source), nullable(s.Decision.Reason),
 		nullable(string(s.Decision.DesiredTier)), nullable(s.Target), fallbacksJSON, string(candJSON),
 		jevJSON, sent, s.Decision.JevCharsSent, s.Decision.RoutingCostMicros, nullableInt(s.Reserve), s.PromptBytes, s.PromptTokensEst, nullableInt(s.MaxOutput),

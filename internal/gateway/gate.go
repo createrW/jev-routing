@@ -60,7 +60,7 @@ func setHeader(req *schemas.HTTPRequest, name, value string) {
 func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id string) *schemas.HTTPResponse {
 	if p.draining.Load() {
 		return p.reject(ctx, id, nil, &gwError{Status: http.StatusServiceUnavailable, Code: CodeDraining,
-			Message: "the gateway is shutting down; retry shortly"}, nil)
+			Message: "the gateway is shutting down; retry shortly", RetryAfter: 2}, nil)
 	}
 	now := p.d.Now()
 	snap := &traceSnapshot{Endpoint: req.Path, ReceivedAt: now}
@@ -116,11 +116,30 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		mockFault = req.CaseInsensitiveHeaderLookup(HeaderMockFault)
 	}
 
-	bal, err := p.d.Ledger.Balance(ctx, ledger.GrantAccountID(g.ID))
-	if err != nil {
-		return p.reject(ctx, id, &g, errLedgerUnavailable("budget account unavailable"), snap)
+	// 先占用这个 Key 的在途名额，再做任何昂贵的工作（预检查、Jev 调用）：同一个 Key 的突发请求在调用 Jev 之前就被限流
+	// （KTD15）。没有走到准入成功的路径一律归还名额。
+	st := &reqState{ID: id, Grant: g, Stream: cr.Stream, ReceivedAt: now}
+	if err := p.mgr.Add(st, p.d.MaxInFlightPerGrant); err != nil {
+		if errors.Is(err, ErrGrantBusy) {
+			return p.reject(ctx, id, &g, &gwError{Status: http.StatusTooManyRequests, Code: CodeRateLimited,
+				Message: "too many in-flight requests for this key; retry after an earlier request finishes", RetryAfter: 1}, snap)
+		}
+		return p.reject(ctx, id, &g, &gwError{Status: http.StatusServiceUnavailable, Code: CodeLedgerUnavailable,
+			Message: "gateway is at capacity", RetryAfter: 1}, snap)
 	}
-	budget := policy.Budget{RemainingMicros: bal.Remaining(), Unlimited: bal.LimitMicros == nil}
+	admitted := false
+	defer func() {
+		if !admitted {
+			p.mgr.Remove(id)
+		}
+	}()
+
+	// 预检查用路径上剩余额度最小的账户：当日额度、授权账户与部门账户（KTD1）。
+	pb, err := p.d.Ledger.PathRemaining(ctx, g.ID)
+	if err != nil {
+		return p.reject(ctx, id, &g, admissionError(err), snap)
+	}
+	budget := policy.Budget{RemainingMicros: pb.RemainingMicros, Unlimited: pb.Unlimited()}
 	features := policy.Features{
 		PromptTokensEst: pricing.EstimatePromptTokens(cr.Shape),
 		ClientMaxOutput: cr.ClientMaxOutput,
@@ -142,7 +161,7 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		snap.Excluded = prep.Excluded
 		if prep.Rejection != nil {
 			// 可行性预检查失败：不调用路由策略（也就不调用 Jev）。
-			return p.reject(ctx, id, &g, rejectionError(prep.Rejection, bal), snap)
+			return p.reject(ctx, id, &g, rejectionError(prep.Rejection, pb), snap)
 		}
 		decision = p.d.Router.Decide(ctx, strategy, router.Signals{PromptTokensEst: features.PromptTokensEst, HasTools: cr.NeedsTools,
 			LastUserMessage: cr.LastUserMessage}, jev.Input{LastUserMessage: cr.LastUserMessage, HasAttachments: cr.HasImages, MockFault: mockFault})
@@ -163,20 +182,15 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		}
 		snap.Decision = decision
 		if rej != nil {
-			return p.reject(ctx, id, &g, rejectionError(rej, bal), snap)
+			return p.reject(ctx, id, &g, rejectionError(rej, pb), snap)
 		}
 		cands = []policy.Candidate{*c}
 	}
 	snap.Candidates = cands
 
-	st := &reqState{ID: id, Grant: g, Stream: cr.Stream, ReceivedAt: now, Decision: decision}
-	if err := p.mgr.Add(st, p.d.MaxInFlightPerGrant); err != nil {
-		if errors.Is(err, ErrGrantBusy) {
-			return p.reject(ctx, id, &g, &gwError{Status: http.StatusTooManyRequests, Code: CodeRateLimited,
-				Message: "too many in-flight requests for this key; retry after an earlier request finishes"}, snap)
-		}
-		return p.reject(ctx, id, &g, errLedgerUnavailable("gateway is at capacity"), snap)
-	}
+	st.mu.Lock()
+	st.Decision = decision
+	st.mu.Unlock()
 	adm, err := p.d.Ledger.Admit(ctx, ledger.AdmitRequest{
 		ReservationID:       id,
 		GrantID:             g.ID,
@@ -187,9 +201,10 @@ func (p *Plugin) gate(ctx *schemas.BifrostContext, req *schemas.HTTPRequest, id 
 		TailAllowanceTokens: p.d.Policy.TailAllowanceTokens,
 	})
 	if err != nil {
-		p.mgr.Remove(id)
 		return p.reject(ctx, id, &g, admissionError(err), snap)
 	}
+	// 准入成功：状态与名额交给后续钩子与结算；准入之后的失败路径由 releaseAfterAdmission 负责清理。
+	admitted = true
 	chosen := cands[adm.ChosenIndex]
 	st.mu.Lock()
 	st.Chain, st.Reserve, st.MaxOutput, st.Downgraded, st.Admitted = chosen.Chain, chosen.ReserveMicros, chosen.Chain[0].MaxOutputTokens, adm.Downgraded, true
@@ -281,17 +296,44 @@ func toLedgerCandidates(cs []policy.Candidate) []ledger.Candidate {
 	return out
 }
 
-// rejectionError 把 policy 的拒绝结论映射为客户端错误；预算不足时附上准入前的余额快照（KTD7 的 402 响应体）。
-func rejectionError(r *policy.Rejection, bal ledger.AccountBalance) *gwError {
-	e := &gwError{Status: r.Status, Code: r.Code, Message: r.Message}
-	if r.Code == policy.CodeBudgetInsufficient {
-		e.Extra = map[string]any{"account": bal.ID, "remaining_micros": r.RemainingMicros, "held_micros": bal.HeldMicros,
-			"required_micros": r.RequiredMicros}
-		if bal.LimitMicros != nil {
-			e.Extra["limit_micros"] = *bal.LimitMicros
-		}
+// rejectionError 把 policy 的拒绝结论映射为客户端错误；预算不足时按放不下的账户种类给出 402 响应体（KTD7、计划 003 的 R9）。
+func rejectionError(r *policy.Rejection, pb ledger.PathBalance) *gwError {
+	if r.Code != policy.CodeBudgetInsufficient {
+		return &gwError{Status: r.Status, Code: r.Code, Message: r.Message}
 	}
-	return e
+	limit := int64(0)
+	if pb.LimitMicros != nil {
+		limit = *pb.LimitMicros
+	}
+	return budgetError(&ledger.BudgetInsufficientError{AccountID: pb.AccountID, Kind: pb.Kind, QuotaDay: pb.QuotaDay, ResetAt: pb.ResetAt,
+		LimitMicros: limit, SettledMicros: pb.SettledMicros, HeldMicros: pb.HeldMicros, RemainingMicros: pb.RemainingMicros,
+		RequiredMicros: r.RequiredMicros})
+}
+
+// budgetError 按账户种类组装 402：
+//   - 当日额度：daily_quota_exhausted，附额度日期、上限、已用、冻结、剩余、所需与重置时刻；
+//   - 授权账户：budget_insufficient，附这个 Key 的数字；
+//   - 部门账户：budget_insufficient，只说明部门预算不足，不向员工暴露部门的上限与余额（KTD15）。
+func budgetError(be *ledger.BudgetInsufficientError) *gwError {
+	remaining := max(be.RemainingMicros, 0)
+	switch be.Kind {
+	case ledger.AccountQuota:
+		return &gwError{Status: http.StatusPaymentRequired, Code: CodeDailyQuotaExhausted,
+			Message: fmt.Sprintf("today's AI quota (%s) cannot cover this request; it resets at %s, or ask for a quota increase",
+				be.QuotaDay, be.ResetAt.Format(time.RFC3339)),
+			Extra: map[string]any{"quota_day": be.QuotaDay, "limit_micros": be.LimitMicros, "used_micros": be.SettledMicros,
+				"held_micros": be.HeldMicros, "remaining_micros": remaining, "required_micros": be.RequiredMicros,
+				"reset_at": be.ResetAt.UTC().Format(time.RFC3339)}}
+	case ledger.AccountDepartment:
+		return &gwError{Status: http.StatusPaymentRequired, Code: CodeBudgetInsufficient,
+			Message: "the department budget cannot cover this request; contact your department head",
+			Extra:   map[string]any{"scope": "department", "required_micros": be.RequiredMicros}}
+	default:
+		return &gwError{Status: http.StatusPaymentRequired, Code: CodeBudgetInsufficient,
+			Message: "the budget of this key cannot cover this request",
+			Extra: map[string]any{"scope": "key", "account": be.AccountID, "limit_micros": be.LimitMicros, "remaining_micros": remaining,
+				"held_micros": be.HeldMicros, "required_micros": be.RequiredMicros}}
+	}
 }
 
 // emptyPlanError 处理 auto 分支在期望档位下没有候选的情况（budget_policy=reject 且期望档位不可用）：
@@ -314,12 +356,14 @@ func emptyPlanError(desired models.Tier, excluded []policy.Exclusion, all []mode
 // admissionError 把账本错误映射为客户端错误。
 func admissionError(err error) *gwError {
 	if be, ok := ledger.IsBudgetInsufficient(err); ok {
-		return &gwError{Status: http.StatusPaymentRequired, Code: CodeBudgetInsufficient,
-			Message: fmt.Sprintf("budget insufficient on %s", be.AccountID),
-			Extra: map[string]any{"account": be.AccountID, "remaining_micros": be.RemainingMicros, "held_micros": be.HeldMicros,
-				"required_micros": be.RequiredMicros, "limit_micros": be.LimitMicros}}
+		return budgetError(be)
 	}
 	switch {
+	case errors.Is(err, ledger.ErrPrincipalInactive):
+		return &gwError{Status: http.StatusForbidden, Code: CodeKeyRevoked, Message: "the key owner is no longer active; the key has been revoked"}
+	case errors.Is(err, ledger.ErrNoDepartment):
+		return &gwError{Status: http.StatusForbidden, Code: CodeNoDailyQuota,
+			Message: "the key owner does not belong to a department and has no daily quota; contact the AI administrator"}
 	case errors.Is(err, ledger.ErrKeyRevoked):
 		return &gwError{Status: http.StatusForbidden, Code: CodeKeyRevoked, Message: "the key has been revoked"}
 	case errors.Is(err, ledger.ErrKeyExpired):

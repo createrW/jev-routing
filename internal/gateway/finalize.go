@@ -54,6 +54,8 @@ func (p *Plugin) finalize(id, trigger string) {
 	st.mu.Lock()
 	st.finalized, st.finalState, st.settled, st.finalizedAt = true, res.State, res.SettledMicros, p.d.Now()
 	st.mu.Unlock()
+	// 结算成功：不会再发起任何 provider 调用，归还在途名额。
+	p.mgr.Done(st)
 	if err := p.completeTrace(ctx, st, res); err != nil {
 		p.warn("complete trace %s: %v", id, err)
 	}
