@@ -13,8 +13,12 @@ import (
 
 // GrantInfo 是推理路径需要的 grant 属性（不含 Key 明文）。
 type GrantInfo struct {
-	ID                    string
+	ID string
+	// Kind 是 default（自动开通的默认 Key）或 applied（申请所得的 Key，计划 003 的 KTD5）。
+	Kind string
+	// ApplicationID 只有 v0.2 的申请所得 Key 才有；ApprovalRequestID 是 v0.3 分级审批所得 Key 的申请。
 	ApplicationID         string
+	ApprovalRequestID     string
 	PrincipalID           string
 	DepartmentID          string
 	Models                []string
@@ -27,16 +31,16 @@ type GrantInfo struct {
 	KeyPrefix             string
 }
 
-const grantCols = `id, application_id, principal_id, department_id, models_json, budget_policy, allow_strategy_override, status,
-	expires_at, coalesce(vk_id, ''), vk_name, coalesce(key_prefix, '')`
+const grantCols = `id, kind, coalesce(application_id, ''), coalesce(approval_request_id, ''), principal_id, department_id, models_json,
+	budget_policy, allow_strategy_override, status, expires_at, coalesce(vk_id, ''), vk_name, coalesce(key_prefix, '')`
 
 func scanGrant(row interface{ Scan(...any) error }) (GrantInfo, error) {
 	var g GrantInfo
 	var models string
 	var override int
 	var exp int64
-	if err := row.Scan(&g.ID, &g.ApplicationID, &g.PrincipalID, &g.DepartmentID, &models, &g.BudgetPolicy, &override, &g.Status,
-		&exp, &g.VKID, &g.VKName, &g.KeyPrefix); err != nil {
+	if err := row.Scan(&g.ID, &g.Kind, &g.ApplicationID, &g.ApprovalRequestID, &g.PrincipalID, &g.DepartmentID, &models, &g.BudgetPolicy,
+		&override, &g.Status, &exp, &g.VKID, &g.VKName, &g.KeyPrefix); err != nil {
 		return g, err
 	}
 	if err := json.Unmarshal([]byte(models), &g.Models); err != nil {

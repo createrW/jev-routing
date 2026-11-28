@@ -29,14 +29,41 @@ func (r *Robot) issue(ctx context.Context, grantID string) error {
 		return nil
 	case "revoked", "expired":
 		// 签发中途被撤销或已过期：若此前已创建 VK，确保其被停用。
-		return r.deactivate(ctx, grantID)
+		return r.deactivateLocked(ctx, grantID)
 	}
 	if !r.now().Before(g.ExpiresAt) {
-		if _, err := r.st.W.ExecContext(ctx, `UPDATE grants SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'issuing'`,
-			store.Millis(r.now()), grantID); err != nil {
+		// 到期前没签发成功：标为过期并排入停用任务。之前某次尝试可能已经按确定性名称创建了 VK
+		// （创建成功但写回失败），停用任务按名称查找并停用它（KTD15）。
+		expired := false
+		err := r.st.WriteTx(ctx, func(tx *sql.Tx) error {
+			now := store.Millis(r.now())
+			res, err := tx.ExecContext(ctx, `UPDATE grants SET status = 'expired', updated_at = ? WHERE id = ? AND status = 'issuing'`, now, grantID)
+			if err != nil {
+				return err
+			}
+			if n, _ := res.RowsAffected(); n != 1 {
+				return nil
+			}
+			expired = true
+			if _, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, kind, grant_id, status, next_attempt_at, created_at, updated_at)
+				VALUES (?, 'revoke_vk', ?, 'pending', ?, ?, ?) ON CONFLICT(kind, grant_id) DO NOTHING`, store.NewID(), grantID, now, now, now); err != nil {
+				return err
+			}
+			return store.InsertAudit(ctx, tx, r.now(), store.AuditEntry{ActorKind: store.ActorRobot, ActorID: ActorID,
+				Action: "robot.issue.expired_before_issue", ObjectType: "grant", ObjectID: grantID, Result: store.AuditFailed,
+				BeforeState: "issuing", AfterState: "expired"})
+		})
+		if err != nil || expired {
 			return err
 		}
-		r.audit(ctx, store.AuditEntry{Action: "robot.issue.expired_before_issue", ObjectType: "grant", ObjectID: grantID, Result: store.AuditFailed})
+		// 状态在这期间被别人改了：按当前状态重新处理。
+		cur, err := r.st.GrantByID(ctx, grantID)
+		if err != nil {
+			return err
+		}
+		if cur.Status == "revoked" || cur.Status == "expired" {
+			return r.deactivateLocked(ctx, grantID)
+		}
 		return nil
 	}
 	limit, err := r.limit(ctx, grantID)
@@ -96,7 +123,7 @@ func (r *Robot) issue(ctx context.Context, grantID string) error {
 	if cur.Status == "active" && cur.VKID == vk.ID {
 		return nil
 	}
-	return r.deactivate(ctx, grantID)
+	return r.deactivateLocked(ctx, grantID)
 }
 
 // adopt 处理同名 VK 已存在：只有配置与 grant 一致，或经 PUT 改为一致后才采用。

@@ -21,12 +21,12 @@ const (
 	// CodeDailyQuotaExhausted：当日额度放不下这个请求（计划 003 的 R9）。
 	CodeDailyQuotaExhausted = "daily_quota_exhausted"
 	// CodeNoDailyQuota：Key 的所有者不属于任何部门，没有每日额度可以约束它（只可能来自 v0.2 遗留数据）。
-	CodeNoDailyQuota = "no_daily_quota"
-	CodeLedgerUnavailable    = "ledger_unavailable"
-	CodeRouteNotApproved     = "route_not_approved"
-	CodeRateLimited          = "rate_limited"
-	CodeDraining             = "gateway_draining"
-	CodeInternal             = "internal_error"
+	CodeNoDailyQuota      = "no_daily_quota"
+	CodeLedgerUnavailable = "ledger_unavailable"
+	CodeRouteNotApproved  = "route_not_approved"
+	CodeRateLimited       = "rate_limited"
+	CodeDraining          = "gateway_draining"
+	CodeInternal          = "internal_error"
 )
 
 // gwError 是 Gate 返回给客户端的错误。

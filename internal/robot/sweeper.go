@@ -74,7 +74,10 @@ func (r *Robot) DriftSweep(ctx context.Context) (SweepReport, error) {
 	// 按 id 游标分页遍历全部带 VK 的 grant，避免只覆盖最近更新的一批。
 	cursor := ""
 	for {
-		rows, err := r.st.R.QueryContext(ctx, `SELECT id, status, vk_id FROM grants WHERE vk_id IS NOT NULL AND id > ? ORDER BY id LIMIT ?`, cursor, driftPageSize)
+		// 仍有待处理撤销任务的 grant 由队列负责停用，这里跳过，避免把正常的撤销与到期误报为漂移（KTD15）。
+		rows, err := r.st.R.QueryContext(ctx, `SELECT id, status, vk_id FROM grants g WHERE vk_id IS NOT NULL AND id > ?
+			AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.grant_id = g.id AND o.kind = 'revoke_vk' AND o.status = 'pending')
+			ORDER BY id LIMIT ?`, cursor, driftPageSize)
 		if err != nil {
 			return rep, err
 		}

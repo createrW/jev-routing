@@ -159,7 +159,9 @@ func requestScopeOf(p store.Principal) requestScope {
 }
 
 // broaderThanSelf 报告范围是否超出本人（决定控制台是否显示“请求”页面）。
-func (sc requestScope) broaderThanSelf() bool { return sc.all || sc.departmentID != "" || sc.teamID != "" }
+func (sc requestScope) broaderThanSelf() bool {
+	return sc.all || sc.departmentID != "" || sc.teamID != ""
+}
 
 // none 报告范围是否为空（例如不属于部门的财务）。
 func (sc requestScope) none() bool { return !sc.broaderThanSelf() && sc.selfID == "" }

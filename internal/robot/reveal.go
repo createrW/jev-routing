@@ -6,94 +6,63 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"jevrouting/internal/store"
 )
 
-// 领取协议的类型化错误（KTD12）。
+// 查看 Key 的类型化错误（计划 003 的 KTD6）。
 var (
-	ErrAlreadyRevealed  = errors.New("robot: key has already been revealed")
-	ErrRevealInProgress = errors.New("robot: another reveal is in progress")
-	ErrGrantNotActive   = errors.New("robot: grant is not active")
-	ErrNotApplicant     = errors.New("robot: only the active applicant can reveal the key")
+	ErrGrantNotActive = errors.New("robot: grant is not active")
 )
 
-// Reveal 执行领取协议：以条件更新占位（revealing，带超时）→ 实时向 Bifrost 读取明文并核对哈希 →
-// 提交为 revealed；读取失败或哈希不符时回滚占位，申请人可以重试。明文只经内存返回，从不落库或写日志。
+// RevealLimitedError 表示这个人查看 Key 太频繁；RetryAfter 供 429 的 Retry-After 使用。
+type RevealLimitedError struct{ RetryAfter time.Duration }
+
+func (e *RevealLimitedError) Error() string {
+	return fmt.Sprintf("robot: too many key reveals, retry after %s", e.RetryAfter)
+}
+
+// Reveal 让 Key 的所有者查看自己的 Key，次数不限（计划 003 的 KTD6，用“只给所有者、每次审计、按人限频、明文不落库”
+// 代替 v0.2 的“只显示一次”）：
+//   - 只有所有者本人（且仍在组织中）能看，其他任何人（包括 AI 管理员）都得到 ErrNotFound，不暴露 Key 是否存在；
+//   - 每人每分钟最多 RevealPerMinute 次，超出返回 *RevealLimitedError；
+//   - 每次都实时从 Bifrost 读取并与库中的哈希比对，成功与失败都写审计 grant.reveal；
+//   - 明文只经内存返回，从不落库、不进日志、不进幂等存储。
 func (r *Robot) Reveal(ctx context.Context, grantID, principalID string) (string, error) {
-	var vkID, hash string
-	// 拒绝结果不能在事务内返回错误，否则 denied 审计会随回滚丢失；改为提交后再返回。
-	var denied error
-	err := r.st.WriteTx(ctx, func(tx *sql.Tx) error {
-		var status, owner, state string
-		var claimedAt sql.NullInt64
-		var active int
-		var expiresAt int64
-		err := tx.QueryRowContext(ctx, `SELECT g.status, g.principal_id, g.reveal_state, coalesce(g.vk_id, ''), coalesce(g.key_sha256, ''),
-			g.reveal_claimed_at, g.expires_at, p.active FROM grants g JOIN principals p ON p.id = g.principal_id WHERE g.id = ?`, grantID).
-			Scan(&status, &owner, &state, &vkID, &hash, &claimedAt, &expiresAt, &active)
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		deny := func(reason string, e error) error {
-			_ = store.InsertAudit(ctx, tx, r.now(), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal",
-				ObjectType: "grant", ObjectID: grantID, Result: store.AuditDenied, Reason: reason})
-			denied = e
-			return nil
-		}
-		switch {
-		case owner != principalID || active != 1:
-			return store.ErrNotFound // 对非申请人不暴露 grant 是否存在
-		case status != "active" || !r.now().Before(store.FromMillis(expiresAt)):
-			return deny("grant is not active", ErrGrantNotActive)
-		case state == "revealed":
-			return deny("already revealed", ErrAlreadyRevealed)
-		case state == "revealing" && claimedAt.Valid && r.now().Sub(store.FromMillis(claimedAt.Int64)) < r.cfg.RevealClaimTimeout:
-			return ErrRevealInProgress
-		}
-		now := store.Millis(r.now())
-		res, err := tx.ExecContext(ctx, `UPDATE grants SET reveal_state = 'revealing', reveal_claimed_at = ?, updated_at = ?
-			WHERE id = ? AND reveal_state = ?`, now, now, grantID, state)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrRevealInProgress
-		}
-		return store.InsertAudit(ctx, tx, r.now(), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal.claimed",
-			ObjectType: "grant", ObjectID: grantID, BeforeState: state, AfterState: "revealing"})
-	})
+	var vkID, hash, status string
+	var expiresAt int64
+	var active int
+	err := r.st.R.QueryRowContext(ctx, `SELECT g.status, coalesce(g.vk_id, ''), coalesce(g.key_sha256, ''), g.expires_at, p.active
+		FROM grants g JOIN principals p ON p.id = g.principal_id WHERE g.id = ? AND g.principal_id = ?`, grantID, principalID).
+		Scan(&status, &vkID, &hash, &expiresAt, &active)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && active != 1) {
+		return "", store.ErrNotFound
+	}
 	if err != nil {
 		return "", err
 	}
-	if denied != nil {
-		return "", denied
+	if ok, wait := r.reveals.Allow(principalID); !ok {
+		r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "rate limited")
+		return "", &RevealLimitedError{RetryAfter: wait}
+	}
+	if status != "active" || !r.now().Before(store.FromMillis(expiresAt)) {
+		r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "grant is not active")
+		return "", ErrGrantNotActive
 	}
 	value, err := r.readAndVerify(ctx, vkID, hash)
 	if err != nil {
-		r.rollbackClaim(ctx, grantID, principalID, err)
+		r.revealAudit(ctx, grantID, principalID, store.AuditFailed, "key read failed")
 		return "", err
 	}
-	err = r.st.WriteTx(ctx, func(tx *sql.Tx) error {
-		now := store.Millis(r.now())
-		res, err := tx.ExecContext(ctx, `UPDATE grants SET reveal_state = 'revealed', revealed_at = ?, updated_at = ?
-			WHERE id = ? AND reveal_state = 'revealing'`, now, now, grantID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrRevealInProgress
-		}
-		return store.InsertAudit(ctx, tx, r.now(), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal",
-			ObjectType: "grant", ObjectID: grantID, BeforeState: "revealing", AfterState: "revealed"})
-	})
-	if err != nil {
-		return "", err
-	}
+	r.revealAudit(ctx, grantID, principalID, store.AuditOK, "")
 	return value, nil
+}
+
+func (r *Robot) revealAudit(ctx context.Context, grantID, principalID, result, reason string) {
+	// 审计不受调用方取消的影响：客户端断开时也要留下“看过”的记录。
+	r.audit(context.WithoutCancel(ctx), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal",
+		ObjectType: "grant", ObjectID: grantID, Result: result, Reason: reason})
 }
 
 func (r *Robot) readAndVerify(ctx context.Context, vkID, wantHash string) (string, error) {
@@ -113,49 +82,29 @@ func (r *Robot) readAndVerify(ctx context.Context, vkID, wantHash string) (strin
 	return vk.Value, nil
 }
 
-func (r *Robot) rollbackClaim(ctx context.Context, grantID, principalID string, cause error) {
-	err := r.st.WriteTx(ctx, func(tx *sql.Tx) error {
-		now := store.Millis(r.now())
-		if _, err := tx.ExecContext(ctx, `UPDATE grants SET reveal_state = 'unrevealed', reveal_claimed_at = NULL, updated_at = ?
-			WHERE id = ? AND reveal_state = 'revealing'`, now, grantID); err != nil {
-			return err
-		}
-		return store.InsertAudit(ctx, tx, r.now(), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal",
-			ObjectType: "grant", ObjectID: grantID, Result: store.AuditFailed, BeforeState: "revealing", AfterState: "unrevealed",
-			Reason: "key read failed"})
-	})
-	if err != nil {
-		r.warn("rollback reveal claim for %s after %v: %v", grantID, cause, err)
-	}
+// RevealHistory 是一个 Key 最近被查看的记录（“我的 AI”页面展示，用来发现令牌泄漏后的异常查看，KTD6）。
+type RevealHistory struct {
+	LastRevealedAt *time.Time `json:"last_revealed_at"`
+	Count7d        int        `json:"count_7d"`
 }
 
-// ResetReveal 由运维把 active grant 的领取状态重置为 unrevealed（带审计），申请人可以再领取一次。
-// 已经是 unrevealed 时返回 changed=false 且没有副作用。
-func (r *Robot) ResetReveal(ctx context.Context, grantID string, actor Actor, reason string) (bool, error) {
-	changed := false
-	err := r.st.WriteTx(ctx, func(tx *sql.Tx) error {
-		var status, state string
-		err := tx.QueryRowContext(ctx, `SELECT status, reveal_state FROM grants WHERE id = ?`, grantID).Scan(&status, &state)
-		if errors.Is(err, sql.ErrNoRows) {
-			return store.ErrNotFound
+// RevealHistories 返回若干 Key 最近一次成功查看的时间与近 7 天的成功次数（只读，按审计统计）。
+func (r *Robot) RevealHistories(ctx context.Context, grantIDs []string) (map[string]RevealHistory, error) {
+	out := make(map[string]RevealHistory, len(grantIDs))
+	since := store.Millis(r.now().Add(-7 * 24 * time.Hour))
+	for _, id := range grantIDs {
+		var last sql.NullInt64
+		var n int
+		if err := r.st.R.QueryRowContext(ctx, `SELECT max(at), count(CASE WHEN at >= ? THEN 1 END) FROM audit_log
+			WHERE object_type = 'grant' AND object_id = ? AND action = 'grant.reveal' AND result = 'ok'`, since, id).Scan(&last, &n); err != nil {
+			return nil, err
 		}
-		if err != nil {
-			return err
+		h := RevealHistory{Count7d: n}
+		if last.Valid {
+			t := store.FromMillis(last.Int64)
+			h.LastRevealedAt = &t
 		}
-		if status != "active" {
-			return ErrGrantNotActive
-		}
-		if state == "unrevealed" {
-			return nil
-		}
-		now := store.Millis(r.now())
-		if _, err := tx.ExecContext(ctx, `UPDATE grants SET reveal_state = 'unrevealed', reveal_claimed_at = NULL, revealed_at = NULL, updated_at = ?
-			WHERE id = ? AND reveal_state = ?`, now, grantID, state); err != nil {
-			return err
-		}
-		changed = true
-		return store.InsertAudit(ctx, tx, r.now(), store.AuditEntry{ActorKind: actor.Kind, ActorID: actor.ID, Action: "grant.reset_reveal",
-			ObjectType: "grant", ObjectID: grantID, BeforeState: state, AfterState: "unrevealed", Reason: reason})
-	})
-	return changed, err
+		out[id] = h
+	}
+	return out, nil
 }

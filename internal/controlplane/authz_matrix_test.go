@@ -37,7 +37,6 @@ var wantRouteRoles = func() map[string][]string {
 		"GET /grants/{id}":                 all,
 		"POST /grants/{id}/reveal":         but(roleExecutive),
 		"POST /grants/{id}/revoke":         ops,
-		"POST /grants/{id}/reset-reveal":   ops,
 		"GET /requests":                    all,
 		"GET /requests/{id}":               all,
 		"GET /costs/departments":           {roleFinance, roleAdmin},

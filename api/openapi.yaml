@@ -117,16 +117,16 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
   /jev/api/v1/grants/{id}/reveal:
     post:
-      summary: 领取 Key 明文（仅申请人本人，一次）
-      description: 明文实时从 Bifrost 读取，不落库、不写日志；响应带 Cache-Control no-store。
+      summary: 查看 Key 明文（仅所有者本人，次数不限；每次审计，每人每分钟最多 10 次）
+      description: 明文实时从 Bifrost 读取并与库中哈希比对，不落库、不写日志、不进幂等存储；响应带 Cache-Control no-store。
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200": {description: Key 明文, content: {application/json: {schema: {type: object, properties: {grant_id: {type: string}, key: {type: string}, key_prefix: {type: string}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
-        "409": {description: grant 非 active 或另一个领取正在进行, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
-        "410": {description: 已领取过, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
-        "502": {description: 无法从 Bifrost 读取（占位已回滚，可重试）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "409": {description: Key 不是有效状态, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "429": {description: 查看太频繁（带 Retry-After）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "502": {description: 无法从 Bifrost 读取（可重试）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /jev/api/v1/grants/{id}/revoke:
     post:
       summary: 撤销 grant（ops / admin；原因必填）；立即对新请求生效，VK 停用经 outbox 完成
@@ -142,22 +142,6 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
-  /jev/api/v1/grants/{id}/reset-reveal:
-    post:
-      summary: 重置领取状态（ops / admin；原因必填，带审计）；申请人可再领取一次同一个 Key
-      parameters: [{$ref: "#/components/parameters/ID"}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {type: object, additionalProperties: false, required: [reason], properties: {reason: {type: string, minLength: 1, maxLength: 2000}}}
-      responses:
-        "200": {description: 结果（changed=false 表示本来就未领取）, content: {application/json: {schema: {type: object, properties: {grant: {$ref: "#/components/schemas/Grant"}, changed: {type: boolean}}}}}}
-        "400": {$ref: "#/components/responses/Invalid"}
-        "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "404": {$ref: "#/components/responses/NotFound"}
-        "409": {$ref: "#/components/responses/Conflict"}
   /jev/api/v1/requests:
     get:
       summary: 请求追踪列表（元数据；本人 / 本部门 / 全部；finance 403）

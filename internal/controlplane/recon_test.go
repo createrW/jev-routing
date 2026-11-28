@@ -114,44 +114,6 @@ func TestReconciliationEndpoints(t *testing.T) {
 	}
 }
 
-func TestResetReveal(t *testing.T) {
-	c := newCP(t)
-	_, out := c.approve("bob", c.apply("alice"))
-	gid := grantOf(out)["id"].(string)
-	_, first, _ := c.call("alice", "POST", "/grants/"+gid+"/reveal", nil)
-	for _, who := range []string{"alice", "bob", "frank"} {
-		if code, _, _ := c.call(who, "POST", "/grants/"+gid+"/reset-reveal", map[string]any{"reason": "x"}); code != 403 {
-			t.Fatalf("%s reset: %d", who, code)
-		}
-	}
-	if code, _, _ := c.call("olivia", "POST", "/grants/"+gid+"/reset-reveal", map[string]any{}); code != 400 {
-		t.Fatalf("reset without reason: %d", code)
-	}
-	code, res, _ := c.call("olivia", "POST", "/grants/"+gid+"/reset-reveal", map[string]any{"reason": "员工丢失了 Key，已核实身份"})
-	if code != 200 || res["changed"] != true || grantOf(res)["reveal_state"] != "unrevealed" {
-		t.Fatalf("reset: %d %v", code, res)
-	}
-	code, second, _ := c.call("alice", "POST", "/grants/"+gid+"/reveal", nil)
-	if code != 200 || second["key"] != first["key"] {
-		t.Fatalf("reveal after reset: %d", code)
-	}
-	if code, res, _ := c.call("root", "POST", "/grants/"+gid+"/reset-reveal", map[string]any{"reason": "again"}); code != 200 || res["changed"] != true {
-		t.Fatalf("second reset: %d %v", code, res)
-	}
-	if code, res, _ := c.call("root", "POST", "/grants/"+gid+"/reset-reveal", map[string]any{"reason": "noop"}); code != 200 || res["changed"] != false {
-		t.Fatalf("reset of an unrevealed grant must be a no-op: %d %v", code, res)
-	}
-	c.call("olivia", "POST", "/grants/"+gid+"/revoke", map[string]any{"reason": "done"})
-	if code, out, _ := c.call("olivia", "POST", "/grants/"+gid+"/reset-reveal", map[string]any{"reason": "x"}); code != 409 || errCode(out) != "grant_not_active" {
-		t.Fatalf("reset of a revoked grant: %d %v", code, out)
-	}
-	var n int
-	c.st.R.QueryRow(`SELECT count(*) FROM audit_log WHERE object_id = ? AND action = 'grant.reset_reveal'`, gid).Scan(&n)
-	if n != 2 {
-		t.Fatalf("reset audits = %d", n)
-	}
-}
-
 func TestStrategyOverrideOnlyInDevMode(t *testing.T) {
 	c := newCP(t)
 	body := map[string]any{"models": []string{"mockllm/cheap-mini"}, "budget_micros": 1_000_000, "validity_seconds": 3600,
@@ -230,8 +192,9 @@ func TestIdempotencyKeyStore(t *testing.T) {
 	if stored != 0 {
 		t.Fatal("reveal responses must never be stored")
 	}
-	if code, _, _ := post("alice", "/grants/"+gid+"/reveal", "reveal-key", nil); code != 410 {
-		t.Fatalf("second reveal with the same key must not replay the plaintext: %d", code)
+	// 同一个幂等键再次查看：实时读取（不是从存储重放），因为明文从不进入幂等存储。
+	if code, _, h := post("alice", "/grants/"+gid+"/reveal", "reveal-key", nil); code != 200 || h.Get("Idempotent-Replayed") != "" {
+		t.Fatalf("second reveal with the same key must be served live, not replayed: %d %v", code, h)
 	}
 }
 

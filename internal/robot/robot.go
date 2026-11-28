@@ -1,5 +1,6 @@
-// Package robot 是受限服务账号（机器人）：按审批结果幂等签发 Bifrost VK、经 outbox 撤销、
-// 执行领取协议（KTD4、KTD12）。它程序化持有 Bifrost admin 凭证，员工永远拿不到供应商主密钥。
+// Package robot 是受限服务账号（机器人）：自动为 AI 用户开通默认 Key、按审批结果幂等签发 Bifrost VK、
+// 经 outbox 撤销与回收、让 Key 的所有者查看自己的 Key（KTD4、KTD12，计划 003 的 KTD5、KTD6）。
+// 它程序化持有 Bifrost admin 凭证，员工永远拿不到供应商主密钥。
 package robot
 
 import (
@@ -15,6 +16,7 @@ import (
 
 	"jevrouting/internal/bifrostadmin"
 	"jevrouting/internal/ledger"
+	"jevrouting/internal/ratelimit"
 	"jevrouting/internal/store"
 )
 
@@ -39,27 +41,36 @@ type Logger interface {
 
 // Config 配置机器人。
 type Config struct {
-	// BreakerHeadroomMicros 是 VK 预算熔断值在 2 倍 grant 上限之外的固定余量（KTD4）。
+	// BreakerHeadroomMicros 是 VK 预算熔断值之外的固定余量（KTD4）。
 	BreakerHeadroomMicros int64
-	// BreakerResetDuration 不短于 grant 的最长有效期，避免周期重置让熔断失效。
+	// BreakerResetDuration 是有上限的 v0.2 grant 的熔断重置周期：不短于 grant 的最长有效期，避免周期重置让熔断失效。
 	BreakerResetDuration string
-	TeamPrefix           string
-	RevealClaimTimeout   time.Duration
-	MaxBackoff           time.Duration
-	// SweepInterval 是到期与漂移清扫的间隔。
+	// DailyBreakerMicros 是不设上限的 Key（默认 Key 与申请所得的 Key）每天的熔断值，按 1d 重置（计划 003 的 KTD5）。
+	// 由启动程序按“3 × (基础额度 + 单日增加额上限)”计算：Bifrost 的重置时刻与企业日界不对齐，3 倍保证不误触发。
+	DailyBreakerMicros int64
+	TeamPrefix         string
+	MaxBackoff         time.Duration
+	// OutboxLease 是 outbox 任务认领的租约：超过它仍未完成的认领可以被接管（进程崩溃后的恢复）。
+	OutboxLease time.Duration
+	// SweepInterval 是到期、开通与漂移清扫的间隔。
 	SweepInterval time.Duration
+	// Provision 是默认 Key 的自动开通策略；DefaultModels 为空时不自动开通（测试与 v0.2 兼容）。
+	Provision ProvisionConfig
+	// RevealPerMinute 是每人每分钟查看 Key 的次数上限（KTD6），默认 10。
+	RevealPerMinute int
 }
 
-// Robot 执行签发、撤销与领取。
+// Robot 执行开通、签发、撤销与查看。
 type Robot struct {
 	st    *store.Store
 	admin Admin
 	now   func() time.Time
 	cfg   Config
 	log   Logger
-	locks sync.Map // grant id → *sync.Mutex，串行化同一 grant 的 Bifrost 操作
+	locks keyLocks // 串行化同一 grant 的 Bifrost 操作；用完即回收
 	// reported 记录本进程内已审计过的漂移问题，避免每轮清扫重复写审计。
 	reported sync.Map
+	reveals  *ratelimit.Limiter
 }
 
 // New 创建机器人。
@@ -73,27 +84,67 @@ func New(st *store.Store, admin Admin, now func() time.Time, cfg Config, log Log
 	if cfg.BreakerResetDuration == "" {
 		cfg.BreakerResetDuration = "1Y"
 	}
+	if cfg.DailyBreakerMicros <= 0 {
+		cfg.DailyBreakerMicros = 3*(25_000_000+200_000_000) + cfg.BreakerHeadroomMicros
+	}
 	if cfg.TeamPrefix == "" {
 		cfg.TeamPrefix = "jev-dept-"
-	}
-	if cfg.RevealClaimTimeout <= 0 {
-		cfg.RevealClaimTimeout = 30 * time.Second
 	}
 	if cfg.MaxBackoff <= 0 {
 		cfg.MaxBackoff = 5 * time.Minute
 	}
+	if cfg.OutboxLease <= 0 {
+		cfg.OutboxLease = 2 * time.Minute
+	}
 	if cfg.SweepInterval <= 0 {
 		cfg.SweepInterval = time.Minute
 	}
-	return &Robot{st: st, admin: admin, now: func() time.Time { return now().UTC() }, cfg: cfg, log: log}
+	if cfg.RevealPerMinute <= 0 {
+		cfg.RevealPerMinute = 10
+	}
+	utc := func() time.Time { return now().UTC() }
+	return &Robot{st: st, admin: admin, now: utc, cfg: cfg, log: log, locks: keyLocks{m: map[string]*keyLock{}},
+		reveals: ratelimit.New(cfg.RevealPerMinute, time.Minute, utc)}
 }
 
-func (r *Robot) lock(grantID string) func() {
-	m, _ := r.locks.LoadOrStore(grantID, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
+// keyLocks 是按 grant 的互斥锁表，引用计数归零时删除，表的大小随并发中的 grant 数而不是历史 grant 数增长（KTD15）。
+type keyLocks struct {
+	mu sync.Mutex
+	m  map[string]*keyLock
 }
+
+type keyLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+func (k *keyLocks) lock(id string) func() {
+	k.mu.Lock()
+	l := k.m[id]
+	if l == nil {
+		l = &keyLock{}
+		k.m[id] = l
+	}
+	l.refs++
+	k.mu.Unlock()
+	l.mu.Lock()
+	return func() {
+		l.mu.Unlock()
+		k.mu.Lock()
+		if l.refs--; l.refs == 0 {
+			delete(k.m, id)
+		}
+		k.mu.Unlock()
+	}
+}
+
+func (k *keyLocks) size() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return len(k.m)
+}
+
+func (r *Robot) lock(grantID string) func() { return r.locks.lock(grantID) }
 
 func (r *Robot) warn(format string, args ...any) {
 	if r.log != nil {
@@ -104,35 +155,52 @@ func (r *Robot) warn(format string, args ...any) {
 // VKName 返回 grant 对应的确定性 VK 名称。
 func VKName(grantID string) string { return "jev-grant-" + grantID }
 
-// NewGrant 是审批通过时创建的 grant。
+// Key 的种类（计划 003 的 KTD5）。
+const (
+	KindDefault = "default"
+	KindApplied = "applied"
+)
+
+// NewGrant 是要签发的 grant：自动开通的默认 Key，或审批通过所得的 Key。
 type NewGrant struct {
-	ID                    string
+	ID   string
+	Kind string
+	// 来源：v0.2 的申请（ApplicationID）、v0.3 的审批申请（ApprovalRequestID）或被换发的旧 Key（RotatedFrom）。
+	// 申请所得的 Key 至少要有一个来源（数据库约束）。
 	ApplicationID         string
+	ApprovalRequestID     string
+	RotatedFrom           string
 	PrincipalID           string
 	DepartmentID          string
 	Models                []string
 	BudgetPolicy          string
 	AllowStrategyOverride bool
 	ExpiresAt             time.Time
-	LimitMicros           int64
+	// LimitMicros 为 nil 表示授权账户不设上限：每日额度是按人封顶的唯一手段。
+	LimitMicros *int64
 }
 
-// EnqueueIssue 在调用方（审批）事务中创建 grant（issuing）、预算账户与 issue_vk outbox 任务（KTD12）。
-// grant 的 UNIQUE(application_id) 保证同一申请至多一个 grant。
+// EnqueueIssue 在调用方事务中创建 grant（issuing）、预算账户与 issue_vk outbox 任务（KTD12）。
+// grant 的 UNIQUE(application_id)、UNIQUE(approval_request_id) 与“每人最多一个存活的默认 Key”的部分唯一索引
+// 保证同一来源至多一个 grant。
 func EnqueueIssue(ctx context.Context, tx *sql.Tx, g NewGrant, now time.Time) error {
+	if g.Kind == "" {
+		g.Kind = KindApplied
+	}
 	models, _ := json.Marshal(g.Models)
 	ms := store.Millis(now)
 	override := 0
 	if g.AllowStrategyOverride {
 		override = 1
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO grants (id, application_id, principal_id, department_id, models_json, budget_policy,
-		allow_strategy_override, status, expires_at, vk_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'issuing', ?, ?, ?, ?)`,
-		g.ID, g.ApplicationID, g.PrincipalID, g.DepartmentID, string(models), g.BudgetPolicy, override, store.Millis(g.ExpiresAt), VKName(g.ID), ms, ms); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO grants (id, kind, application_id, approval_request_id, rotated_from, principal_id, department_id,
+		models_json, budget_policy, allow_strategy_override, status, expires_at, vk_name, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'issuing', ?, ?, ?, ?)`,
+		g.ID, g.Kind, nullStr(g.ApplicationID), nullStr(g.ApprovalRequestID), nullStr(g.RotatedFrom), g.PrincipalID, g.DepartmentID,
+		string(models), g.BudgetPolicy, override, store.Millis(g.ExpiresAt), VKName(g.ID), ms, ms); err != nil {
 		return err
 	}
-	limit := g.LimitMicros
-	if err := ledger.CreateGrantAccount(ctx, tx, g.ID, &limit, ms); err != nil {
+	if err := ledger.CreateGrantAccount(ctx, tx, g.ID, g.LimitMicros, ms); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO outbox (id, kind, grant_id, status, next_attempt_at, created_at, updated_at)
@@ -140,9 +208,17 @@ func EnqueueIssue(ctx context.Context, tx *sql.Tx, g NewGrant, now time.Time) er
 	return err
 }
 
+func nullStr(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
 // spec 由 grant 计算期望的 VK 配置：按 provider 分组的 allowed_models、到期时间、预算熔断值、metadata，
-// 并显式关闭内容日志（KTD4、KTD20）。
-func (r *Robot) spec(g store.GrantInfo, limitMicros int64, teamID string, active bool) bifrostadmin.VKSpec {
+// 并显式关闭内容日志（KTD4、KTD20）。熔断值：有上限的 grant 为 2 × 上限 + 余量，周期不短于最长有效期；
+// 不设上限的 grant 为每天的熔断值，按 1d 重置（计划 003 的 KTD5）。
+func (r *Robot) spec(g store.GrantInfo, limitMicros *int64, teamID string, active bool) bifrostadmin.VKSpec {
 	byProvider := map[string][]string{}
 	for _, id := range g.Models {
 		provider, name, ok := strings.Cut(id, "/")
@@ -161,29 +237,41 @@ func (r *Robot) spec(g store.GrantInfo, limitMicros int64, teamID string, active
 		sort.Strings(names)
 		pcs = append(pcs, bifrostadmin.ProviderConfig{Provider: p, Weight: 1, AllowedModels: names, KeyIDs: []string{"*"}})
 	}
-	breaker := float64(2*limitMicros+r.cfg.BreakerHeadroomMicros) / 1e6
+	budget := bifrostadmin.Budget{MaxLimit: float64(r.cfg.DailyBreakerMicros) / 1e6, ResetDuration: "1d"}
+	if limitMicros != nil {
+		budget = bifrostadmin.Budget{MaxLimit: float64(2**limitMicros+r.cfg.BreakerHeadroomMicros) / 1e6, ResetDuration: r.cfg.BreakerResetDuration}
+	}
+	meta := map[string]string{"jev.grant_id": g.ID, "jev.kind": g.Kind, "jev.department": g.DepartmentID}
+	if g.ApplicationID != "" {
+		meta["jev.application_id"] = g.ApplicationID
+	}
+	if g.ApprovalRequestID != "" {
+		meta["jev.approval_request_id"] = g.ApprovalRequestID
+	}
 	return bifrostadmin.VKSpec{
-		Name:            VKName(g.ID),
-		Description:     "issued by jev robot",
-		IsActive:        active,
-		ExpiresAt:       g.ExpiresAt.UTC().Truncate(time.Second),
-		TeamID:          teamID,
-		ProviderConfigs: pcs,
-		Budgets:         []bifrostadmin.Budget{{MaxLimit: breaker, ResetDuration: r.cfg.BreakerResetDuration}},
-		Metadata: map[string]string{
-			"jev.grant_id": g.ID, "jev.application_id": g.ApplicationID, "jev.department": g.DepartmentID,
-		},
+		Name:                  VKName(g.ID),
+		Description:           "issued by jev robot",
+		IsActive:              active,
+		ExpiresAt:             g.ExpiresAt.UTC().Truncate(time.Second),
+		TeamID:                teamID,
+		ProviderConfigs:       pcs,
+		Budgets:               []bifrostadmin.Budget{budget},
+		Metadata:              meta,
 		DisableContentLogging: true,
 	}
 }
 
-func (r *Robot) limit(ctx context.Context, grantID string) (int64, error) {
+// limit 返回 grant 账户的上限（nil 表示不设上限）。
+func (r *Robot) limit(ctx context.Context, grantID string) (*int64, error) {
 	var limit sql.NullInt64
 	err := r.st.R.QueryRowContext(ctx, `SELECT limit_micros FROM budget_accounts WHERE id = ?`, ledger.GrantAccountID(grantID)).Scan(&limit)
 	if err != nil {
-		return 0, fmt.Errorf("grant %s budget account: %w", grantID, err)
+		return nil, fmt.Errorf("grant %s budget account: %w", grantID, err)
 	}
-	return limit.Int64, nil
+	if !limit.Valid {
+		return nil, nil
+	}
+	return &limit.Int64, nil
 }
 
 // audit 在独立事务中写一行机器人审计（用于没有伴随本地状态变更的 Bifrost 步骤）。
@@ -196,10 +284,11 @@ func (r *Robot) audit(ctx context.Context, e store.AuditEntry) {
 	}
 }
 
-// ProcessOutbox 执行到期的 outbox 任务；失败的任务按指数退避重排。
+// ProcessOutbox 执行到期的 outbox 任务；失败的任务按指数退避重排。每个任务先认领再处理：
+// 后台循环与同步的 IssueNow / RevokeNow 不会同时处理同一个任务（KTD15，修复撤销后重复写“VK 已停用”审计）。
 func (r *Robot) ProcessOutbox(ctx context.Context) (int, error) {
 	rows, err := r.st.R.QueryContext(ctx, `SELECT id, kind, grant_id, attempts FROM outbox WHERE status = 'pending' AND next_attempt_at <= ?
-		ORDER BY created_at LIMIT 50`, store.Millis(r.now()))
+		AND (claim_token IS NULL OR claimed_at <= ?) ORDER BY created_at LIMIT 50`, store.Millis(r.now()), store.Millis(r.now().Add(-r.cfg.OutboxLease)))
 	if err != nil {
 		return 0, err
 	}
@@ -216,6 +305,10 @@ func (r *Robot) ProcessOutbox(ctx context.Context) (int, error) {
 		}
 		items = append(items, it)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
+	}
 	rows.Close()
 	done := 0
 	for _, it := range items {
@@ -230,8 +323,8 @@ func (r *Robot) ProcessOutbox(ctx context.Context) (int, error) {
 func (r *Robot) IssueNow(ctx context.Context, grantID string) error {
 	var id string
 	var attempts int
-	err := r.st.R.QueryRowContext(ctx, `SELECT id, attempts FROM outbox WHERE kind = 'issue_vk' AND grant_id = ? AND status = 'pending'`, grantID).
-		Scan(&id, &attempts)
+	err := r.st.R.QueryRowContext(ctx, `SELECT id, attempts FROM outbox WHERE kind = 'issue_vk' AND grant_id = ? AND status = 'pending'
+		AND (claim_token IS NULL OR claimed_at <= ?)`, grantID, store.Millis(r.now().Add(-r.cfg.OutboxLease))).Scan(&id, &attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -245,8 +338,8 @@ func (r *Robot) IssueNow(ctx context.Context, grantID string) error {
 func (r *Robot) RevokeNow(ctx context.Context, grantID string) error {
 	var id string
 	var attempts int
-	err := r.st.R.QueryRowContext(ctx, `SELECT id, attempts FROM outbox WHERE kind = 'revoke_vk' AND grant_id = ? AND status = 'pending'`, grantID).
-		Scan(&id, &attempts)
+	err := r.st.R.QueryRowContext(ctx, `SELECT id, attempts FROM outbox WHERE kind = 'revoke_vk' AND grant_id = ? AND status = 'pending'
+		AND (claim_token IS NULL OR claimed_at <= ?)`, grantID, store.Millis(r.now().Add(-r.cfg.OutboxLease))).Scan(&id, &attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -256,8 +349,32 @@ func (r *Robot) RevokeNow(ctx context.Context, grantID string) error {
 	return r.runItem(ctx, id, "revoke_vk", grantID, attempts)
 }
 
+// claim 以条件更新认领 outbox 任务：只有未被认领或认领已过租约的待处理任务才能被认领。返回认领令牌，空表示没认领到。
+func (r *Robot) claim(ctx context.Context, id string) (string, error) {
+	token := store.NewID()
+	now := r.now()
+	res, err := r.st.W.ExecContext(ctx, `UPDATE outbox SET claim_token = ?, claimed_at = ?, updated_at = ?
+		WHERE id = ? AND status = 'pending' AND (claim_token IS NULL OR claimed_at <= ?)`,
+		token, store.Millis(now), store.Millis(now), id, store.Millis(now.Add(-r.cfg.OutboxLease)))
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return "", nil
+	}
+	return token, nil
+}
+
+// runItem 认领并执行一个 outbox 任务；任务正被别人处理时直接返回（不算失败）。
+// 完成与重排只更新自己认领的行，并释放认领。
 func (r *Robot) runItem(ctx context.Context, id, kind, grantID string, attempts int) error {
-	var err error
+	token, err := r.claim(ctx, id)
+	if err != nil {
+		return err
+	}
+	if token == "" {
+		return nil
+	}
 	switch kind {
 	case "issue_vk":
 		err = r.issue(ctx, grantID)
@@ -267,9 +384,11 @@ func (r *Robot) runItem(ctx context.Context, id, kind, grantID string, attempts 
 		err = fmt.Errorf("unknown outbox kind %q", kind)
 	}
 	now := r.now()
+	// 任务结束后的状态写回不受调用方 context 取消的影响，否则认领会一直挂到租约过期。
+	wctx := context.WithoutCancel(ctx)
 	if err == nil {
-		_, uerr := r.st.W.ExecContext(ctx, `UPDATE outbox SET status = 'done', attempts = attempts + 1, last_error = NULL, updated_at = ?
-			WHERE id = ? AND status = 'pending'`, store.Millis(now), id)
+		_, uerr := r.st.W.ExecContext(wctx, `UPDATE outbox SET status = 'done', attempts = attempts + 1, last_error = NULL, claim_token = NULL,
+			claimed_at = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND claim_token = ?`, store.Millis(now), id, token)
 		return uerr
 	}
 	backoff := time.Second << min(attempts, 16)
@@ -280,15 +399,16 @@ func (r *Robot) runItem(ctx context.Context, id, kind, grantID string, attempts 
 	if len(msg) > 500 {
 		msg = msg[:500]
 	}
-	if _, uerr := r.st.W.ExecContext(ctx, `UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ?, last_error = ?, updated_at = ?
-		WHERE id = ? AND status = 'pending'`, store.Millis(now.Add(backoff)), msg, store.Millis(now), id); uerr != nil {
+	if _, uerr := r.st.W.ExecContext(wctx, `UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ?, last_error = ?, claim_token = NULL,
+		claimed_at = NULL, updated_at = ? WHERE id = ? AND status = 'pending' AND claim_token = ?`, store.Millis(now.Add(backoff)), msg, store.Millis(now), id, token); uerr != nil {
 		r.warn("reschedule outbox %s: %v", id, uerr)
 	}
 	r.warn("%s for grant %s failed (attempt %d): %v", kind, grantID, attempts+1, err)
 	return err
 }
 
-// Run 周期处理 outbox，并按 SweepInterval 执行到期与漂移清扫，直到 ctx 结束；先完整运行一次（KTD23）。
+// Run 周期处理 outbox，并按 SweepInterval 依次执行“到期 → 自动开通与回收 → 处理队列 → 漂移清扫”，直到 ctx 结束；
+// 先完整运行一次（KTD23）。先处理队列再查漂移：正常到期与撤销的 Key 由队列停用，不会被误报为漂移（KTD15）。
 func (r *Robot) Run(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 2 * time.Second
@@ -297,17 +417,23 @@ func (r *Robot) Run(ctx context.Context, interval time.Duration) {
 	defer t.Stop()
 	var lastSweep time.Time
 	for {
-		if time.Since(lastSweep) >= r.cfg.SweepInterval {
+		sweep := time.Since(lastSweep) >= r.cfg.SweepInterval
+		if sweep {
 			lastSweep = time.Now()
 			if _, err := r.ExpireGrants(ctx); err != nil && ctx.Err() == nil {
 				r.warn("expire grants: %v", err)
 			}
-			if _, err := r.DriftSweep(ctx); err != nil && ctx.Err() == nil {
-				r.warn("drift sweep: %v", err)
+			if _, err := r.Provision(ctx); err != nil && ctx.Err() == nil {
+				r.warn("provision: %v", err)
 			}
 		}
 		if _, err := r.ProcessOutbox(ctx); err != nil && ctx.Err() == nil {
 			r.warn("process outbox: %v", err)
+		}
+		if sweep {
+			if _, err := r.DriftSweep(ctx); err != nil && ctx.Err() == nil {
+				r.warn("drift sweep: %v", err)
+			}
 		}
 		select {
 		case <-ctx.Done():

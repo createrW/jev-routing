@@ -156,7 +156,8 @@ func TestL1ClosedLoop(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(key, "sk-bf-") {
 		t.Fatalf("reveal: %d %v", code, revealed)
 	}
-	if code, _ := api("alice", "POST", "/grants/"+grantID+"/reveal", nil); code != 410 {
+	// 查看可以重复（计划 003 的 KTD6）。
+	if code, again := api("alice", "POST", "/grants/"+grantID+"/reveal", nil); code != 200 || again["key"] != key {
 		t.Fatalf("second reveal: %d", code)
 	}
 

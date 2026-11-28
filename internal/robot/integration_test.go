@@ -75,8 +75,8 @@ func (e *itEnv) approve(models []string, limit int64) string {
 			VALUES (?, 'alice', 'platform', '[]', ?, 86400, 'downgrade', 'test', 'approved', 0, 0)`, app, limit); err != nil {
 			return err
 		}
-		return EnqueueIssue(e.ctx, tx, NewGrant{ID: gid, ApplicationID: app, PrincipalID: "alice", DepartmentID: "platform",
-			Models: models, BudgetPolicy: "downgrade", ExpiresAt: now.Add(24 * time.Hour), LimitMicros: limit}, now)
+		return EnqueueIssue(e.ctx, tx, NewGrant{ID: gid, Kind: KindApplied, ApplicationID: app, PrincipalID: "alice", DepartmentID: "platform",
+			Models: models, BudgetPolicy: "downgrade", ExpiresAt: now.Add(24 * time.Hour), LimitMicros: &limit}, now)
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -149,7 +149,8 @@ func TestIntegrationIssueRevealCallRevoke(t *testing.T) {
 	if err != nil || vk.TeamID == nil || *vk.TeamID != team {
 		t.Fatalf("VK team = %v, department team = %q (%v)", vk.TeamID, team, err)
 	}
-	if !bifrostadmin.Matches(vk, e.r.spec(g, 2_000_000, team, true)) {
+	limit := int64(2_000_000)
+	if !bifrostadmin.Matches(vk, e.r.spec(g, &limit, team, true)) {
 		t.Fatal("issued VK must match the grant spec as read back from Bifrost (adoption relies on it)")
 	}
 
@@ -163,7 +164,8 @@ func TestIntegrationIssueRevealCallRevoke(t *testing.T) {
 	if !strings.HasPrefix(key, "sk-bf-") || hash != hex.EncodeToString(sum[:]) || !strings.HasPrefix(key, g.KeyPrefix) {
 		t.Fatalf("revealed key does not match the recorded hash/prefix")
 	}
-	if _, err := e.r.Reveal(e.ctx, gid, "alice"); !errors.Is(err, ErrAlreadyRevealed) {
+	// 查看可以重复（计划 003 的 KTD6），每次都拿到同一个 Key。
+	if again, err := e.r.Reveal(e.ctx, gid, "alice"); err != nil || again != key {
 		t.Fatalf("second reveal: %v", err)
 	}
 

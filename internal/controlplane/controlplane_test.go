@@ -462,11 +462,12 @@ func TestRevealAndRevoke(t *testing.T) {
 	if code != 200 || !strings.HasPrefix(key, "sk-bf-") || h.Get("Cache-Control") != "no-store" {
 		t.Fatalf("reveal: %d %v %v", code, rv, h)
 	}
-	if code, out, _ := c.call("alice", "POST", "/grants/"+gid+"/reveal", nil); code != 410 || errCode(out) != "already_revealed" {
+	// 查看可以重复，每次都拿到同一个 Key（计划 003 的 KTD6）。
+	if code, out, _ := c.call("alice", "POST", "/grants/"+gid+"/reveal", nil); code != 200 || out["key"] != key {
 		t.Fatalf("second reveal: %d %v", code, out)
 	}
 	_, g, _ := c.call("alice", "GET", "/grants/"+gid, nil)
-	if g["reveal_state"] != "revealed" || g["key_prefix"] != key[:12] || g["budget"].(map[string]any)["remaining_micros"] != float64(2_000_000) {
+	if g["key_prefix"] != key[:12] || g["budget"].(map[string]any)["remaining_micros"] != float64(2_000_000) {
 		t.Fatalf("grant after reveal: %v", g)
 	}
 	if code, _, _ := c.call("olivia", "GET", "/grants/"+gid, nil); code != 200 {

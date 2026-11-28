@@ -23,14 +23,14 @@ type Config struct {
 	ApproverToken  string
 	// TraceToken 读取请求详情（含路由细节）用的 token：路由细节只对开发人员与平台管理员可见（计划 003 的 KTD10）。
 	// 为空时用 ApplicantToken（此时读不到路由细节，校验会报告缺失）。
-	TraceToken string
-	Strategies []string
-	Models         []string // 评测 grant 的模型范围
-	BudgetMicros   int64
-	MaxTokens      int
-	SettleTimeout  time.Duration
-	HTTP           *http.Client
-	Now            func() time.Time
+	TraceToken    string
+	Strategies    []string
+	Models        []string // 评测 grant 的模型范围
+	BudgetMicros  int64
+	MaxTokens     int
+	SettleTimeout time.Duration
+	HTTP          *http.Client
+	Now           func() time.Time
 	// Progress 在每个请求之后被调用（可为 nil）。
 	Progress func(done, total int)
 }

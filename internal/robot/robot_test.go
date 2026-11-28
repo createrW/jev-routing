@@ -170,9 +170,9 @@ func (e *env) approve(limit int64) string {
 			VALUES (?, 'alice', 'platform', '["mockllm/cheap-mini","mockllm/std-plus"]', ?, 86400, 'downgrade', 'test', 'approved', 0, 0)`, app, limit); err != nil {
 			return err
 		}
-		return EnqueueIssue(e.ctx, tx, NewGrant{ID: gid, ApplicationID: app, PrincipalID: "alice", DepartmentID: "platform",
+		return EnqueueIssue(e.ctx, tx, NewGrant{ID: gid, Kind: KindApplied, ApplicationID: app, PrincipalID: "alice", DepartmentID: "platform",
 			Models: []string{"mockllm/cheap-mini", "mockllm/std-plus"}, BudgetPolicy: "downgrade",
-			ExpiresAt: e.clock.Now().Add(24 * time.Hour), LimitMicros: limit}, e.clock.Now())
+			ExpiresAt: e.clock.Now().Add(24 * time.Hour), LimitMicros: &limit}, e.clock.Now())
 	})
 	if err != nil {
 		e.t.Fatal(err)
@@ -397,25 +397,27 @@ func TestRevokedWhileIssuingDeactivatesCreatedVK(t *testing.T) {
 	}
 }
 
-func TestRevealProtocol(t *testing.T) {
+// 查看 Key（计划 003 的 KTD6）：只有所有者能看、次数不限、每次审计、按人限频、Bifrost 不可读时失败并审计。
+func TestRevealIsRepeatableForTheOwnerOnly(t *testing.T) {
 	e := newEnv(t)
 	gid := e.approve(1_000_000)
 	if err := e.r.IssueNow(e.ctx, gid); err != nil {
 		t.Fatal(err)
 	}
+	// 其他人（包括 AI 管理员）看不到别人的 Key，也看不出它是否存在。
 	if _, err := e.r.Reveal(e.ctx, gid, "olivia"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("non-applicant reveal: %v", err)
+		t.Fatalf("non-owner reveal: %v", err)
 	}
 	e.admin.getErr = errors.New("bifrost down")
 	if _, err := e.r.Reveal(e.ctx, gid, "alice"); err == nil {
 		t.Fatal("reveal must fail while Bifrost is unreadable")
 	}
-	var state string
-	e.st.R.QueryRow(`SELECT reveal_state FROM grants WHERE id = ?`, gid).Scan(&state)
-	if state != "unrevealed" {
-		t.Fatalf("failed reveal must roll back the claim, state = %s", state)
-	}
 	e.admin.getErr = nil
+	first, err := e.r.Reveal(e.ctx, gid, "alice")
+	if err != nil || !strings.HasPrefix(first, "sk-bf-") {
+		t.Fatalf("first reveal = %q %v", first, err)
+	}
+	// 并发与重复查看都拿到同一个明文。
 	var wg sync.WaitGroup
 	results := make([]error, 5)
 	values := make([]string, 5)
@@ -427,34 +429,47 @@ func TestRevealProtocol(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	ok := 0
 	for i, err := range results {
-		switch {
-		case err == nil:
-			ok++
-			if !strings.HasPrefix(values[i], "sk-bf-") {
-				t.Fatalf("revealed value = %q", values[i])
-			}
-		case errors.Is(err, ErrRevealInProgress) || errors.Is(err, ErrAlreadyRevealed):
-		default:
-			t.Fatalf("unexpected reveal error: %v", err)
+		if err != nil || values[i] != first {
+			t.Fatalf("concurrent reveal %d = %q %v", i, values[i], err)
 		}
-	}
-	if ok != 1 {
-		t.Fatalf("%d concurrent reveals succeeded, want exactly 1", ok)
-	}
-	if _, err := e.r.Reveal(e.ctx, gid, "alice"); !errors.Is(err, ErrAlreadyRevealed) {
-		t.Fatalf("second reveal: %v", err)
 	}
 	var leaks int
 	e.st.R.QueryRow(`SELECT count(*) FROM audit_log WHERE coalesce(details_json, '') LIKE '%sk-bf-%' OR coalesce(reason, '') LIKE '%sk-bf-%'`).Scan(&leaks)
 	if leaks != 0 {
 		t.Fatalf("audit contains key material")
 	}
-	if acts := strings.Join(e.auditActions(gid), " "); !strings.Contains(acts, "grant.reveal/ok") || !strings.Contains(acts, "grant.reveal/failed") {
-		t.Fatalf("audit = %s", acts)
+	acts := e.auditActions(gid)
+	ok := 0
+	for _, a := range acts {
+		if a == "grant.reveal/ok" {
+			ok++
+		}
 	}
-	// grant 非 active 或申请人已 inactive 时拒绝。
+	if ok != 6 || !strings.Contains(strings.Join(acts, " "), "grant.reveal/failed") {
+		t.Fatalf("audit = %v, want 6 successful reveals and one failure", acts)
+	}
+	hist, err := e.r.RevealHistories(e.ctx, []string{gid})
+	if err != nil || hist[gid].Count7d != 6 || hist[gid].LastRevealedAt == nil {
+		t.Fatalf("reveal history = %+v err %v", hist, err)
+	}
+	// 每人每分钟最多 10 次（失败的那一次也计数）：第 9 次之后被限频，带等待时间，并写 denied 审计。
+	var limited *RevealLimitedError
+	for i := 0; i < 5 && limited == nil; i++ {
+		_, err = e.r.Reveal(e.ctx, gid, "alice")
+		errors.As(err, &limited)
+	}
+	if limited == nil || limited.RetryAfter < time.Second {
+		t.Fatalf("expected the reveal rate limit, last err = %v", err)
+	}
+	if acts := strings.Join(e.auditActions(gid), " "); !strings.Contains(acts, "grant.reveal/"+store.AuditDenied) {
+		t.Fatalf("a rate-limited reveal must be audited: %s", acts)
+	}
+	e.clock.Add(time.Minute)
+	if _, err := e.r.Reveal(e.ctx, gid, "alice"); err != nil {
+		t.Fatalf("reveal after the window: %v", err)
+	}
+	// grant 非 active 或所有者已离开组织时拒绝。
 	g2 := e.approve(1_000_000)
 	if _, err := e.r.Reveal(e.ctx, g2, "alice"); !errors.Is(err, ErrGrantNotActive) {
 		t.Fatalf("reveal of an issuing grant: %v", err)
@@ -462,7 +477,7 @@ func TestRevealProtocol(t *testing.T) {
 	e.r.IssueNow(e.ctx, g2)
 	e.st.SyncDirectory(e.ctx, []store.Department{{ID: "platform"}}, nil, []store.Principal{{ID: "olivia", Role: "ai_admin"}})
 	if _, err := e.r.Reveal(e.ctx, g2, "alice"); !errors.Is(err, store.ErrNotFound) {
-		t.Fatalf("reveal by an inactive applicant: %v", err)
+		t.Fatalf("reveal by an owner who left: %v", err)
 	}
 }
 
@@ -515,24 +530,6 @@ func TestExpiryAndDriftSweeps(t *testing.T) {
 	}
 	if acts := strings.Join(e.auditActions(gid), " "); !strings.Contains(acts, "robot.expire/ok") || !strings.Contains(acts, "robot.drift.vk_deactivated/ok") {
 		t.Fatalf("audit = %s", acts)
-	}
-}
-
-// 拒绝类领取的 denied 审计必须落库，不能随事务回滚丢失。
-func TestRevealDeniedAuditPersists(t *testing.T) {
-	e := newEnv(t)
-	gid := e.approve(1_000_000)
-	if err := e.r.IssueNow(e.ctx, gid); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.r.Reveal(e.ctx, gid, "alice"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.r.Reveal(e.ctx, gid, "alice"); !errors.Is(err, ErrAlreadyRevealed) {
-		t.Fatalf("second reveal: %v", err)
-	}
-	if acts := strings.Join(e.auditActions(gid), " "); !strings.Contains(acts, "grant.reveal/"+store.AuditDenied) {
-		t.Fatalf("denied reveal must be audited: %s", acts)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -147,23 +148,23 @@ func (s *Server) getGrant(w http.ResponseWriter, r *http.Request, p store.Princi
 	writeJSON(w, http.StatusOK, v)
 }
 
-// revealGrant 只允许申请人本人领取一次；响应不进入任何日志，明文只经内存（KTD12）。
+// revealGrant 让 Key 的所有者查看自己的 Key，次数不限（计划 003 的 KTD6）：只给所有者、每次审计、按人限频；
+// 明文只经内存，不进日志与幂等存储（路由注册时排除了幂等），响应带 no-store。
 func (s *Server) revealGrant(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	id := r.PathValue("id")
 	key, err := s.d.Robot.Reveal(r.Context(), id, p.ID)
+	var limited *robot.RevealLimitedError
 	switch {
 	case err == nil:
 	case errors.Is(err, store.ErrNotFound):
 		s.fail(w, r, errNotFound)
 		return
-	case errors.Is(err, robot.ErrAlreadyRevealed):
-		s.fail(w, r, errf(http.StatusGone, "already_revealed", "the key has already been revealed; ask ops to revoke it and apply again if it was lost"))
-		return
-	case errors.Is(err, robot.ErrRevealInProgress):
-		s.fail(w, r, errf(http.StatusConflict, "reveal_in_progress", "another reveal of this key is in progress"))
+	case errors.As(err, &limited):
+		w.Header().Set("Retry-After", strconv.Itoa(int(limited.RetryAfter.Seconds())))
+		s.fail(w, r, errf(http.StatusTooManyRequests, "rate_limited", "too many key reveals; retry in %d seconds", int(limited.RetryAfter.Seconds())))
 		return
 	case errors.Is(err, robot.ErrGrantNotActive):
-		s.fail(w, r, errf(http.StatusConflict, "grant_not_active", "the grant is not active"))
+		s.fail(w, r, errf(http.StatusConflict, "grant_not_active", "the key is not active"))
 		return
 	default:
 		s.warn("reveal of grant %s failed: %v", id, err)
@@ -203,41 +204,6 @@ func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request, p store.Pri
 		if err := s.d.Robot.RevokeNow(r.Context(), id); err != nil {
 			s.warn("synchronous VK deactivation for grant %s failed, the robot will retry: %v", id, err)
 		}
-	}
-	g, err := s.loadGrant(r.Context(), id, p)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"grant": g, "changed": changed})
-}
-
-type resetRevealReq struct {
-	Reason string `json:"reason"`
-}
-
-// resetReveal 由运维重置领取状态（带审计），申请人可以再领取一次同一个 Key（KTD12）。
-func (s *Server) resetReveal(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	var req resetRevealReq
-	if err := decode(r, &req); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	req.Reason = strings.TrimSpace(req.Reason)
-	if n := utf8.RuneCountInString(req.Reason); n == 0 || n > maxCommentChars {
-		s.fail(w, r, errf(http.StatusBadRequest, "invalid_request", "reason is required (at most %d characters)", maxCommentChars))
-		return
-	}
-	id := r.PathValue("id")
-	changed, err := s.d.Robot.ResetReveal(r.Context(), id, robot.Actor{Kind: store.ActorPrincipal, ID: p.ID}, req.Reason)
-	switch {
-	case err == nil:
-	case errors.Is(err, robot.ErrGrantNotActive):
-		s.fail(w, r, errf(http.StatusConflict, "grant_not_active", "only the reveal state of an active grant can be reset"))
-		return
-	default:
-		s.fail(w, r, err)
-		return
 	}
 	g, err := s.loadGrant(r.Context(), id, p)
 	if err != nil {

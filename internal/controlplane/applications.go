@@ -350,9 +350,10 @@ func (s *Server) approveApplication(w http.ResponseWriter, r *http.Request, p st
 			return err
 		}
 		grantID = store.NewID()
-		if err := robot.EnqueueIssue(r.Context(), tx, robot.NewGrant{ID: grantID, ApplicationID: id, PrincipalID: app.ApplicantID,
+		limit := app.BudgetMicros
+		if err := robot.EnqueueIssue(r.Context(), tx, robot.NewGrant{ID: grantID, Kind: robot.KindApplied, ApplicationID: id, PrincipalID: app.ApplicantID,
 			DepartmentID: app.DepartmentID, Models: app.Models, BudgetPolicy: app.BudgetPolicy, AllowStrategyOverride: app.StrategyOverride,
-			ExpiresAt: now.Add(time.Duration(app.ValiditySeconds) * time.Second), LimitMicros: app.BudgetMicros}, now); err != nil {
+			ExpiresAt: now.Add(time.Duration(app.ValiditySeconds) * time.Second), LimitMicros: &limit}, now); err != nil {
 			return err
 		}
 		newlyApproved = true

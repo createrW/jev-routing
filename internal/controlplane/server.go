@@ -37,7 +37,6 @@ type Robot interface {
 	RevokeNow(ctx context.Context, grantID string) error
 	RequestRevocation(ctx context.Context, grantID string, actor robot.Actor, reason string) (bool, error)
 	Reveal(ctx context.Context, grantID, principalID string) (string, error)
-	ResetReveal(ctx context.Context, grantID string, actor robot.Actor, reason string) (bool, error)
 }
 
 // Reconciler 是控制面手动触发对账所需的能力。
@@ -95,7 +94,6 @@ func New(d Deps) *Server {
 	s.route("POST", "/grants/{id}/revoke", opsRoles, s.revokeGrant)
 	s.route("GET", "/requests", everyone, s.listRequests)
 	s.route("GET", "/requests/{id}", everyone, s.getRequest)
-	s.route("POST", "/grants/{id}/reset-reveal", opsRoles, s.resetReveal)
 	s.route("GET", "/costs/departments", costRoles, s.departmentCosts)
 	s.route("GET", "/reconciliation", opsRoles, s.listReconciliation)
 	s.route("POST", "/reconciliation/run", opsRoles, s.runReconciliation)

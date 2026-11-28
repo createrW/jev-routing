@@ -107,9 +107,19 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	ok := false
 	defer func() {
 		if !ok {
+			// 启动中途失败：关闭已经启动的组件（嵌入式 Bifrost 在 Boot 时就启动了后台任务），再关闭 store 与实例锁（KTD15）。
+			if a.Gateway != nil {
+				sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = a.Gateway.Shutdown(sctx)
+				cancel()
+			}
 			a.close()
 		}
 	}()
+	defaultModels, err := resolveDefaultModels(cfg, reg)
+	if err != nil {
+		return nil, err
+	}
 	sync, err := syncDirectory(ctx, st, cfg)
 	if err != nil {
 		return nil, err
@@ -156,7 +166,15 @@ func Build(ctx context.Context, o Options) (*App, error) {
 			bifrostboot.EnvAdminUser, bifrostboot.EnvAdminPassword)
 	}
 	admin := bifrostadmin.New(a.loopbackURL(), adminUser, adminPass)
-	a.Robot = robot.New(st, admin, nil, robot.Config{}, o.Logger)
+	// 默认 Key 与申请所得的 Key 不设上限，Bifrost 侧的熔断按天重置：3 × (基础额度 + 单日增加额上限) + 余量，
+	// 因为 Bifrost 的重置时刻与企业日界不对齐（计划 003 的 KTD5）。
+	const breakerHeadroom = 1_000_000
+	a.Robot = robot.New(st, admin, nil, robot.Config{
+		BreakerHeadroomMicros: breakerHeadroom,
+		DailyBreakerMicros:    3*(cfg.Quota.DailyBaseMicroUSD+cfg.Quota.MaxExtraPerDayMicroUSD) + breakerHeadroom,
+		Provision: robot.ProvisionConfig{DefaultModels: defaultModels, DefaultValidity: cfg.Provisioning.DefaultKeyValidity.D(),
+			BudgetPolicy: cfg.Provisioning.DefaultBudgetPolicy},
+	}, o.Logger)
 	rc := cfg.Reconcile
 	grace := rc.GracePeriod.D()
 	a.Reconciler = reconcile.New(st, a.Ledger, admin, nil, reconcile.Config{Grace: grace,
@@ -181,6 +199,13 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	} else if n > 0 {
 		o.Logger.Info("startup expiry sweep: %d grants expired", n)
 	}
+	// 自动开通与回收只写数据库（签发由机器人的后台循环完成）：离开组织、被停用或换部门的人的 Key 在服务开始前就被撤销，
+	// 新加入的人在服务开始后几秒内拿到默认 Key（计划 003 的 KTD5、AE6）。
+	if rep, err := a.Robot.Provision(ctx); err != nil {
+		return nil, fmt.Errorf("startup provisioning: %w", err)
+	} else if len(rep.Issued)+len(rep.Revoked) > 0 {
+		o.Logger.Info("startup provisioning: %d default key(s) queued, %d key(s) revoked", len(rep.Issued), len(rep.Revoked))
+	}
 	// 只涉及账本的启动清扫：此时还没有在途请求，所有 held 预留都来自上一个进程。
 	rep, err := a.Reconciler.StartupSweep(ctx)
 	if err != nil {
@@ -191,6 +216,26 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	}
 	ok = true
 	return a, nil
+}
+
+// resolveDefaultModels 返回默认 Key 的模型范围：配置为空时取注册表中全部启用的模型；列出的模型必须已启用。
+func resolveDefaultModels(cfg *config.Config, reg *models.Registry) ([]string, error) {
+	if len(cfg.Provisioning.DefaultModels) == 0 {
+		var all []string
+		for _, m := range reg.Models() {
+			all = append(all, m.ID)
+		}
+		if len(all) == 0 {
+			return nil, fmt.Errorf("provisioning: the model registry has no enabled model for default keys")
+		}
+		return all, nil
+	}
+	for _, id := range cfg.Provisioning.DefaultModels {
+		if _, ok := reg.Get(id); !ok {
+			return nil, fmt.Errorf("provisioning.default_models: %q is not an enabled model in the registry", id)
+		}
+	}
+	return append([]string(nil), cfg.Provisioning.DefaultModels...), nil
 }
 
 // syncDirectory 把配置中的部门、团队与人员同步进数据库（目录变化写审计，计划 003 的 KTD14）。
