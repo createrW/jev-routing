@@ -3,11 +3,16 @@
 const TOKEN_KEY = "jev.principalToken";
 const BASE = "/jev/api/v1";
 
+// TIMEOUT_MS 是单个请求的超时：网关卡住时界面给出明确的错误，而不是一直“加载中”（计划 003 的 KTD15）。
+export const TIMEOUT_MS = 15000;
+
 export class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, retryAfter) {
     super(message);
     this.status = status;
     this.code = code;
+    // retryAfter 是 429 / 503 响应里 Retry-After 给出的秒数（没有时为 0）。
+    this.retryAfter = retryAfter || 0;
   }
 }
 
@@ -23,12 +28,16 @@ export function clearToken() {
   sessionStorage.removeItem(TOKEN_KEY);
 }
 
-// api 发送请求。写操作默认附带新的 Idempotency-Key（每次提交一个）；领取 Key 时传 { idempotent: false }。
+// api 发送请求。写操作默认附带新的 Idempotency-Key（每次提交一个）；查看 Key 时传 { idempotent: false }。
 export async function api(method, path, body, options = {}) {
   const headers = { Authorization: "Bearer " + getToken(), Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET" && options.idempotent !== false) headers["Idempotency-Key"] = crypto.randomUUID();
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), options.timeoutMs || TIMEOUT_MS) : null;
   let resp;
+  let data = null;
+  // 超时覆盖整个请求（含读取响应体）：响应头到了但响应体卡住时同样按超时处理。
   try {
     resp = await fetch(BASE + path, {
       method,
@@ -37,15 +46,19 @@ export async function api(method, path, body, options = {}) {
       credentials: "same-origin",
       cache: "no-store",
       referrerPolicy: "no-referrer",
+      signal: controller ? controller.signal : undefined,
     });
-  } catch {
+    try {
+      data = await resp.json();
+    } catch (e) {
+      if (e && e.name === "AbortError") throw e;
+      data = null; // 非 JSON 响应体（例如代理返回的错误页）
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new ApiError(0, "timeout", "请求超时，请稍后重试。");
     throw new ApiError(0, "network_error", "网络错误，请检查网关是否在运行后重试。");
-  }
-  let data = null;
-  try {
-    data = await resp.json();
-  } catch {
-    data = null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
   if (resp.status === 401) {
     clearToken();
@@ -53,7 +66,8 @@ export async function api(method, path, body, options = {}) {
   }
   if (!resp.ok) {
     const err = data && data.error ? data.error : {};
-    throw new ApiError(resp.status, err.code || "http_" + resp.status, err.message || resp.statusText || "请求失败");
+    const retry = resp.headers && typeof resp.headers.get === "function" ? Number(resp.headers.get("Retry-After")) || 0 : 0;
+    throw new ApiError(resp.status, err.code || "http_" + resp.status, err.message || resp.statusText || "请求失败", retry);
   }
   return data;
 }

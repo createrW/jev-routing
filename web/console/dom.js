@@ -1,7 +1,8 @@
 // 安全的 DOM 构造（KTD14）：只创建元素与文本节点，从不解析 HTML 字符串。
 // 所有来自 API 的字符串都作为文本节点插入；事件处理只能通过 props.on 注册，禁止 on* 属性。
 
-const SAFE_URL = /^(\/|#|https?:\/\/)/i;
+// 只允许站内路径、hash 路由与 http(s) 地址；“//evil.example”与“/\\evil.example”会被浏览器当成其他站点，一律拒绝（计划 003 的 KTD15）。
+export const SAFE_URL = /^(\/(?![\/\\])|#|https?:\/\/)/i;
 
 export function h(tag, props, ...children) {
   const el = document.createElement(tag);

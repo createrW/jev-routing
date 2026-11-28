@@ -43,12 +43,29 @@ test("excluded candidates are grouped by reason", () => {
   assert.deepEqual(vm.excludedByReason["不支持工具调用"], ["mockllm/x（request uses tools）"]);
 });
 
-test("attempts carry usage_state labels and Bifrost links only for operators", () => {
-  const eng = traceViewModel(detail, { role: "engineer" });
-  assert.deepEqual(eng.attempts.map((a) => a.usage), ["确定未计费", "provider 回报"]);
-  assert.equal(eng.attempts[1].logUrl, null);
-  const ops = traceViewModel(detail, { role: "ops" });
-  assert.equal(ops.attempts[1].logUrl, "/api/logs/x");
+// v0.3 起 Bifrost 日志链接由服务端按角色决定是否返回（计划 003 的 KTD10，Go 侧见 traces_filter_test.go）；
+// 控制台只显示服务端给出的链接，不再自己按角色判断。
+test("attempts carry usage_state labels and show the Bifrost link only when the server returns it", () => {
+  const withLink = traceViewModel(detail, { role: "ai_admin" });
+  assert.deepEqual(withLink.attempts.map((a) => a.usage), ["确定未计费", "provider 回报"]);
+  assert.equal(withLink.attempts[1].logUrl, "/api/logs/x");
+  const stripped = structuredClone(detail);
+  delete stripped.attempts[1].bifrost_log_url;
+  assert.equal(traceViewModel(stripped, { role: "employee" }).attempts[1].logUrl, null);
+});
+
+test("routing details are shown only when the server returns them; the explanation always is", () => {
+  const full = traceViewModel({ ...detail, trace: { ...detail.trace, explanation: { category: "served_by_fallback", title: "由备用模型完成", text: "首选模型失败，已由备用模型完成。" } } },
+    { role: "developer", capabilities: ["requests", "routing_detail"] });
+  assert.equal(full.showRouting, true);
+  assert.equal(full.canListAll, true);
+  assert.equal(full.explanation.title, "由备用模型完成");
+  const t = { ...detail.trace, explanation: { category: "normal", title: "正常完成", text: "按正常流程完成。" } };
+  for (const k of ["route_source", "route_reason", "desired_tier", "fallbacks", "strategy"]) delete t[k];
+  const plain = traceViewModel({ trace: t, reservation: detail.reservation, attempts: detail.attempts }, { role: "employee", capabilities: ["personal"] });
+  assert.equal(plain.showRouting, false);
+  assert.equal(plain.canListAll, false);
+  assert.equal(plain.explanation.text, "按正常流程完成。");
 });
 
 test("Jev answer and disclaimer", () => {

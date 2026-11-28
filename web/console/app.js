@@ -1,31 +1,93 @@
-// Jev 控制台入口：hash 路由、按角色的导航与首页、焦点管理与状态播报（KTD14、U14）。
+// Jev 控制台入口：hash 路由、按能力集合生成的导航与首页、焦点管理与状态播报（计划 003 的 KTD3、U11）。
+// 导航不写死角色名：/me 返回的能力集合决定显示哪些页面；服务端仍按路由声明的角色做默认拒绝。
 import { api, clearToken, getToken } from "./api.js";
 import { h, replace } from "./dom.js";
-import { label } from "./format.js";
-import * as applications from "./views/applications.js";
+import { label, setTimeZone } from "./format.js";
+import * as adminKeys from "./views/admin-keys.js";
+import * as anomalies from "./views/anomalies.js";
 import * as approvals from "./views/approvals.js";
 import * as audit from "./views/audit.js";
 import * as costs from "./views/costs.js";
-import * as keys from "./views/keys.js";
+import * as devOverview from "./views/dev-overview.js";
 import * as login from "./views/login.js";
+import * as myAI from "./views/my-ai.js";
+import * as myRequests from "./views/my-requests.js";
 import * as reconciliation from "./views/reconciliation.js";
 import * as requestDetail from "./views/request-detail.js";
 import * as requests from "./views/requests.js";
+import * as supportAdmin from "./views/support-admin.js";
+import * as support from "./views/support.js";
+import * as teamUsage from "./views/team-usage.js";
 
-// 角色导航；第一项是该角色的首页。admin 看到全部页面，但不显示审批（A-1）。
-export const NAV = {
-  engineer: [["keys", "我的 Key"], ["applications", "我的申请"], ["requests", "我的请求"]],
-  manager: [["approvals", "待审批"], ["requests", "本部门请求"], ["applications", "我的申请"], ["keys", "我的 Key"]],
-  ops: [["requests", "请求追踪"], ["reconciliation", "对账"], ["keys", "Key 管理"], ["audit", "审计"]],
-  finance: [["costs", "部门成本"]],
-  admin: [["requests", "请求追踪"], ["reconciliation", "对账"], ["keys", "Key 管理"], ["audit", "审计"], ["costs", "部门成本"]],
+// 个人页面（AI 用户，能力 personal）。
+export const PERSONAL = [
+  ["me", "我的 AI"],
+  ["me/requests", "我的申请"],
+  ["me/calls", "我的请求"],
+  ["assistant", "智能助手"],
+];
+
+// 角色页面：[能力, 路由, 标题]；顺序决定导航与首页（第一项是首页）。
+export const ROLE_PAGES = [
+  ["approve", "approvals", "审批"],
+  ["team_usage", "team-usage", "团队用量"],
+  ["key_admin", "admin/keys", "Key 分配"],
+  ["anomalies", "admin/anomalies", "异常请求"],
+  ["reconcile", "reconciliation", "对账"],
+  ["support_ops", "admin/support", "智能问答"],
+  ["audit", "audit", "审计"],
+  ["dev_overview", "dev", "开发者看板"],
+  ["requests", "requests", "请求追踪"],
+  ["costs", "costs", "部门成本"],
+];
+
+const VIEWS = {
+  me: myAI,
+  "me/requests": myRequests,
+  "me/calls": requests,
+  assistant: support,
+  approvals,
+  "team-usage": teamUsage,
+  "admin/keys": adminKeys,
+  "admin/anomalies": anomalies,
+  reconciliation,
+  "admin/support": supportAdmin,
+  audit,
+  dev: devOverview,
+  requests,
+  costs,
 };
 
-const VIEWS = { keys, applications, approvals, requests, costs, reconciliation, audit };
+// 每个路由需要的能力（其余路由只要求登录）。
+const REQUIRES = Object.fromEntries([...PERSONAL.map(([r]) => [r, "personal"]), ...ROLE_PAGES.map(([cap, r]) => [r, cap])]);
 
-export function homeFor(role) {
-  const nav = NAV[role] || [];
-  return nav.length ? nav[0][0] : "login";
+// requestsTitle 按数据范围给“请求追踪”起名。
+export function requestsTitle(me) {
+  if (!me) return "请求追踪";
+  return { team_lead: "本团队请求", dept_head: "本部门请求" }[me.role] || "请求追踪";
+}
+
+// navFor 由 /me 生成导航分组（纯函数）：角色页面在前，个人页面在后。
+export function navFor(me) {
+  const caps = new Set((me && me.capabilities) || []);
+  const work = ROLE_PAGES.filter(([cap]) => caps.has(cap)).map(([, route, title]) => [route, route === "requests" ? requestsTitle(me) : title]);
+  const mine = caps.has("personal") ? PERSONAL.map(([route, title]) => [route, title]) : [];
+  return { work, mine };
+}
+
+// homeFor 返回首页：角色页面的第一项；只有个人页面时为“我的 AI”。
+export function homeFor(me) {
+  const nav = navFor(me);
+  if (nav.work.length) return nav.work[0][0];
+  if (nav.mine.length) return nav.mine[0][0];
+  return "login";
+}
+
+// canOpen 报告当前人员能否打开某个路由（前端只用来决定显示什么，权限以服务端为准）。
+export function canOpen(me, route) {
+  const need = REQUIRES[route];
+  if (!need) return true;
+  return new Set((me && me.capabilities) || []).has(need);
 }
 
 let me = null;
@@ -42,10 +104,29 @@ function announce(text) {
   }, 30);
 }
 
-function parseHash() {
-  const raw = location.hash.replace(/^#\/?/, "");
+// parseHash 解析“#/a/b?x=1”。非法的百分号编码不抛错，整体视为不存在的页面。
+export function parseHash(hash) {
+  const raw = String(hash || "").replace(/^#\/?/, "");
   const [path, query] = raw.split("?");
-  return { parts: (path || "").split("/").filter(Boolean), params: Object.fromEntries(new URLSearchParams(query || "")) };
+  let parts;
+  try {
+    parts = (path || "").split("/").filter(Boolean).map((p) => decodeURIComponent(p));
+  } catch {
+    return { parts: ["__invalid__"], params: {} };
+  }
+  let params = {};
+  try {
+    params = Object.fromEntries(new URLSearchParams(query || ""));
+  } catch {
+    params = {};
+  }
+  return { parts, params };
+}
+
+function navList(items, current, labelText) {
+  if (!items.length) return null;
+  return h("ul", { "aria-label": labelText }, items.map(([route, text]) =>
+    h("li", null, h("a", { href: "#/" + route, "aria-current": route === current ? "page" : false }, text))));
 }
 
 function renderChrome(current) {
@@ -56,15 +137,17 @@ function renderChrome(current) {
     replace(who);
     return;
   }
-  replace(nav, h("ul", null, (NAV[me.role] || []).map(([route, text]) =>
-    h("li", null, h("a", { href: "#/" + route, "aria-current": route === current ? "page" : false }, text)))));
+  const groups = navFor(me);
+  replace(nav, navList(groups.work, current, "工作"), groups.work.length && groups.mine.length ? h("span", { class: "nav-sep", "aria-hidden": "true" }) : null,
+    navList(groups.mine, current, "我的"));
   const logout = h("button", { type: "button", class: "link" }, "退出");
   logout.addEventListener("click", () => {
     clearToken();
     me = null;
     location.hash = "#/login";
   });
-  replace(who, h("span", null, me.name || me.id, "（", label("role", me.role), me.department_name ? "，" + me.department_name : "", "）"), " ", logout);
+  const where = [me.department_name, me.team_name].filter(Boolean).join(" · ");
+  replace(who, h("span", null, me.name || me.id, "（", label("role", me.role), where ? "，" + where : "", "）"), " ", logout);
 }
 
 function show(view, params, focusTitle) {
@@ -72,7 +155,8 @@ function show(view, params, focusTitle) {
     me, api, params, announce,
     loggedIn: (who) => {
       me = who;
-      const target = "#/" + homeFor(who.role);
+      setTimeZone(who.timezone);
+      const target = "#/" + homeFor(who);
       // 登录页停留在与首页同名的 hash 时，赋值不会触发 hashchange，需主动重新路由。
       if (location.hash === target) route();
       else location.hash = target;
@@ -86,9 +170,14 @@ function show(view, params, focusTitle) {
   return done;
 }
 
+function notFound() {
+  replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, "页面不存在"), h("p", null, h("a", { href: "#/" + homeFor(me) }, "返回首页")));
+  el("page-title").focus();
+}
+
 export async function route() {
   if (location.hash && !location.hash.startsWith("#/")) return; // 跳转链接等非路由 hash
-  const { parts, params } = parseHash();
+  const { parts, params } = parseHash(location.hash);
   if (!getToken()) {
     me = null;
     renderChrome();
@@ -97,6 +186,7 @@ export async function route() {
   if (!me) {
     try {
       me = await api("GET", "/me");
+      setTimeZone(me.timezone);
     } catch (e) {
       if (e.status === 401) {
         // 陈旧 token：api() 已清除 token，但此时 me 为 null，unauthorized 监听器不会跳转，这里直接渲染登录页。
@@ -108,21 +198,28 @@ export async function route() {
       return;
     }
   }
-  const name = parts[0] || homeFor(me.role);
-  if (name === "login" || !parts[0]) {
-    // 已登录时访问登录页或根路径：规范化到该角色的首页（替换历史记录，hashchange 会再次路由）。
-    location.replace("#/" + homeFor(me.role));
+  if (!parts.length || parts[0] === "login") {
+    // 已登录时访问登录页或根路径：规范化到首页（替换历史记录，hashchange 会再次路由）。
+    location.replace("#/" + homeFor(me));
     return;
   }
+  if (parts[0] === "requests" && parts[1]) {
+    // 没有“请求追踪”页面的员工从“我的请求”进入详情，导航高亮跟随入口。
+    renderChrome(canOpen(me, "requests") ? "requests" : "me/calls");
+    return show(requestDetail, { ...params, id: parts[1] }, true);
+  }
+  const name = parts.join("/");
   renderChrome(name);
-  if (name === "requests" && parts[1]) return show(requestDetail, { id: decodeURIComponent(parts[1]) }, true);
   const view = VIEWS[name];
-  if (!view) {
-    replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, "页面不存在"), h("p", null, h("a", { href: "#/" + homeFor(me.role) }, "返回首页")));
+  if (!view) return notFound();
+  if (!canOpen(me, name)) {
+    replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, "无权查看"),
+      h("p", { class: "state state-forbidden", role: "alert" }, "你的角色无权查看此页面。"), h("p", null, h("a", { href: "#/" + homeFor(me) }, "返回首页")));
     el("page-title").focus();
     return;
   }
-  return show(view, params, true);
+  const viewParams = name === "me/calls" ? { ...params, mine: "1" } : params;
+  return show(view, viewParams, true);
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined" && document.getElementById("main")) {

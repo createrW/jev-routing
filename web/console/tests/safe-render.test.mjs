@@ -3,17 +3,16 @@ import assert from "node:assert/strict";
 import { installFakeDocument, walk } from "./fakedom.mjs";
 
 installFakeDocument();
-const { h } = await import("../dom.js");
-const { applicationRow } = await import("../views/applications.js");
-const { NAV, homeFor } = await import("../app.js");
+const { h, SAFE_URL } = await import("../dom.js");
+const { requestSummary } = await import("../views/my-requests.js");
 
 const hostile = '<img src=x onerror="alert(1)"><script>alert(document.cookie)</script>';
 
-test("hostile application reason stays plain text", () => {
-  const row = applicationRow({ id: "a", models: ["m"], budget_micros: 1, validity_seconds: 3600, budget_policy: "downgrade", reason: hostile,
-    status: "rejected", decision: { decision: "rejected", comment: hostile, approver_id: "bob" }, created_at: null });
-  assert.equal(row.reason, hostile);
-  const cell = h("td", null, h("span", { class: "pre" }, row.reason), row.decision);
+test("hostile approval reasons and purposes stay plain text", () => {
+  const req = { kind: "new_key", payload: { models: ["m"], validity_days: 7, budget_policy: "downgrade", purpose: hostile }, reason: hostile };
+  const summary = requestSummary(req);
+  assert.ok(summary.includes(hostile));
+  const cell = h("td", null, h("span", { class: "pre" }, req.reason), summary);
   let elements = 0;
   walk(cell, (n) => {
     if (n.nodeType === 1) {
@@ -37,13 +36,10 @@ test("h refuses event handler attributes and unsafe URLs", () => {
   assert.equal(h("a", { href: "/api/logs/x" }).getAttribute("href"), "/api/logs/x");
 });
 
-test("role navigation and home pages", () => {
-  assert.equal(homeFor("engineer"), "keys");
-  assert.equal(homeFor("manager"), "approvals");
-  assert.equal(homeFor("ops"), "requests");
-  assert.equal(homeFor("finance"), "costs");
-  assert.deepEqual(NAV.finance.map(([r]) => r), ["costs"]);
-  assert.ok(!NAV.admin.some(([r]) => r === "approvals"), "admin does not see approvals");
-  assert.ok(NAV.engineer.some(([r]) => r === "requests"), "engineers can trace their own requests");
-  assert.ok(!NAV.engineer.some(([r]) => r === "costs" || r === "audit" || r === "reconciliation"));
+test("protocol-relative and backslash URLs are refused (they leave the site)", () => {
+  for (const bad of ["//evil.example/x", "/\\evil.example", "data:text/html,x", "vbscript:x", ""]) {
+    assert.equal(SAFE_URL.test(bad), false, bad);
+    assert.throws(() => h("a", { href: bad }), /unsafe URL/, bad);
+  }
+  for (const ok of ["/jev/", "#/me", "https://example.com/a", "http://127.0.0.1:8080/"]) assert.equal(SAFE_URL.test(ok), true, ok);
 });

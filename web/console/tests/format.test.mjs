@@ -43,9 +43,29 @@ test("settlement labels distinguish estimated, frozen and final amounts", () => 
 
 test("labels keep Key, tokens and budget wording distinct", () => {
   assert.equal(label("grant", "issuing"), "签发中");
-  assert.equal(label("reveal", "revealed"), "已领取");
+  assert.equal(label("grantKind", "default"), "默认 Key");
+  assert.equal(label("approval", "cancelled"), "已撤回");
+  assert.equal(label("level", 3), "企业管理层");
+  assert.equal(label("role", "ai_admin"), "AI 管理员");
   assert.equal(label("routeSource", "static_fallback"), "静态规则（Jev 回退）");
   assert.equal(label("reconReason", "crash_no_evidence"), "崩溃且无证据");
   assert.equal(label("grant", "unknown_state"), "unknown_state");
   assert.equal(exclusionReason("cost_ceiling/above_desired_tier"), "比期望档位更贵（禁止升级）");
+});
+
+test("times are shown in the enterprise timezone and labeled", async () => {
+  const { setTimeZone, getTimeZone, tzNote, shortTime, ratio } = await import("../format.js");
+  setTimeZone("Asia/Shanghai");
+  assert.equal(datetime("2026-11-27T16:00:00Z"), "2026-11-28 00:00:00");
+  assert.equal(shortTime("2026-11-27T16:05:00Z"), "11-28 00:05");
+  assert.equal(tzNote(), "（Asia/Shanghai）");
+  setTimeZone("Not/AZone");
+  assert.equal(getTimeZone(), "", "an invalid timezone falls back to the browser timezone");
+  assert.equal(tzNote(), "");
+  setTimeZone("UTC");
+  assert.equal(datetime("2026-11-27T16:00:00Z"), "2026-11-27 16:00:00");
+  setTimeZone("");
+  assert.equal(ratio(5, 0), 0);
+  assert.equal(ratio(30, 20), 100);
+  assert.equal(ratio(1, 3), 33.3);
 });

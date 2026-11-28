@@ -1,6 +1,8 @@
-// 请求详情：路由来源与原因、Jev 答案、候选与排除原因、目标与实际服务模型、fallback、attempts、耗时、费用与结算状态。
+// 请求详情：结果的白话解释、目标与实际服务模型、attempts、耗时、费用与结算状态；
+// 路由来源与原因、Jev 答案、候选与排除原因、fallback 链与路由费用只对开发人员与平台管理员返回（KTD10），
+// 服务端没有返回这些字段时整块不显示。Bifrost 日志链接同理由服务端按角色决定是否返回。
 import { h } from "../dom.js";
-import { datetime, duration, exclusionReason, label, percent, settlement, tokens, usd } from "../format.js";
+import { datetime, duration, exclusionReason, label, percent, settlement, tokens, tzNote, usd } from "../format.js";
 import { badge, page, table, withStates } from "./common.js";
 
 export const JEV_DISCLAIMER =
@@ -39,9 +41,12 @@ export function traceViewModel(detail, me) {
     return parts.join(" · ");
   })();
   const s = settlement(detail.reservation ? detail.reservation.state : t.settlement_state);
-  const operator = me.role === "ops" || me.role === "admin";
+  const showRouting = Boolean(t.route_source || t.strategy || t.route_reason || detail.candidates || detail.jev);
   return {
     id: t.jev_request_id,
+    showRouting,
+    explanation: t.explanation && typeof t.explanation === "object" ? { title: t.explanation.title || "", text: t.explanation.text || "" } : null,
+    canListAll: Boolean(me && Array.isArray(me.capabilities) && me.capabilities.includes("requests")),
     decision: label("decision", t.decision),
     routeText,
     requested: t.requested_model || "—",
@@ -73,7 +78,7 @@ export function traceViewModel(detail, me) {
       tokens: a.prompt_tokens !== null && a.prompt_tokens !== undefined ? tokens(a.prompt_tokens) + " 输入 / " + tokens(a.completion_tokens) + " 输出" : "—",
       delivered: a.delivered_output_tokens_est !== null && a.delivered_output_tokens_est !== undefined ? "已交付约 " + tokens(a.delivered_output_tokens_est) : "",
       cost: usd(a.cost_micros),
-      logUrl: operator && a.bifrost_log_url ? a.bifrost_log_url : null,
+      logUrl: a.bifrost_log_url || null,
     })),
     latency: duration(t.latency_ms),
     ttft: duration(t.ttft_ms),
@@ -91,18 +96,22 @@ export async function render(root, ctx) {
   const body = page(root, "请求详情", "请求 " + id);
   await withStates(body, async () => {
     const vm = traceViewModel(await ctx.api("GET", "/requests/" + encodeURIComponent(id)), ctx.me);
-    const dl = (pairs) => h("dl", { class: "kv" }, pairs.map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
+    const dl = (pairs) => h("dl", { class: "kv" }, pairs.filter(Boolean).map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
     return h("div", null,
-      h("p", null, h("a", { href: "#/requests" }, "← 返回请求列表")),
-      h("section", { class: "card", "aria-labelledby": "route-h" }, h("h2", { id: "route-h" }, "路由"),
+      h("p", null, vm.canListAll ? h("a", { href: "#/requests" }, "← 返回请求列表") : h("a", { href: "#/me/calls" }, "← 返回我的请求")),
+      vm.explanation
+        ? h("section", { class: "card explain", "aria-labelledby": "explain-h" }, h("h2", { id: "explain-h" }, vm.explanation.title || "结果说明"),
+          h("p", { class: "pre" }, vm.explanation.text))
+        : null,
+      h("section", { class: "card", "aria-labelledby": "route-h" }, h("h2", { id: "route-h" }, vm.showRouting ? "路由" : "请求"),
         dl([
           ["决策", vm.decision],
-          ["路由原因", vm.routeText],
+          vm.showRouting ? ["路由原因", vm.routeText] : null,
           ["请求的模型", vm.requested],
           ["目标模型", vm.target],
           ["实际服务模型", vm.served],
-          ["fallback 链", vm.fallbacks.length ? vm.fallbacks.join(" → ") : "无"],
-          ["接收时间", vm.receivedAt + "（" + vm.stream + "）"],
+          vm.showRouting ? ["fallback 链", vm.fallbacks.length ? vm.fallbacks.join(" → ") : "无"] : null,
+          ["接收时间", vm.receivedAt + tzNote() + "（" + vm.stream + "）"],
         ])),
       h("section", { class: "card", "aria-labelledby": "cost-h" }, h("h2", { id: "cost-h" }, "耗时与费用"),
         dl([
@@ -111,9 +120,9 @@ export async function render(root, ctx) {
           ["费用", h("span", null, vm.cost, " ", badge(vm.settlement.text, vm.settlement.tone))],
           ["结算说明", vm.settlement.hint || "—"],
           ["准入时冻结（最坏情况）", vm.reserve],
-          ["路由费用（平台承担）", vm.routingCost],
+          vm.showRouting ? ["路由费用（平台承担）", vm.routingCost] : null,
         ])),
-      vm.jev
+      !vm.showRouting ? null : vm.jev
         ? h("section", { class: "card", "aria-labelledby": "jev-h" }, h("h2", { id: "jev-h" }, "Jev 分类"),
           dl([
             ["模式", vm.jev.mode],
@@ -126,7 +135,7 @@ export async function render(root, ctx) {
           ]),
           h("p", { class: "disclaimer" }, vm.disclaimer))
         : h("p", { class: "disclaimer" }, vm.disclaimer),
-      h("section", { "aria-labelledby": "cand-h" }, h("h2", { id: "cand-h" }, "候选与排除原因"),
+      !vm.showRouting ? null : h("section", { "aria-labelledby": "cand-h" }, h("h2", { id: "cand-h" }, "候选与排除原因"),
         vm.candidates.length
           ? table("可行候选（按选择顺序）", ["模型", "档位", "冻结额", "fallback"], vm.candidates.map((c) => [c.model, c.tier, c.reserve, c.fallbacks]))
           : h("p", { class: "hint" }, "没有可行候选"),

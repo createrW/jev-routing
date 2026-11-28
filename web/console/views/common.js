@@ -108,3 +108,100 @@ export function pager(nextCursor, onNext) {
   if (!nextCursor) return null;
   return h("div", { class: "pager" }, h("button", { type: "button", on: { click: () => onNext(nextCursor) } }, "下一页"));
 }
+
+// kv 生成描述列表。
+export function kv(pairs) {
+  return h("dl", { class: "kv" }, pairs.filter(Boolean).map(([k, v]) => [h("dt", null, k), h("dd", null, v)]));
+}
+
+// widthClass 把百分比换成 5% 一档的宽度类（样式里的 w-0 … w-100）；控制台不写内联样式（CSP）。
+export function widthClass(percent) {
+  const p = Math.max(0, Math.min(100, Number(percent) || 0));
+  return "w-" + Math.round(p / 5) * 5;
+}
+
+// toneFor 按使用率给出提示色：≥ 90% 危险，≥ 70% 警告。
+export function toneFor(percent) {
+  if (percent >= 90) return "danger";
+  if (percent >= 70) return "warn";
+  return "ok";
+}
+
+// progress 是带数字的进度条：bar 只作视觉提示（aria-hidden），数字写在旁边的文字里。
+export function progress(percent, text, tone) {
+  return h("div", { class: "progress" },
+    h("div", { class: "progress-track", "aria-hidden": "true" }, h("div", { class: "progress-bar " + widthClass(percent) + " tone-" + (tone || toneFor(percent)) })),
+    h("p", { class: "progress-text" }, text));
+}
+
+// section 返回带标题的分区与其内容容器（容器由 withStates 切换状态，标题保持不变）。
+export function section(id, title, ...extra) {
+  const box = h("div");
+  const el = h("section", { "aria-labelledby": id }, h("h2", { id }, title), ...extra, box);
+  return { el, box };
+}
+
+// countRows 把计数对象变成按数量降序的表格行。
+export function countRows(obj, labelOf) {
+  return Object.entries(obj || {})
+    .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+    .map(([k, v]) => [labelOf ? labelOf(k) : k || "—", String(v)]);
+}
+
+// steps 渲染审批申请每一级的进度（level 1 团队负责人、2 部门负责人、3 企业管理层）。
+export function steps(req, levelName) {
+  return h("ol", { class: "steps" }, (req.steps || []).map((s) => {
+    let state = "待处理";
+    let tone = "info";
+    if (s.decision === "approved") {
+      state = "已通过";
+      tone = "ok";
+    } else if (s.decision === "rejected") {
+      state = "已驳回";
+      tone = "danger";
+    } else if (req.status !== "pending") {
+      state = "未处理";
+      tone = "muted";
+    } else if (s.step_no !== req.current_step) {
+      state = "等待前一级";
+      tone = "muted";
+    }
+    return h("li", null, levelName(s.level), " ", badge(state, tone),
+      s.decided_by ? h("span", { class: "hint" }, " " + s.decided_by) : null,
+      s.comment ? h("span", { class: "hint pre" }, "：" + s.comment) : null);
+  }));
+}
+
+// reasonDialog 打开“填写原因并确认”的对话框；onConfirm 抛出的错误显示在对话框里。返回对话框对象。
+export function reasonDialog(title, warning, confirmText, onConfirm, opts = {}) {
+  const reason = h("textarea", { required: opts.required !== false, maxlength: "2000", rows: "3" });
+  const err = inlineError();
+  const confirm = h("button", { type: "button", class: opts.tone === "primary" ? "primary" : "danger" }, confirmText);
+  const cancel = h("button", { type: "button" }, "取消");
+  const extra = opts.extra || [];
+  const d = dialog(title, h("p", null, warning), ...extra, field(opts.label || "原因（必填）", reason), err, h("div", { class: "dialog-actions" }, cancel, confirm));
+  cancel.addEventListener("click", d.close);
+  confirm.addEventListener("click", () =>
+    submitGuard(confirm, async () => {
+      const value = reason.value.trim();
+      if (opts.required !== false && !value) {
+        err.textContent = opts.emptyMessage || "请填写原因。";
+        reason.focus();
+        return;
+      }
+      try {
+        await onConfirm(value, d);
+      } catch (e) {
+        err.textContent = opts.errorText ? opts.errorText(e) : e.message;
+      }
+    }));
+  reason.focus();
+  return { ...d, reason, confirm, err };
+}
+
+// conflictText 把 409 映射为“状态已变化”的提示。
+export function conflictText(e) {
+  if (e && e.status === 409) return "状态已变化（可能已被处理或撤回），已为你刷新：" + e.message;
+  if (e && e.status === 403) return "你的角色不能执行该操作。";
+  return e && e.message ? e.message : "操作失败，请重试。";
+}

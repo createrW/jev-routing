@@ -35,7 +35,7 @@ func TestConsoleIsServedWithSecurityHeaders(t *testing.T) {
 	}
 	for path, ctype := range map[string]string{
 		"/jev/assets/app.js":                  "text/javascript",
-		"/jev/assets/views/keys.js":           "text/javascript",
+		"/jev/assets/views/my-ai.js":          "text/javascript",
 		"/jev/assets/styles.css":              "text/css",
 		"/jev/assets/views/request-detail.js": "text/javascript",
 	} {

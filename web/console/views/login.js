@@ -9,7 +9,7 @@ export async function render(root, ctx) {
   const err = inlineError();
   if (ctx.params.reason === "expired") err.textContent = "登录已失效，请重新输入 token。";
   const submit = h("button", { type: "submit", class: "primary" }, "登录");
-  const form = h("form", { class: "card narrow" }, field("Principal token", token, "例如 .devenv/run/secrets.env 中 JEV_TOKEN_ALICE 的值"), err, submit);
+  const form = h("form", { class: "card narrow" }, field("Principal token", token, "本地演示时是 .devenv/run/secrets.env 中 JEV_TOKEN_<人员 id 大写> 的值，例如员工 alice 用 JEV_TOKEN_ALICE"), err, submit);
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     submitGuard(submit, async () => {

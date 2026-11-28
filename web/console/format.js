@@ -37,12 +37,60 @@ export function duration(ms) {
   return (ms / 1000).toFixed(2) + " s";
 }
 
+// 企业时区（IANA 名称，来自 /me）：时间统一按它显示并标注（计划 003 的 KTD2）。为空时用浏览器本地时区。
+let timeZone = "";
+
+export function setTimeZone(tz) {
+  timeZone = "";
+  if (!tz) return;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    timeZone = tz;
+  } catch {
+    timeZone = "";
+  }
+}
+
+export function getTimeZone() {
+  return timeZone;
+}
+
+function parts(d) {
+  const opts = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
+  if (timeZone) opts.timeZone = timeZone;
+  const out = {};
+  for (const p of new Intl.DateTimeFormat("en-US", opts).formatToParts(d)) out[p.type] = p.value;
+  return out;
+}
+
 export function datetime(iso) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
-  const p = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  const p = parts(d);
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
+
+// shortTime 返回“MM-DD HH:mm”（企业时区）。
+export function shortTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const p = parts(d);
+  return `${p.month}-${p.day} ${p.hour}:${p.minute}`;
+}
+
+// tzNote 返回时区标注，例如“（Asia/Shanghai）”。
+export function tzNote() {
+  return timeZone ? "（" + timeZone + "）" : "";
+}
+
+// ratio 返回 used/limit 的百分比（0–100，limit 为 0 时为 0）。
+export function ratio(used, limit) {
+  const u = Number(used) || 0;
+  const l = Number(limit) || 0;
+  if (l <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((u / l) * 1000) / 10));
 }
 
 export function percent(p) {
@@ -51,10 +99,16 @@ export function percent(p) {
 }
 
 const LABELS = {
-  role: { engineer: "工程师", manager: "部门经理", ops: "运维", finance: "财务", admin: "管理员" },
-  application: { pending: "待审批", approved: "已批准", rejected: "已拒绝", cancelled: "已取消" },
+  role: {
+    employee: "员工", team_lead: "团队负责人", dept_head: "部门负责人", executive: "企业管理层",
+    ai_admin: "AI 管理员", developer: "开发人员", finance: "财务", admin: "平台管理员",
+  },
+  approval: { pending: "审批中", approved: "已通过", rejected: "已驳回", cancelled: "已撤回" },
+  approvalKind: { quota_increase: "提额", new_key: "新 Key" },
+  level: { 1: "团队负责人", 2: "部门负责人", 3: "企业管理层" },
   grant: { issuing: "签发中", active: "有效", revoked: "已撤销", expired: "已过期" },
-  reveal: { unrevealed: "未领取", revealing: "领取处理中", revealed: "已领取" },
+  grantKind: { default: "默认 Key", applied: "申请所得" },
+  escalation: { pending: "待转交", handed_off: "已转交" },
   decision: { admitted: "已准入", rejected: "已拒绝" },
   routeSource: { jev: "Jev 分类", static: "静态规则", static_fallback: "静态规则（Jev 回退）", fixed: "固定策略", explicit: "显式指定模型" },
   usage: { pending: "进行中", reported: "provider 回报", none_definitive: "确定未计费", ambiguous: "usage 未知" },
