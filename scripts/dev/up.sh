@@ -38,19 +38,8 @@ fi
 
 [[ "${JEV_SKIP_BUILD:-0}" == 1 ]] || "$JEV_ROOT/scripts/dev/build.sh"
 
-rand_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-
 umask 077
-touch "$SECRETS"
-chmod 600 "$SECRETS"
-add_secret() { grep -q "^$1=" "$SECRETS" || printf '%s=%s\n' "$1" "$2" >>"$SECRETS"; }
-add_secret JEV_BIFROST_ADMIN_USER jev-admin
-add_secret JEV_BIFROST_ADMIN_PASSWORD "$(rand_hex)"
-add_secret JEV_BIFROST_ENCRYPTION_KEY "$(rand_hex)"
-principals="$("$JEV_BIN/jevctl" principals -config "$CONFIG")"
-while IFS=$'\t' read -r _id _role _dept envname; do
-  [[ -n "$envname" ]] && add_secret "$envname" "$(rand_hex)"
-done <<<"$principals"
+"$JEV_ROOT/scripts/dev/ensure-secrets.sh" "$SECRETS" "$JEV_BIN/jevctl" "$CONFIG"
 
 # 子进程的 HOME 与 XDG 目录指向隔离环境，避免上游写入用户主目录。
 export HOME="$JEV_DEVENV/home" XDG_CONFIG_HOME="$JEV_DEVENV/home/.config" XDG_CACHE_HOME="$JEV_DEVENV/home/.cache" XDG_DATA_HOME="$JEV_DEVENV/home/.local/share"

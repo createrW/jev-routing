@@ -1,5 +1,27 @@
 # 启动文档
 
+有两种运行方式：用 Docker（第 0 节），或者用本机隔离环境（第 1 节起，目前只支持 macOS Apple Silicon）。改代码、跑测试和评测用后者。
+
+## 0. 用 Docker 运行
+
+```bash
+docker compose up -d --build                # 构建镜像并启动；首次构建需要几分钟
+docker compose exec jevgw jev-e2e           # 在容器内跑 L1 闭环（与 scripts/dev/e2e.sh 是同一个脚本）
+docker compose exec jevgw jev-token alice   # 取某个人员的登录 token
+docker compose logs -f jevgw                # 看日志
+docker compose down                         # 停止；加 -v 同时删除数据卷
+```
+
+- 镜像是单容器：入口脚本（`docker/entrypoint.sh`）先在容器内的回环地址上启动 mock provider，再以网关进程替换自身。为什么不拆成两个容器见 `docs/design/architecture-and-tradeoffs.md` 的 D13。
+- 状态全部在数据卷 `jev-data`（容器内 `/data`）：`jev.db`、Bifrost 数据目录、`secrets.env`（与 `up.sh` 用同一个脚本生成，权限 0600）。
+- 端口只发布到宿主机的 `127.0.0.1`，默认 8080，用环境变量 `JEV_PORT` 改。容器以非 root 用户（uid 10001）运行。容器里的网关监听全部网卡，所以日志里有一条明文 HTTP 的警告，这是预期的；不要把发布地址改成对外的。
+- 用自己的配置：把 `config/jev.example.yaml` 复制为 `config/jev.yaml`，再取消 `compose.yaml` 里那一行挂载的注释。接真实 provider 时设置 `OPENAI_API_KEY` 并把 `JEV_START_MOCKLLM` 设为 `0`。
+- 运维命令在容器里运行，数据库路径是 `/data/jev.db`，例如 `docker compose exec jevgw jevctl ledger verify -db /data/jev.db`。
+- 容器里不支持 dev 模式与评测（dev 模式只允许监听回环地址），镜像里也没有 Bifrost 自带的控制台。
+- 停止时 compose 给网关 30 秒（`stop_grace_period`），与它自己的关闭预算一致，见 `docs/design/architecture-and-tradeoffs.md` 第 5 节。不用 compose、直接 `docker run` 时没有这个设置，Docker 默认只等 10 秒，需要自己加 `--stop-timeout 30`，同时用 `-p 127.0.0.1:8080:8080` 把端口只发布到回环地址。
+- 入口脚本对配置文件的选择：设置了 `JEV_CONFIG` 就用它，文件不存在则报错退出；没有设置时用 `/app/config/jev.yaml`，这个位置没有文件才用镜像里的示例配置。挂载的源文件在宿主机上不存在时 Docker 会在挂载点建一个目录，入口脚本同样报错退出。
+- Docker 路径的验收脚本是 `scripts/dev/docker-e2e.sh`。本机没有可用的 Docker 守护进程时，可以用 `scripts/devenv/docker-env.sh` 在 `.devenv/` 里起一个专用的 colima 实例。
+
 ## 1. 准备隔离环境
 
 所有工具链都装在项目内的 `.devenv/`（已 gitignore），不会写入全局环境。

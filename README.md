@@ -4,7 +4,7 @@
 
 **可以在本机跑起来的企业 LLM 网关 MVP：受限 Key 的申请与审批、先预留后结算的预算账本、按意图分类的智能路由**
 
-[![版本][badge-version]](CHANGELOG.md)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![平台][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](#许可证)
+[![版本][badge-version]](CHANGELOG.md)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![运行方式][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](#许可证)
 
 [快速开始](#快速开始) · [安装](#安装) · [用法](#用法) · [控制台截图](#控制台) · [文档](#文档) · [已知限制](#已知限制) · [贡献](#贡献)
 
@@ -64,25 +64,27 @@
 
 ## 快速开始
 
-需要 macOS（Apple Silicon）和网络，全新安装并构建后约占 4 GB 磁盘，详见[环境要求](#环境要求)。
+只需要 Docker（带 compose v2）和网络。首次构建要下载基础镜像与 Go 依赖并编译，在 4 核的虚拟机里实测约 8 分钟。
 
 ```bash
 git clone https://github.com/createrW/jev-routing.git
 cd jev-routing
 
-scripts/devenv/bootstrap.sh   # 只需一次：下载并校验工具链，装进项目内的 .devenv/
-scripts/dev/up.sh             # 构建并启动 mock provider 与网关，等待健康检查通过
-scripts/dev/e2e.sh            # 走一遍闭环：申请 → 审批 → 签发 → 调用 → 追踪 → 撤销 → 看成本 → 校验账本
-scripts/dev/down.sh           # 停止
+docker compose up -d --build                # 构建镜像并启动网关与 mock provider
+docker compose exec jevgw jev-e2e           # 走一遍闭环：申请 → 审批 → 签发 → 调用 → 追踪 → 撤销 → 看成本 → 校验账本
+docker compose exec jevgw jev-token alice   # 取 alice 的登录 token，用来登录控制台
+docker compose down                         # 停止；加 -v 同时删除数据卷
 ```
 
-`up.sh` 成功之后：
+启动之后：
 
 - 推理接口在 `http://127.0.0.1:8080/v1/chat/completions`，与 OpenAI 的接口兼容；
-- 控制台在 <http://127.0.0.1:8080/jev/>，用 `.devenv/run/secrets.env` 里某个 `JEV_TOKEN_<ID>` 的值登录；
-- `e2e.sh` 的最后一行应当是 `L1 闭环通过`，它前面的账本校验显示 `drifts=0`。
+- 控制台在 <http://127.0.0.1:8080/jev/>，用 `jev-token` 取到的 token 登录；
+- `jev-e2e` 的最后一行应当是 `L1 闭环通过`，它前面的账本校验显示 `drifts=0`。
 
-每一步具体做了什么见[安装](#安装)，接口、控制台与命令行的用法见[用法](#用法)。
+在脚本或其他没有终端的环境里调用 `docker compose exec` 时加上 `-T`。
+
+不用 Docker 也可以：本机隔离环境目前支持 macOS（Apple Silicon），改代码、跑测试和评测都用它，见[安装](#安装)。接口、控制台与命令行的用法见[用法](#用法)。
 
 ## 架构
 
@@ -135,6 +137,21 @@ flowchart LR
 
 ### 环境要求
 
+有两种运行方式，任选其一。只想把它跑起来，用 Docker；要改代码、跑测试或评测，用本机隔离环境。
+
+**方式一：Docker**
+
+| 依赖 | 说明 |
+|---|---|
+| Docker，带 compose v2 | 实测用的是 colima。Docker Desktop 和 Linux 上的 Docker Engine 用的是同样的命令，按理也可以，但没有验证过 |
+| 网络 | 首次构建要下载基础镜像和 Go 模块 |
+| 磁盘空间 | 镜像约 540 MB，构建缓存约 5 GB |
+| 构建资源 | 实测用 4 核、5 GB 内存的虚拟机构建，约 8 分钟 |
+
+镜像在 Apple Silicon 上的 linux/arm64 容器里构建并验证过，linux/amd64 还没有验证。
+
+**方式二：本机隔离环境**
+
 | 依赖 | 说明 |
 |---|---|
 | macOS，Apple Silicon（darwin-arm64） | 引导脚本目前只固定了这个平台的工具链包；其他平台需要先修改 `scripts/devenv/bootstrap.sh`，并在 `scripts/devenv/versions.env` 里补上对应的包与校验值 |
@@ -154,6 +171,21 @@ flowchart LR
 
 ### 安装步骤
 
+**Docker**
+
+```bash
+git clone https://github.com/createrW/jev-routing.git
+cd jev-routing
+
+docker compose up -d --build   # 构建镜像并启动，等容器状态变为 healthy
+```
+
+镜像里有网关 `jevgw`、运维命令行 `jevctl` 和 mock provider，以非 root 用户运行，状态都在名为 `jev-data` 的数据卷里。镜像不包含 Bifrost 自带的控制台，所以 `/` 返回 404，`/jev/` 下的控制台照常可用。
+
+容器日志里会有一条 “listening on non-loopback address … over plain HTTP” 的警告，这是预期的：容器里的网关必须监听全部网卡，而 `compose.yaml` 只把端口发布到宿主机的 `127.0.0.1`，所以外部访问不到。不要把发布地址改成对外的。
+
+**本机隔离环境**
+
 ```bash
 git clone https://github.com/createrW/jev-routing.git
 cd jev-routing
@@ -169,21 +201,23 @@ scripts/dev/build.sh          # 构建 jevgw、jevctl、mockllm 到 bin/
 
 ### 配置
 
-用 `scripts/dev/up.sh` 启动时不需要改任何配置：默认使用 `config/jev.example.yaml`、mock provider 和 mock Jev。
+两种方式启动时都不需要改任何配置：默认使用 `config/jev.example.yaml`、mock provider 和 mock Jev。
 
 | 文件 | 内容 |
 |---|---|
-| `config/jev.yaml` | 运行时配置：部门、人员与角色、策略、路由、Jev、对账。从 `config/jev.example.yaml` 复制后修改，未知的键一律拒绝。用 `scripts/dev/up.sh` 启动时，这个文件不存在会自动改用示例文件；直接运行 `bin/jevgw` 不会回退，需要先复制一份，或用 `-config config/jev.example.yaml` 指定 |
+| `config/jev.yaml` | 运行时配置：部门、人员与角色、策略、路由、Jev、对账。从 `config/jev.example.yaml` 复制后修改，未知的键一律拒绝。用 `scripts/dev/up.sh` 启动时，这个文件不存在会自动改用示例文件；直接运行 `bin/jevgw` 不会回退，需要先复制一份，或用 `-config config/jev.example.yaml` 指定。Docker 方式下，取消 `compose.yaml` 里挂载 `config/jev.yaml` 那一行的注释即可使用它 |
 | `config/models.yaml` | 可路由模型的注册表：档位、单价、上下文长度、能力 |
 | `.devenv/run/secrets.env` | 由 `scripts/dev/up.sh` 首次启动时生成（权限 0600），只追加缺失的条目：每个人员的登录 token、Bifrost 管理员凭证、加密密钥。脚本从不打印这些值 |
+| 数据卷 `jev-data` | Docker 方式下的全部状态，挂在容器内的 `/data`：账本 `jev.db`、Bifrost 数据目录，以及同样方式生成的 `secrets.env`。`docker compose down -v` 会把它一起删除 |
 
 | 环境变量 | 作用 |
 |---|---|
-| `JEV_PORT` | `scripts/dev/*.sh` 使用的 `jevgw` 监听端口，默认 `8080`（直接运行 `bin/jevgw` 时用 `-port`） |
+| `JEV_PORT` | `scripts/dev/*.sh` 使用的 `jevgw` 监听端口，默认 `8080`（直接运行 `bin/jevgw` 时用 `-port`）；Docker 方式下是发布到宿主机回环地址的端口 |
 | `JEV_CONFIG` | `scripts/dev/up.sh` 使用的运行时配置文件（直接运行 `bin/jevgw` 时用 `-config`） |
 | `JEV_SKIP_BUILD=1` | `up.sh` 启动前不重新构建 |
-| `JEV_DEV_MODE=1` | 开启 dev 模式：请求头 `x-jev-strategy` 与 `x-jev-mock-fault` 才会生效，并且只监听回环地址 |
-| `JEV_TOKEN_<ID>` | 某个人员的登录 token（`<ID>` 为大写的人员 ID），由 `secrets.env` 提供 |
+| `JEV_DEV_MODE=1` | 开启 dev 模式：请求头 `x-jev-strategy` 与 `x-jev-mock-fault` 才会生效，并且只监听回环地址。只在本机隔离环境可用 |
+| `JEV_START_MOCKLLM` | 只用于 Docker 方式：默认 `1`，mock provider 随容器启动；接真实 provider 时设为 `0` |
+| `JEV_TOKEN_<ID>` | 某个人员的登录 token（`<ID>` 为大写的人员 ID），由 `secrets.env` 提供。Docker 方式下用 `docker compose exec jevgw jev-token <人员 ID>` 取 |
 | `OPENAI_API_KEY` | 设置后才启用 `openai/gpt-4o-mini`（单价请先与官方价目表核对） |
 | `JEV_TYPESAFE_API_KEY` | 真实 Jev 的 API Key，见下 |
 
@@ -196,13 +230,17 @@ scripts/dev/build.sh          # 构建 jevgw、jevctl、mockllm 到 bin/
 
 ### 启动、演示与停止
 
-```bash
-scripts/dev/up.sh      # 构建并启动 mockllm 与 jevgw，等待健康检查通过
-scripts/dev/e2e.sh     # 走一遍完整闭环（下面是它的输出）
-scripts/dev/down.sh    # 停止；加 --purge 另外删除 jev.db、Bifrost 数据目录与日志
-```
+| 操作 | Docker | 本机隔离环境 |
+|---|---|---|
+| 启动 | `docker compose up -d --build` | `scripts/dev/up.sh` |
+| 闭环演示 | `docker compose exec jevgw jev-e2e` | `scripts/dev/e2e.sh` |
+| 取登录 token | `docker compose exec jevgw jev-token alice` | `.devenv/run/secrets.env` 里的 `JEV_TOKEN_ALICE` |
+| 看日志 | `docker compose logs -f jevgw` | `.devenv/run/jevgw.log` |
+| 校验账本 | `docker compose exec jevgw jevctl ledger verify -db /data/jev.db` | `bin/jevctl ledger verify -db .devenv/run/jev.db` |
+| 停止 | `docker compose down` | `scripts/dev/down.sh` |
+| 停止并删除数据 | `docker compose down -v` | `scripts/dev/down.sh --purge` |
 
-`e2e.sh` 依次完成申请、审批、签发、领取、调用、追踪、撤销、看成本、校验账本。一次全新安装后的实际输出（节选，ID 每次不同）：
+两种方式跑的是同一个闭环脚本，依次完成申请、审批、签发、领取、调用、追踪、撤销、看成本、校验账本。一次全新安装后的实际输出（节选，ID 每次不同）：
 
 ```text
 [e2e.sh] [1/10] alice 申请 mockllm/cheap-mini + mockllm/std-plus，预算 $2，有效期 1 天
@@ -224,7 +262,7 @@ accounts=1 reservations=2 entries=6 drifts=0
 [e2e.sh] L1 闭环通过：grant 01a21f63-…，本次结算 117µ$
 ```
 
-输出里的 “L1 闭环” 指本项目的第一个业务闭环，也就是上面这十步；`e2e.sh` 是它的验收脚本。
+输出里的 “L1 闭环” 指本项目的第一个业务闭环，也就是上面这十步；`e2e.sh` 是它的验收脚本，容器里的 `jev-e2e` 调用的就是它。
 
 ### 调用推理接口
 
@@ -233,6 +271,7 @@ accounts=1 reservations=2 entries=6 drifts=0
 ```bash
 BASE=http://127.0.0.1:8080
 tok() { grep "^JEV_TOKEN_$1=" .devenv/run/secrets.env | cut -d= -f2-; }
+# Docker 方式改用这一行：tok() { docker compose exec -T jevgw jev-token "$1"; }
 
 # alice（工程师）申请：模型范围、预算（micro-USD）、有效期（秒）、理由。响应里的 id 就是 <application_id>
 curl -s -X POST $BASE/jev/api/v1/applications -H "Authorization: Bearer $(tok ALICE)" -H 'Content-Type: application/json' \
@@ -267,7 +306,7 @@ curl -si $BASE/v1/chat/completions -H "Authorization: Bearer <key>" -H 'Content-
 
 ### 控制台
 
-启动后打开 <http://127.0.0.1:8080/jev/>，用 `.devenv/run/secrets.env` 里某个 `JEV_TOKEN_<ID>` 的值登录。不同角色看到不同的页面：
+启动后打开 <http://127.0.0.1:8080/jev/>，用某个人员的 token 登录：Docker 方式下是 `docker compose exec jevgw jev-token <人员 ID>` 的输出，本机隔离环境下是 `.devenv/run/secrets.env` 里 `JEV_TOKEN_<ID>` 的值。不同角色看到不同的页面：
 
 | 角色（示例配置里的人员） | 页面 |
 |---|---|
@@ -334,6 +373,8 @@ set -a; source .devenv/run/secrets.env; set +a
 bin/jevctl reconcile run -as olivia                 # 立即执行一轮清扫与对账
 ```
 
+Docker 方式下在容器里运行同样的命令，数据库路径换成 `/data/jev.db`，例如 `docker compose exec jevgw jevctl ledger verify -db /data/jev.db`。
+
 `mockllm`（mock provider）只有一个参数 `-addr`，默认 `127.0.0.1:18080`，必须与 `config/models.yaml` 里 mockllm 的 `base_url` 一致。它的故障注入标记见 [mockllm 文档](docs/dev/mockllm.md)。
 
 ### 常用配置项
@@ -361,6 +402,8 @@ bin/jevctl reconcile run -as olivia                 # 立即执行一轮清扫�
 scripts/dev/eval.sh    # 以 dev 模式重启，跑四种策略，生成 eval/out/report.md，最后停止服务
 ```
 
+评测要用 dev 模式，只能在本机隔离环境里运行：dev 模式只允许监听回环地址，而容器里的网关必须监听全部网卡才能被端口映射访问到。
+
 评测用 `eval/dataset.jsonl` 里的 28 条合成请求经过完整网关，对比四种路由策略。2026-11-27 的一次运行：
 
 | 策略 | 放行 / 拒绝 | 发生 fallback 的请求 | 触发能力下限 | 总费用 | 约束违规 |
@@ -375,9 +418,15 @@ scripts/dev/eval.sh    # 以 dev 模式重启，跑四种策略，生成 eval/ou
 ### 测试
 
 ```bash
-scripts/dev/test.sh        # go vet，带 -race 的一遍，不带 -race 的集成测试一遍，再加控制台的 Node 测试
-scripts/dev/e2e-full.sh    # 闭环 + 断连对账 + 控制台 + 评测 + 账本校验，最后停止服务
+scripts/dev/test.sh           # go vet，带 -race 的一遍，不带 -race 的集成测试一遍，再加控制台的 Node 测试
+scripts/dev/e2e-full.sh       # 闭环 + 断连对账 + 控制台 + 评测 + 账本校验，最后停止服务
+scripts/dev/docker-e2e.sh     # Docker 路径的验收：构建、启动、容器内闭环、宿主机访问、重启后数据仍在、停止
+docker build --target test .  # 在 Linux 容器里跑 go vet 和同样的两遍 Go 测试（不含控制台的 Node 测试）
 ```
+
+最后一条首次运行很慢：在 4 核的虚拟机里实测约 40 分钟，大部分时间花在编译上。
+
+前两条用本机隔离环境，后两条需要 Docker。本机没有可用的 Docker 守护进程时，`scripts/devenv/docker-env.sh up` 会在 `.devenv/` 里起一个本项目专用的 colima 实例，再用 `scripts/devenv/docker-env.sh run <命令>` 在里面运行后两条。
 
 `test.sh` 分两遍的原因：固定版本的上游在 `-race` 下有两处已知的数据竞争（栈里没有本项目代码），所以嵌入 Bifrost 的集成测试只在第二遍运行。
 
@@ -406,7 +455,8 @@ scripts/dev/e2e-full.sh    # 闭环 + 断连对账 + 控制台 + 评测 + 账本
 - **真实外部调用没有验证过。** 没有 Jev 和 provider 的真实凭证：Jev 适配器只按公开文档实现并用文档样例做了解析测试；OpenAI 模板的单价没有与当前官方价目表核对。
 - **评测结果来自 mock。** 档位映射没有经过离线评测校准，能力下限在真实流量下的触发频率与费用增幅未知。
 - **单进程、单机。** 状态保存在本地 SQLite 里，没有多副本与跨地域部署；本期不做 TLS，默认只监听回环地址。
-- **只支持 macOS arm64 的引导脚本。**
+- **平台。** Docker 方式只在 colima 里的 linux/arm64 上构建并验证过，linux/amd64、Docker Desktop 和 Linux 上的 Docker Engine 都没有验证；本机隔离环境的引导脚本只支持 macOS arm64。
+- **Docker 方式少几样东西。** 评测与 dev 模式不可用；镜像里没有 Bifrost 自带的控制台；只能经宿主机的回环地址访问，因为 Host 头校验只放行回环地址，compose 也只把端口发布到 `127.0.0.1`。
 - **关闭时的取舍。** 收到停止信号时如果有请求卡住，最多等 20 秒，之后先结算、关闭账本再以非零码退出，此时上游自己的清理会被跳过。
 - **计价模型是简化的。** 没有建模缓存 token 折扣与分级计价。
 
@@ -431,7 +481,7 @@ scripts/dev/e2e-full.sh    # 闭环 + 断连对账 + 控制台 + 评测 + 账本
 
 1. 从 `main` 拉出分支。所有安装、构建与运行都在 `.devenv/` 内进行，不要使用全局工具链。
 2. 改动行为时先写出会失败的测试，再改实现；修缺陷时先复现。
-3. 提交前运行 `scripts/dev/test.sh`；改动涉及请求路径、账本或控制台时，再运行 `scripts/dev/e2e-full.sh`。
+3. 提交前运行 `scripts/dev/test.sh`；改动涉及请求路径、账本或控制台时，再运行 `scripts/dev/e2e-full.sh`；改动 `Dockerfile`、`compose.yaml`、`docker/` 或启动脚本时，再运行 `scripts/dev/docker-e2e.sh`。
 4. 行为或接口有变化时，同步更新 `docs/` 下对应的文档，并按 `CHANGELOG.md` 开头规定的格式在文件末尾追加一行。没有验证到的部分写进 `docs/unverified.md`，不要写成已验证。
 5. 提交信息用简体中文，以 `feat:`、`fix:`、`docs:` 等前缀开头，正文说明为什么要改。
 6. 不要修改上游 Bifrost 的代码：本项目把它作为依赖嵌入，边界见[与上游的边界](docs/contribution-boundary.md)。
@@ -453,11 +503,11 @@ scripts/dev/e2e-full.sh    # 闭环 + 断连对账 + 控制台 + 评测 + 账本
 
 <!-- 徽标与图片的引用定义。正文里按名字引用它们；图片路径都是相对仓库根目录的相对路径。 -->
 
-[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.1.2-blue
+[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.2.0-blue
 [badge-go]: https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white
 [badge-node]: https://img.shields.io/badge/Node.js-24.22.3-339933?logo=nodedotjs&logoColor=white
 [badge-bifrost]: https://img.shields.io/badge/Bifrost-v2.6.0-6E56CF
-[badge-platform]: https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-macOS%20arm64-lightgrey?logo=apple
+[badge-platform]: https://img.shields.io/badge/%E8%BF%90%E8%A1%8C-Docker%20%7C%20macOS%20arm64-2496ED?logo=docker&logoColor=white
 [badge-status]: https://img.shields.io/badge/%E7%8A%B6%E6%80%81-%E6%9C%AC%E5%9C%B0%20MVP-orange
 [badge-license]: https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-%E6%9C%AA%E9%80%89%E5%AE%9A-lightgrey
 

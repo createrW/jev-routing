@@ -3,14 +3,25 @@
 #   申请 → 批准（机器人签发受限 VK）→ 领取 → 调用（非流式 + 流式）→ 越权被拒 → 追踪 → 撤销 → 被拒 →
 #   部门成本 → jevctl ledger verify 零漂移
 # token 与 Key 只写入 0600 的临时请求头文件（不出现在命令行或输出中）；脚本只打印 Key 前缀。
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
-cd "$JEV_ROOT"
+#
+# 容器内没有 .devenv：镜像里的 jev-e2e 以 JEV_E2E_STANDALONE=1 调用本脚本，并给出
+# JEV_BIN（jevctl 所在目录）与 JEV_RUN（secrets.env 与 jev.db 所在目录）。
+if [[ -n "${JEV_E2E_STANDALONE:-}" ]]; then
+  set -euo pipefail
+  : "${JEV_BIN:?JEV_BIN is required in standalone mode}" "${JEV_RUN:?JEV_RUN is required in standalone mode}"
+  log() { printf '[%s] %s\n' "$(basename "$0")" "$*" >&2; }
+  START_HINT="start the gateway first"
+else
+  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+  cd "$JEV_ROOT"
+  START_HINT="run scripts/dev/up.sh first"
+fi
 
 PORT="${JEV_PORT:-8080}"
 BASE="http://127.0.0.1:$PORT"
 SECRETS="$JEV_RUN/secrets.env"
-[[ -f "$SECRETS" ]] || { log "missing $SECRETS; run scripts/dev/up.sh first"; exit 1; }
-curl -fsS --noproxy '*' "$BASE/jev/healthz" >/dev/null 2>&1 || { log "jevgw is not reachable at $BASE; run scripts/dev/up.sh first"; exit 1; }
+[[ -f "$SECRETS" ]] || { log "missing $SECRETS; $START_HINT"; exit 1; }
+curl -fsS --noproxy '*' "$BASE/jev/healthz" >/dev/null 2>&1 || { log "jevgw is not reachable at $BASE; $START_HINT"; exit 1; }
 
 umask 077
 TMP="$(mktemp -d "$JEV_RUN/e2e.XXXXXX")"
@@ -38,15 +49,28 @@ chat() {
     -H 'Content-Type: application/json' --data "$1" "$BASE/v1/chat/completions"
 }
 
-# jget <path>：从 $TMP/body 读取 JSON 字段（点分路径）。
-jget() {
-  node -e '
-    let v = JSON.parse(require("fs").readFileSync(0, "utf8"));
-    for (const k of process.argv[1].split(".")) { if (k !== "") v = v == null ? undefined : v[k]; }
-    if (v === undefined || v === null) process.exit(3);
-    console.log(typeof v === "object" ? JSON.stringify(v) : String(v));
-  ' "$1" <"$TMP/body"
-}
+# jget <path>：从 $TMP/body 读取 JSON 字段（点分路径，数字段是数组下标）；字段不存在或为 null 时返回非零。
+# 本机隔离环境里用 node；没有 node 的环境（例如容器）用 jq。两种实现对本脚本用到的字段结果一致。
+if command -v node >/dev/null 2>&1; then
+  jget() {
+    node -e '
+      let v = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      for (const k of process.argv[1].split(".")) { if (k !== "") v = v == null ? undefined : v[k]; }
+      if (v === undefined || v === null) process.exit(3);
+      console.log(typeof v === "object" ? JSON.stringify(v) : String(v));
+    ' "$1" <"$TMP/body"
+  }
+else
+  jget() {
+    [[ -s "$TMP/body" ]] || return 3 # 空响应体：jq 不输出也不报错，这里与 node 版一样当作取不到
+    jq -r --arg p "$1" '
+      (try getpath($p | split(".") | map(select(. != "") | if test("^[0-9]+$") then tonumber else . end)) catch null) as $v
+      | if $v == null then ("" | halt_error(3))
+        elif ($v | type) == "object" or ($v | type) == "array" then ($v | tojson)
+        else ($v | tostring) end
+    ' <"$TMP/body" 2>/dev/null
+  }
+fi
 
 header() { grep -i "^$1:" "$TMP/headers" | head -n1 | cut -d' ' -f2- | tr -d '\r'; }
 
@@ -134,11 +158,15 @@ expect "$code" 403 "revoked key"
 step 9/10 "frank（财务）查看部门成本"
 code=$(api frank GET /costs/departments)
 expect "$code" 200 "department costs"
-node -e '
-  const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
-  for (const r of d.departments) console.log(`    ${r.department_id}: total=${r.total_micros}µ$ admitted=${r.requests_admitted} rejected=${r.requests_rejected} in_flight_held=${r.in_flight_held_micros}µ$`);
-' <"$TMP/body"
-platform_total="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(d.departments.find(r=>r.department_id==="platform").total_micros)' <"$TMP/body")"
+platform_total=""
+i=0
+while dept="$(jget "departments.$i.department_id")"; do
+  printf '    %s: total=%sµ$ admitted=%s rejected=%s in_flight_held=%sµ$\n' "$dept" "$(jget "departments.$i.total_micros")" \
+    "$(jget "departments.$i.requests_admitted")" "$(jget "departments.$i.requests_rejected")" "$(jget "departments.$i.in_flight_held_micros")"
+  [[ "$dept" == platform ]] && platform_total="$(jget "departments.$i.total_micros")"
+  i=$((i + 1))
+done
+[[ -n "$platform_total" ]] || fail "department costs do not include the platform department"
 (( platform_total >= total && total > 0 )) || fail "platform total $platform_total does not cover this run's settled cost $total"
 
 step 10/10 "jevctl ledger verify"

@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 打印某个人员的登录 token（用来登录控制台或调用控制面 API）。这是密钥，只在你明确要求时输出。
+#   docker compose exec jevgw jev-token alice
+set -euo pipefail
+[[ $# -eq 1 && "$1" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "usage: jev-token <principal-id>   (for example: jev-token alice)" >&2; exit 2; }
+secrets="${JEV_DATA_DIR:-/data}/secrets.env"
+var="JEV_TOKEN_$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+line="$(grep "^$var=" "$secrets" | head -n1)" || {
+  echo "jev-token: no token for '$1' in $secrets; principals in the config:" >&2
+  grep -o '^JEV_TOKEN_[A-Z0-9_]*' "$secrets" | sed 's/^JEV_TOKEN_//' | tr '[:upper:]' '[:lower:]' | tr '\n' ' ' >&2
+  echo >&2
+  exit 1
+}
+printf '%s\n' "${line#*=}"

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 在容器内跑一遍业务闭环：与本机的 scripts/dev/e2e.sh 是同一个脚本。
+#   docker compose exec jevgw jev-e2e
+exec env JEV_E2E_STANDALONE=1 JEV_BIN=/usr/local/bin JEV_RUN="${JEV_DATA_DIR:-/data}" JEV_PORT=8080 \
+  bash /usr/local/lib/jev/e2e.sh "$@"

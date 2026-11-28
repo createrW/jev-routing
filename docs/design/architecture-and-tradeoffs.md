@@ -89,6 +89,7 @@
 | D10 | 内容不落盘：Bifrost `disable_content_logging=true`，追踪只存元数据 | 保存 prompt 便于排障 | 排障只能看元数据；副作用：Bifrost 在内容隐藏行上会丢失 usage 的估算标记，对账器因此只采纳成功行的 usage |
 | D11 | 单进程本地部署，SQLite | Postgres、多副本、Kafka、Java 控制面 | 不支持水平扩展与高可用（明确不在本期范围） |
 | D12 | 嵌入式 Bifrost 的集成测试只在非 race 一遍运行 | 修补上游数据竞争 | 上游两处已知竞争（`docs/unverified.md`）；我们自己的并发逻辑用不依赖 Bifrost 的单元测试在 `-race` 下覆盖 |
+| D13 | 容器镜像是单容器：入口脚本先在容器内的回环地址上启动 mock provider，再以网关进程替换自身；端口只发布到宿主机回环地址（2026-11-27） | 网关与 mock 各一个容器、经服务名互访；两个容器共享网络命名空间 | 上游的 SSRF 保护拒绝解析到私有网段的 provider 地址（Docker 网桥就是私有网段），除非为该 provider 打开 `allow_private_network`，我们不想为一个 mock 放宽它；共享命名空间在网关容器重启后会让 mock 失联。代价：一个容器里有两个进程（mock 只是开发用的替身，`JEV_START_MOCKLLM=0` 可以关掉）；容器内只能监听全部网卡，对外范围改由发布端口时绑定的地址决定；dev 模式要求监听回环地址，所以评测与 dev 模式在容器里不可用 |
 
 ## 5. 运行时边界与关闭顺序
 

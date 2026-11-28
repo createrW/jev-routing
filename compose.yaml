@@ -1,0 +1,35 @@
+# 用 Docker 在本机运行 Jev Routing：
+#
+#   docker compose up -d --build              构建镜像并启动（首次构建需要几分钟）
+#   docker compose exec jevgw jev-e2e         在容器内跑一遍业务闭环
+#   docker compose exec jevgw jev-token alice 取某个人员的登录 token（用来登录控制台）
+#   docker compose down                       停止；加 -v 同时删除数据卷
+#
+# 启动后：推理接口 http://127.0.0.1:8080/v1/chat/completions，控制台 http://127.0.0.1:8080/jev/
+name: jev-routing
+
+services:
+  jevgw:
+    build:
+      context: .
+      args:
+        JEV_VERSION: ${JEV_VERSION:-dev}
+    image: jev-routing:${JEV_VERSION:-dev}
+    ports:
+      # 只发布到本机回环地址：本期没有 TLS，Key 与 token 都走明文 HTTP，不要改成对外监听。
+      - "127.0.0.1:${JEV_PORT:-8080}:8080"
+    environment:
+      # 只写名字的变量从你的 shell 透传，没有设置就不会出现在容器里。
+      - OPENAI_API_KEY
+      - JEV_TYPESAFE_API_KEY
+      # mock provider 默认随容器启动；接真实 provider 时设为 0。
+      - JEV_START_MOCKLLM=${JEV_START_MOCKLLM:-1}
+    volumes:
+      - jev-data:/data
+      # 用自己的配置：先把 config/jev.example.yaml 复制为 config/jev.yaml 并修改，再取消下一行的注释。
+      # - ./config/jev.yaml:/app/config/jev.yaml:ro
+    # 网关收到停止信号后最多等在途请求 20 秒，再用 5 秒结算并关闭账本；留足时间，别让它被强杀打断。
+    stop_grace_period: 30s
+
+volumes:
+  jev-data:
