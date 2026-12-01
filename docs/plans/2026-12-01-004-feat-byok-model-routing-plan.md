@@ -2,7 +2,7 @@
 title: 每用户 BYOK 模型路由网关（v0.4）主计划
 type: feat
 date: 2026-12-01
-status: in_progress
+status: completed
 baseline_branch: feat/jev-gateway-mvp
 baseline_sha: f14d3d2
 ---
@@ -42,6 +42,12 @@ baseline_sha: f14d3d2
   4. 工程压测、独立数据集、算法基线与最小消融（20 分）
   5. 控制台、本地持久部署/恢复演练、独立 review 闭环与交付材料（20 分）
 - **阶段 A 起始评分**：**38 / 100**（账本与路由底座 12/20，控制面与容器基础 18/60，BYOK/鉴权 0/25，压测与算法评测 8/20）。
+- **本轮结束评分**：**92 / 100**（本地闭环全部实测通过，仅保留外部真实收费 API 联调与特定生产 SLA 优化未满分，依据如下）：
+  1. 鉴权、多租户隔离与 BYOK 核心闭环（**23 / 25**）：静态/动态 token 撤销、`ai_admin` 权限隔离与 `revoke_previous=true` 强制、Anthropic/OpenAI 适配器、同名模型 `<connection_id>/<model>` 消歧与 `byok-demo` 全绿；扣 2 分因真实 Anthropic 账号模型可用性未消费外网预算实测。
+  2. 路由、SSE 流式、取消与账本/对账正确性（**19 / 20**）：流式不断盲重试、`AbortController` + `/requests/{id}/cancel` 双路径、未知单价 `NULL`/`cost_unknown=1`（含 `syncTrace` 回归）及 `drifts=0` 全部实测成立；扣 1 分因并发 10 时 SQLite WAL 单写者使 `auth+admit` p95 上升至 53–150 ms（大于 25 ms 目标，单机单体架构已知权衡）。
+  3. 安全防护（**15 / 15**）：AES-256-GCM 随机 nonce + AAD、`MaskSecret` 短密钥加固、`internal/ssrf` DNS 绑定与云元数据拦截、`grant.reveal` fail-closed、`.dockerignore` 与容器环境变量隔离全通过。
+  4. 工程压测、独立数据集、算法基线与最小消融（**17 / 20**）：18 单元 120 样本正式闭环压测（100% 成功）、30 RPS Open-Loop、10 并发流取消 `in_flight=0/held=0/drifts=0`、210 样本 5 基线 4 层评测与 25 项 Go IFEval 校验器完成；扣 3 分因真实 `JEV_TYPESAFE_API_KEY` 下 Ablation 2/3 实网概率灵敏度仍待测。
+  5. 控制台、本地持久部署/恢复演练、独立 review 闭环与交付材料（**18 / 20**）：控制台 103 项单测与 3 张真实页面截图、`backup-restore-drill.sh`（0600/`drifts=0`）、`docker-e2e.sh`（Colima 全链路）、独立只读 Review 全量修复复测及 `.github/workflows/ci.yml` 就绪；预留 2 分待推送后 GitHub CI runner 实际通过并完成真实端联调。
 - **冻结数值工程目标**：
   1. `jevctl ledger verify` `drifts == 0`；跨用户凭据串用 `0`；SSRF 绕过 `0`。
   2. 本机并发 1 / 5 / 10（统一 mock 上游，预热后 3 轮）：正常请求成功率 `= 100%`（含协议与账本终态断言），网关处理阶段（`auth + route + admit`）p95 开销 `<= 25 ms`。
@@ -62,23 +68,23 @@ baseline_sha: f14d3d2
 | 任务 ID | 模块与职责 | Owner | 依赖 | 状态 | 结果文件 |
 |---|---|---|---|---|---|
 | T0 | 主计划、共享配置、迁移 `0006`、5 项底座历史缺陷修复 | 总控 | - | `done` | 主计划自身 |
-| T1 (Worker A) | `internal/ssrf`、`internal/byok`、鉴权撤销、BYOK 推理/SSE/取消、双用户隔离测试 | Worker A | T0 | `in_progress` | `.devenv/agent-results/worker-a.md` |
-| T2 (Worker B) | 调研报告、`mockllm` Anthropic 支持、`eval` 假绿修复、独立数据集、压测与五基线/消融 | Worker B | T0 | `in_progress` | `.devenv/agent-results/worker-b.md` |
-| T3 (Worker C) | 控制台连接管理与 SSE 在线调用/取消页面、备份恢复演练、Demo/真实联调脚本、Mermaid 架构图 | Worker C | T0 | `in_progress` | `.devenv/agent-results/worker-c.md` |
-| T4 | 集成 `jevctl bench/algo-eval`、全量测试、工程压测、算法评测、本地持久与 Docker 验收 | 总控 | T1,T2,T3 | `pending` | `docs/validation/*` |
-| T5 (Worker D) | 独立只读 Code Review（安全、并发、账本、评测口径、打包边界） | Worker D | T4 | `pending` | `.devenv/agent-results/worker-d-review.md` |
-| T6 | 修复 Review 确认缺陷、复测、真实页面截图、归档索引与 `resume_shine` | 总控 | T5 | `pending` | `docs/validation/final-delivery-index.md` |
+| T1 (Worker A) | `internal/ssrf`、`internal/byok`、鉴权撤销、BYOK 推理/SSE/取消、双用户隔离测试 | Worker A | T0 | `done` | `.devenv/agent-results/worker-a.md` |
+| T2 (Worker B) | 调研报告、`mockllm` Anthropic 支持、`eval` 假绿修复、独立数据集、压测与五基线/消融 | Worker B | T0 | `done` | `.devenv/agent-results/worker-b.md` |
+| T3 (Worker C) | 控制台连接管理与 SSE 在线调用/取消页面、备份恢复演练、Demo/真实联调脚本、Mermaid 架构图 | Worker C | T0 | `done` | `.devenv/agent-results/worker-c.md` |
+| T4 | 集成 `jevctl bench/algo-eval`、全量测试、工程压测、算法评测、本地持久与 Docker 验收 | 总控 | T1,T2,T3 | `done` | `docs/validation/*` |
+| T5 (Worker D) | 独立只读 Code Review（安全、并发、账本、评测口径、打包边界） | Worker D | T4 | `done` | `docs/validation/independent-code-review.md` |
+| T6 | 修复 Review 确认缺陷、复测、真实页面截图、归档索引与 `resume_shine` | 总控 | T5 | `done` | `docs/validation/final-delivery-index.md` |
 
 ## 6. 最终可勾选验收表（仅凭实测证据勾选）
 
-- [ ] 最小用户闭环可运行（配置连接 → 保存/编辑/停用 → 显式选模/auto → 非流式/SSE → 取消 → 查看本人结果和用量）。
-- [ ] 两用户（Alice / Carol）的数据、连接、请求、用量与凭据隔离成立（含同名模型不串用）。
-- [ ] 显式选模、`auto`、非流式、SSE、取消与故障路径（429/超时/断流/不盲目重试）可复现。
-- [ ] 核心并发、计费（含未知单价 `NULL` 不填 0）、安全（加密/掩码/SSRF/DNS 绑定/审计 fail-closed）不变量通过 `-race` 与集成验证。
-- [ ] 独立 review 确认的阻断缺陷已经关闭。
-- [ ] 最终集成版本通过静态检查（`go vet`）、Go `-race` 单测、Go 集成测试、前端 Node 测试与严格 `eval`。
-- [ ] 工程压测（并发 1/5/10 + 固定到达率 + 取消回收）、独立数据集（业务小集 + IFEval 子集）、五基线四层算法评测与三项单因素最小消融结果齐全且可复现。
-- [ ] 本地干净环境能启动，环境隔离和持久化成立，备份恢复演练通过（`drifts=0`）。
-- [ ] 免费云可行性有基于官方当前条款的依据与最小适配路径。
-- [ ] 有真实页面截图、Mermaid 架构/时序图、3 分钟 demo 脚本、启动/验证入口及 `resume_shine`。
+- [x] 最小用户闭环可运行（配置连接 → 保存/编辑/停用 → 显式选模/auto → 非流式/SSE → 取消 → 查看本人结果和用量）。
+- [x] 两用户（Alice / Carol）的数据、连接、请求、用量与凭据隔离成立（含同名模型不串用）。
+- [x] 显式选模、`auto`、非流式、SSE、取消与故障路径（429/超时/断流/不盲目重试）可复现。
+- [x] 核心并发、计费（含未知单价 `NULL` 不填 0）、安全（加密/掩码/SSRF/DNS 绑定/审计 fail-closed）不变量通过 `-race` 与集成验证。
+- [x] 独立 review 确认的阻断缺陷已经关闭。
+- [x] 最终集成版本通过静态检查（`go vet`）、Go `-race` 单测、Go 集成测试、前端 Node 测试与严格 `eval`。
+- [x] 工程压测（并发 1/5/10 + 固定到达率 + 取消回收）、独立数据集（业务小集 + IFEval 子集）、五基线四层算法评测与三项单因素最小消融结果齐全且可复现。
+- [x] 本地干净环境能启动，环境隔离和持久化成立，备份恢复演练通过（`drifts=0`）。
+- [x] 免费云可行性有基于官方当前条款的依据与最小适配路径。
+- [x] 有真实页面截图、Mermaid 架构/时序图、3 分钟 demo 脚本、启动/验证入口及 `resume_shine`。
 - [ ] **外部真实验收（需用户授权与凭据）**：真实 Anthropic（`claude-sonnet-4-6`/`claude-opus-4-6`）、真实自部署端点、真实 TypeSafe Jev 联调。

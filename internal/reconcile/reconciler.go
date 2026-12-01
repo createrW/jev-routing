@@ -681,10 +681,44 @@ func (r *Reconciler) recordCostMismatch(ctx context.Context, resID string, attem
 	})
 }
 
-// syncTrace 把 reservation 的结算状态与金额同步到请求追踪。
+// syncTrace 把 reservation 的结算状态与金额同步到请求追踪，严禁将 usage_unknown 或未定价成本覆写为 $0。
 func (r *Reconciler) syncTrace(ctx context.Context, id string) {
-	if _, err := r.st.W.ExecContext(ctx, `UPDATE request_traces SET settlement_state = (SELECT state FROM reservations WHERE id = ?),
-		cost_micros = (SELECT settled_micros FROM reservations WHERE id = ?) WHERE jev_request_id = ?`, id, id, id); err != nil {
+	err := r.st.WriteTx(ctx, func(tx *sql.Tx) error {
+		var state string
+		var settledMicros int64
+		if err := tx.QueryRowContext(ctx, `SELECT state, settled_micros FROM reservations WHERE id = ?`, id).
+			Scan(&state, &settledMicros); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+
+		var pricedReportedCount, unpricedCount int
+		if err := tx.QueryRowContext(ctx, `SELECT
+			COALESCE(SUM(CASE WHEN usage_state = 'reported' AND pricing_known = 1 THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN pricing_known = 0 THEN 1 ELSE 0 END), 0)
+			FROM attempts WHERE reservation_id = ?`, id).
+			Scan(&pricedReportedCount, &unpricedCount); err != nil {
+			return err
+		}
+
+		// 若预留停留在 usage_unknown/held（无用量结论），或存在未配置单价的 attempt 且无已定价 reported attempt，
+		// 则成本必须保持未知（cost_micros=NULL, cost_unknown=1），禁止写为 $0；有单价的 provisional 仍同步冻结上限或计算值。
+		costUnknown := state == ledger.StateUsageUnknown || state == ledger.StateHeld ||
+			(unpricedCount > 0 && pricedReportedCount == 0)
+
+		var costArg any = settledMicros
+		unknownInt := 0
+		if costUnknown {
+			costArg = nil
+			unknownInt = 1
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE request_traces SET settlement_state = ?, cost_micros = ?, cost_unknown = ? WHERE jev_request_id = ?`,
+			state, costArg, unknownInt, id)
+		return err
+	})
+	if err != nil {
 		r.warn("sync trace %s: %v", id, err)
 	}
 }

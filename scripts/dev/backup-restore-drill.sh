@@ -174,7 +174,9 @@ REQ_CAROL="$(grep -i '^x-jev-request-id:' "${DRILL_ROOT}/hdr-c" | head -n1 | cut
 step 3/6 "执行在线备份 jevctl backup"
 SNAP_PATH="$("$JEV_BIN/jevctl" backup -db "${SRC_DIR}/jev.db" -out "${BACKUP_FILE}")"
 [[ -f "${SNAP_PATH}" ]] || fail "backup snapshot missing: ${SNAP_PATH}"
-log "    快照已生成：${SNAP_PATH}"
+SNAP_PERM="$(stat -f %Lp "${SNAP_PATH}" 2>/dev/null || stat -c %a "${SNAP_PATH}")"
+[[ "${SNAP_PERM}" == 600 ]] || fail "backup snapshot must be 0600, got ${SNAP_PERM}"
+log "    快照已生成：${SNAP_PATH}（perm=${SNAP_PERM}）"
 
 step 4/6 "停止源 jevgw 进程"
 stop_pid "${SRC_DIR}/jevgw.pid"

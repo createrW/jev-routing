@@ -125,7 +125,7 @@ func MaskSecret(secret string) string {
 		return ""
 	}
 	n := len(secret)
-	if n <= 4 {
+	if n <= 8 {
 		return "••••"
 	}
 	last4 := secret[n-4:]

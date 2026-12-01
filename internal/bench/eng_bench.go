@@ -565,20 +565,32 @@ func runStreamCancelCheck(ctx context.Context, cli *http.Client, cfg EngConfig, 
 	runtime.GC()
 	var inFlightAfter int64
 	var heldAfter, drifts int
+	var heldErr, verifyErr error
 	if gw != nil {
 		inFlightAfter = gw.InFlight()
-		heldAfter, _ = gw.HeldReservationsCount(ctx)
-		if d, err := gw.VerifyDrifts(ctx); err == nil {
-			drifts = d
-		}
+		heldAfter, heldErr = gw.HeldReservationsCount(ctx)
+		drifts, verifyErr = gw.VerifyDrifts(ctx)
 	}
 	runtime.ReadMemStats(&mAfter)
 	rssAfter := currentRSSBytes()
 	gAfter := runtime.NumGoroutine()
 
+	cancelled := int(cancelledCount.Load())
+	var notes []string
+	if cancelled != n {
+		notes = append(notes, fmt.Sprintf("cancelled=%d want=%d", cancelled, n))
+	}
+	if heldErr != nil {
+		notes = append(notes, fmt.Sprintf("held_check_err=%v", heldErr))
+	}
+	if verifyErr != nil {
+		notes = append(notes, fmt.Sprintf("ledger_verify_err=%v", verifyErr))
+	}
+	passed := inFlightAfter == 0 && heldErr == nil && heldAfter == 0 && verifyErr == nil && drifts == 0 && cancelled == n
+
 	return StreamCancelResult{
 		Concurrency:           n,
-		CancelledCount:        int(cancelledCount.Load()),
+		CancelledCount:        cancelled,
 		InFlightAfter:         inFlightAfter,
 		GoroutinesBefore:      gBefore,
 		GoroutinesAfter:       gAfter,
@@ -589,7 +601,8 @@ func runStreamCancelCheck(ctx context.Context, cli *http.Client, cfg EngConfig, 
 		RSSAfterBytes:         rssAfter,
 		HeldReservationsAfter: heldAfter,
 		LedgerDrifts:          drifts,
-		Passed:                inFlightAfter == 0 && heldAfter == 0 && drifts == 0,
+		Passed:                passed,
+		Note:                  strings.Join(notes, "; "),
 	}
 }
 

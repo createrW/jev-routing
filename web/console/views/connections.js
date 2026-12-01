@@ -331,7 +331,7 @@ function buildAnthropicForm(ctx, reload) {
 function buildSelfHostedForm(ctx, reload) {
   const name = h("input", { type: "text", maxlength: "80", placeholder: "例如 部门私有 vLLM", required: true });
   const baseUrl = h("input", { type: "url", placeholder: "https://llm.example.com/v1", required: true });
-  const apiKey = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Bearer API Key", required: true });
+  const apiKey = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Bearer API Key（无鉴权本地端点可留空）" });
   const modelName = h("input", { type: "text", placeholder: "例如 qwen2.5-72b-instruct", required: true });
   const protocol = h("select", null, h("option", { value: "openai_chat_completions", selected: true }, "openai_chat_completions"));
   // 默认不预设自部署等于弱模型：默认选中 std，并允许自由选择 cheap / std / strong。
@@ -394,7 +394,6 @@ function buildSelfHostedForm(ctx, reload) {
         const cleanModel = modelName.value.trim();
         if (!cleanName) throw new Error("请填写连接名称。");
         if (!cleanUrl) throw new Error("请填写 Base URL。");
-        if (!rawKey) throw new Error("请填写 API Key。");
         if (!cleanModel) throw new Error("请填写模型名称。");
         const payload = {
           name: cleanName,

@@ -192,7 +192,7 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	grace := rc.GracePeriod.D()
 	a.Reconciler = reconcile.New(st, a.Ledger, admin, nil, reconcile.Config{Grace: grace,
 		SweepThreshold: max(rc.ProviderRequestTimeout.D(), rc.StreamIdleTimeout.D(), rc.MaxStreamDuration.D()) + grace},
-		a.Plugin.Manager().Active, o.Logger)
+		a.isRequestActive, o.Logger)
 	approvals := approval.New(st, a.Ledger, approval.Config{
 		QuotaLevels: cfg.QuotaIncreaseLevels, NewKeyLevels: cfg.Approvals.NewKeyLevels, MaxPending: cfg.Approvals.MaxPendingPerPrincipal,
 		MaxRaiseDays: cfg.Quota.MaxRaiseDays, MaxExtraPerDayMicros: cfg.Quota.MaxExtraPerDayMicroUSD,
@@ -281,6 +281,14 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	}
 	ok = true
 	return a, nil
+}
+
+// isRequestActive 汇总 Bifrost 插件与 BYOK 网关的在途请求状态，避免长流式请求被后台清扫器误回收。
+func (a *App) isRequestActive(reqID string) bool {
+	if a.Plugin != nil && a.Plugin.Manager().Active(reqID) {
+		return true
+	}
+	return a.Byok != nil && a.Byok.IsInFlight(reqID)
 }
 
 // ready 是就绪检查（/jev/readyz，计划 003 的 KTD15）：数据库可读、机器人循环最近在运行、对账器已启动。

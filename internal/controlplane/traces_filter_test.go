@@ -134,6 +134,19 @@ func TestRequestScopeFollowsTheOrganisation(t *testing.T) {
 	if code, out, _ := c.call("frank", "GET", "/requests/"+rAlice, nil); code != 403 || errCode(out) != "no_data_scope" {
 		t.Errorf("finance request detail: %d %v", code, out)
 	}
+
+	// 无部门角色（如财务 frank）发起的本人 BYOK 请求可通过 ?mine=1 与本人详情查询，仍禁止查看他人或全量请求。
+	rFrank := "req-byok-frank-1"
+	if _, err := c.st.W.Exec(`INSERT INTO request_traces (jev_request_id, grant_id, principal_id, department_id, received_at, endpoint, stream, decision, cost_unknown, connection_id)
+		VALUES (?, NULL, 'frank', NULL, ?, '/v1/chat/completions', 0, 'admitted', 1, NULL)`, rFrank, c.now.UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := c.call("frank", "GET", "/requests/"+rFrank, nil); code != 200 {
+		t.Errorf("finance own BYOK request detail = %d, want 200", code)
+	}
+	if code, got := ids("frank", "?mine=1"); code != 200 || got != rFrank {
+		t.Errorf("finance mine=1 = %d %q, want %s", code, got, rFrank)
+	}
 }
 
 func TestMeReturnsCapabilitiesForEachRole(t *testing.T) {

@@ -111,6 +111,14 @@ func (t *InFlightTracker) ActiveCount() int {
 	return len(t.requests)
 }
 
+// HasRequest 报告指定请求是否仍在 BYOK 网关在途表内（供后台清扫器协同判定）。
+func (t *InFlightTracker) HasRequest(requestID string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	_, ok := t.requests[requestID]
+	return ok
+}
+
 // ConnCount 返回指定连接当前在途请求数。
 func (t *InFlightTracker) ConnCount(connID string) int {
 	t.mu.Lock()

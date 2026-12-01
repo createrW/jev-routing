@@ -88,8 +88,8 @@ func TestMaskSecretAndAnthropicValidation(t *testing.T) {
 	if got := MaskSecret("sk-ant-1234"); strings.Contains(got, "sk-ant-") {
 		t.Fatalf("MaskSecret short sk-ant leaked whole prefix: %q", got)
 	}
-	if got := MaskSecret("abcd"); got != "••••" {
-		t.Fatalf("MaskSecret 4-char = %q", got)
+	if got := MaskSecret("12345678"); got != "••••" {
+		t.Fatalf("MaskSecret 8-char = %q", got)
 	}
 
 	badSecrets := []string{

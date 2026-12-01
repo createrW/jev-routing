@@ -150,6 +150,9 @@ func (g *Gateway) Cancel(requestID, principalID string) bool {
 // ActiveCount 返回当前在途请求数（测试观测）。
 func (g *Gateway) ActiveCount() int { return g.tracker.ActiveCount() }
 
+// IsInFlight 报告指定 requestID 是否仍处于 BYOK 网关在途状态（供 Reconciler 清扫器避让）。
+func (g *Gateway) IsInFlight(requestID string) bool { return g.tracker.HasRequest(requestID) }
+
 // ConnInFlight 返回指定连接当前在途请求数（测试观测）。
 func (g *Gateway) ConnInFlight(connID string) int { return g.tracker.ConnCount(connID) }
 

@@ -216,14 +216,21 @@ log "    取消请求 ${REQ_CANCEL} 已触发（cancel HTTP ${code}）"
 step 6/7 "验证个人结果隔离与 BYOK 用量汇总（未知成本不填 \$0）"
 code="$(api alice GET "/requests/${REQ_EXPLICIT}")"
 [[ "${code}" == 200 ]] || fail "alice fetch explicit trace failed: HTTP ${code}"
-[[ "$(jget trace.cost_unknown)" == true || "$(jget trace.cost_unknown)" == 1 ]] || log "    注意：trace.cost_unknown=$(jget trace.cost_unknown 2>/dev/null || echo '-')"
+CU_FLAG="$(jget trace.cost_unknown)"
+[[ "${CU_FLAG}" == true || "${CU_FLAG}" == 1 ]] || fail "expected trace.cost_unknown=true for unpriced connection, got ${CU_FLAG}"
+node -e '
+  const d = JSON.parse(require("fs").readFileSync(0, "utf8"));
+  if (d.trace.cost_micros !== null && d.trace.cost_micros !== undefined) process.exit(1);
+' <"${TMP}/body" || fail "unpriced trace.cost_micros must be null rather than 0"
 
 code="$(api carol GET "/requests/${REQ_EXPLICIT}")"
 [[ "${code}" == 404 ]] || fail "expected 404 when Carol reads Alice's trace, got HTTP ${code}"
 
 code="$(api alice GET /me/byok-usage)"
 [[ "${code}" == 200 ]] || fail "get alice byok usage failed: HTTP ${code}"
-log "    Alice BYOK 用量汇总：$(cat "${TMP}/body")"
+UNKNOWN_REQS="$(jget summary.unknown_cost_requests)"
+[[ "${UNKNOWN_REQS}" =~ ^[1-9][0-9]*$ ]] || fail "expected summary.unknown_cost_requests >= 1, got ${UNKNOWN_REQS}"
+log "    Alice BYOK 用量汇总（unknown_cost_requests=${UNKNOWN_REQS}）：$(cat "${TMP}/body")"
 
 step 7/7 "运行 jevctl ledger verify 校验账本零漂移"
 VERIFY_OUT="$("$JEV_BIN/jevctl" ledger verify -db "${DEMO_RUN}/jev.db")"

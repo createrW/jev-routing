@@ -46,6 +46,7 @@ func TestControlPlaneByokLifecycleUsageCancelAndTokens(t *testing.T) {
 		{ID: "alice", Name: "Alice", Role: config.RoleEmployee, Department: "platform", Team: "infra"},
 		{ID: "carol", Name: "Carol", Role: config.RoleEmployee, Department: "research", Team: "nlp"},
 		{ID: "olivia", Name: "Olivia", Role: config.RoleAIAdmin},
+		{ID: "root", Name: "Root", Role: config.RoleAdmin},
 	}
 	var storePs []store.Principal
 	for _, p := range ps {
@@ -331,9 +332,18 @@ func TestControlPlaneByokLifecycleUsageCancelAndTokens(t *testing.T) {
 	// 提示：即使此时挂起端还没有发送第二个 chunk，但若发送第二个 chunk 会立即触发 Flush 错误。
 	// 等待清理结束即可验证零泄漏。
 
-	// 7. 管理员撤销 Alice token 与签发新 token（非 ops 角色拒绝；撤销后旧 token 401；新 token 可用）
+	// 7. 管理员撤销 Alice token 与签发新 token（非 ops 角色拒绝；ai_admin 不得对高权限/平级管理账号操作，且必须 revoke_previous=true）
 	if c, _, _ := cpCall(tokMap["alice"], "POST", "/admin/principals/alice/revoke-token", map[string]any{"reason": "self"}); c != 403 {
 		t.Fatalf("non-ops revoke-token = %d, want 403", c)
+	}
+	if c, _, _ := cpCall(tokMap["olivia"], "POST", "/admin/principals/root/issue-token", map[string]any{"reason": "escalate", "revoke_previous": false}); c != 403 {
+		t.Fatalf("ai_admin issue-token on root = %d, want 403", c)
+	}
+	if c, _, _ := cpCall(tokMap["olivia"], "POST", "/admin/principals/root/revoke-token", map[string]any{"reason": "kick admin"}); c != 403 {
+		t.Fatalf("ai_admin revoke-token on root = %d, want 403", c)
+	}
+	if c, _, _ := cpCall(tokMap["olivia"], "POST", "/admin/principals/alice/issue-token", map[string]any{"reason": "silent shadow", "revoke_previous": false}); c != 403 {
+		t.Fatalf("ai_admin issue-token without revoke_previous = %d, want 403", c)
 	}
 	c, revOut, _ := cpCall(tokMap["olivia"], "POST", "/admin/principals/alice/revoke-token", map[string]any{"reason": "leak rotation"})
 	if c != 200 || revOut["revoked_count"].(float64) < 1 {
@@ -342,7 +352,7 @@ func TestControlPlaneByokLifecycleUsageCancelAndTokens(t *testing.T) {
 	if c, _, _ := cpCall(tokMap["alice"], "GET", "/me", nil); c != 401 {
 		t.Fatalf("revoked alice token on controlplane = %d, want 401", c)
 	}
-	c, issueOut, _ := cpCall(tokMap["olivia"], "POST", "/admin/principals/alice/issue-token", map[string]any{"reason": "re-issue"})
+	c, issueOut, _ := cpCall(tokMap["olivia"], "POST", "/admin/principals/alice/issue-token", map[string]any{"reason": "re-issue", "revoke_previous": true})
 	if c != 201 || issueOut["token"] == "" {
 		t.Fatalf("admin issue-token = %d %v", c, issueOut)
 	}

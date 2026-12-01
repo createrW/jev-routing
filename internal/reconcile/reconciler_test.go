@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/url"
 	"path/filepath"
@@ -571,5 +572,51 @@ func TestProvisionalBacklogRotatesWithoutStarvingLaterItems(t *testing.T) {
 	}
 	if s, _ := e.state("p3"); s != ledger.StateReconciled {
 		t.Fatalf("p3 state = %s, want reconciled", s)
+	}
+}
+
+// syncTrace 对 usage_unknown 与未定价（pricing_known=0）临时结算必须保留 cost_micros=NULL 与 cost_unknown=1，绝不覆写为 $0。
+func TestSyncTracePreservesUnknownCostForUnpricedAndUnknownUsage(t *testing.T) {
+	e := newEnv(t)
+
+	// 1. e.admit("u1") 会创建 reservations 与 request_traces；登记一个 unpriced attempt（pricing_known=0）并推进清扫进入 usage_unknown
+	e.admit("u1")
+	e.register("u1")
+	if _, err := e.st.W.ExecContext(e.ctx, `UPDATE attempts SET pricing_known = 0 WHERE reservation_id = 'u1' AND attempt_no = 0`); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Add(e.r.cfg.SweepThreshold + time.Second)
+	e.run()
+
+	var state string
+	var cost sql.NullInt64
+	var costUnknown int
+	if err := e.st.R.QueryRowContext(e.ctx, `SELECT settlement_state, cost_micros, cost_unknown FROM request_traces WHERE jev_request_id = 'u1'`).
+		Scan(&state, &cost, &costUnknown); err != nil {
+		t.Fatal(err)
+	}
+	if state != ledger.StateUsageUnknown || cost.Valid || costUnknown != 1 {
+		t.Fatalf("after sweep: state=%s cost=%+v cost_unknown=%d, want usage_unknown/NULL/1", state, cost, costUnknown)
+	}
+
+	// 2. 模拟未定价已汇报 attempt 经 provisional 临时结算（settled_micros=0），验证 syncTrace 仍保留 NULL 与 cost_unknown=1
+	e.admit("u2")
+	e.register("u2")
+	if err := e.r.st.WriteTx(e.ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(e.ctx, `UPDATE attempts SET usage_state = 'reported', pricing_known = 0, prompt_tokens = 10, completion_tokens = 5 WHERE reservation_id = 'u2'`); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(e.ctx, `UPDATE reservations SET state = 'provisional', settled_micros = 0 WHERE id = 'u2'`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.r.syncTrace(e.ctx, "u2")
+	if err := e.st.R.QueryRowContext(e.ctx, `SELECT settlement_state, cost_micros, cost_unknown FROM request_traces WHERE jev_request_id = 'u2'`).
+		Scan(&state, &cost, &costUnknown); err != nil {
+		t.Fatal(err)
+	}
+	if state != ledger.StateProvisional || cost.Valid || costUnknown != 1 {
+		t.Fatalf("after unpriced provisional sync: state=%s cost=%+v cost_unknown=%d, want provisional/NULL/1", state, cost, costUnknown)
 	}
 }

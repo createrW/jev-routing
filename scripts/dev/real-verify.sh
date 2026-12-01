@@ -116,23 +116,44 @@ TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/jev-real-verify.XXXXXX")"
 printf 'Authorization: Bearer %s\n' "${JEV_REAL_PRINCIPAL_TOKEN}" >"${TMP_DIR}/auth.hdr"
 
 echo "[real-verify] 已授权真实联调（target=${TARGET}, max_tokens=${MAX_TOKENS}, budget_cap=\$${BUDGET_USD}）"
+BUDGET_MICROS="$(node -e 'console.log(Math.round(Number(process.argv[1]) * 1e6))' "${BUDGET_USD}")"
+SPENT_MICROS=0
+
+check_budget() {
+  local req_id="$1"
+  [[ -n "${req_id}" ]] || return 0
+  local code trace_cost
+  code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/trace.json" -w '%{http_code}' -H @"${TMP_DIR}/auth.hdr" "${BASE}/jev/api/v1/requests/${req_id}")"
+  [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: 查询请求追踪 ${req_id} 失败 HTTP ${code}" >&2; exit 1; }
+  trace_cost="$(node -e 'const d = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(d.trace?.cost_micros ?? 0)' <"${TMP_DIR}/trace.json")"
+  SPENT_MICROS=$((SPENT_MICROS + trace_cost))
+  if (( SPENT_MICROS > BUDGET_MICROS )); then
+    echo "[real-verify] FAIL: 累计实耗 ${SPENT_MICROS} micro-USD 超出预算上限 ${BUDGET_MICROS} micro-USD" >&2
+    exit 1
+  fi
+  echo "[real-verify]     追踪核对：req=${req_id} 本次=${trace_cost}µ$ 累计=${SPENT_MICROS}/${BUDGET_MICROS}µ$"
+}
 
 if [[ "${TARGET}" == "all" || "${TARGET}" == "anthropic" ]]; then
   if [[ -z "${JEV_REAL_ANTHROPIC_KEY:-}" ]]; then
     echo "[real-verify] 跳过 Anthropic 验证：未设置 JEV_REAL_ANTHROPIC_KEY"
   else
     echo "[real-verify] 验证 Anthropic BYOK 连接（claude-sonnet-4-6，max_tokens=${MAX_TOKENS}）..."
+    PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({name:"real-verify-anthropic",kind:"anthropic",protocol:"anthropic_messages",api_key:process.argv[1],models:["claude-sonnet-4-6"],model_tiers:{"claude-sonnet-4-6":"std"},allow_auto:false}))' "${JEV_REAL_ANTHROPIC_KEY}")"
     code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/conn.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "{\"name\":\"real-verify-anthropic\",\"kind\":\"anthropic\",\"protocol\":\"anthropic_messages\",\"api_key\":\"${JEV_REAL_ANTHROPIC_KEY}\",\"models\":[\"claude-sonnet-4-6\"],\"model_tiers\":{\"claude-sonnet-4-6\":\"std\"},\"allow_auto\":false}" \
+      --data "${PAYLOAD}" \
       "${BASE}/jev/api/v1/me/connections")"
     [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建 Anthropic 连接失败 HTTP ${code}" >&2; exit 1; }
-    CONN_ID="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).id)' <"${TMP_DIR}/conn.json")"
-    code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/chat.json" -w '%{http_code}' -X POST \
+    CONN_ID="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const id=d.connection?.id||d.id; if(!id) process.exit(1); console.log(id);' <"${TMP_DIR}/conn.json")"
+    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/claude-sonnet-4-6",max_tokens:Number(process.argv[2]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${CONN_ID}" "${MAX_TOKENS}")"
+    code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/anth.hdr" -o "${TMP_DIR}/chat.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "{\"model\":\"${CONN_ID}/claude-sonnet-4-6\",\"max_tokens\":${MAX_TOKENS},\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with OK only.\"}]}" \
+      --data "${CHAT_PAYLOAD}" \
       "${BASE}/v1/chat/completions")"
     [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: Anthropic 推理失败 HTTP ${code}" >&2; exit 1; }
+    ANTH_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/anth.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    check_budget "${ANTH_REQ_ID}"
     echo "[real-verify] Anthropic 推理通过（conn=${CONN_ID}）"
   fi
 fi
@@ -142,18 +163,22 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "self-hosted" ]]; then
     echo "[real-verify] 跳过自部署验证：未设置 JEV_REAL_SELF_HOSTED_URL 或 JEV_REAL_SELF_HOSTED_MODEL"
   else
     echo "[real-verify] 验证自部署端点（${JEV_REAL_SELF_HOSTED_MODEL}，max_tokens=${MAX_TOKENS}）..."
-    SH_KEY="${JEV_REAL_SELF_HOSTED_KEY:-sk-placeholder}"
+    SH_KEY="${JEV_REAL_SELF_HOSTED_KEY:-}"
+    PAYLOAD="$(node -e 'const m=process.argv[3]; process.stdout.write(JSON.stringify({name:"real-verify-self",kind:"self_hosted",protocol:"openai_chat_completions",base_url:process.argv[1],api_key:process.argv[2],models:[m],model_tiers:{[m]:"std"},supports:{stream:true,tools:false,vision:false,json:false},context_window:32768,max_output_tokens:Number(process.argv[4]),pricing_known:false,allow_auto:false}))' "${JEV_REAL_SELF_HOSTED_URL}" "${SH_KEY}" "${JEV_REAL_SELF_HOSTED_MODEL}" "${MAX_TOKENS}")"
     code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/sh.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "{\"name\":\"real-verify-self\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"${JEV_REAL_SELF_HOSTED_URL}\",\"api_key\":\"${SH_KEY}\",\"models\":[\"${JEV_REAL_SELF_HOSTED_MODEL}\"],\"model_tiers\":{\"${JEV_REAL_SELF_HOSTED_MODEL}\":\"std\"},\"supports\":{\"stream\":true,\"tools\":false,\"vision\":false,\"json\":false},\"context_window\":32768,\"max_output_tokens\":${MAX_TOKENS},\"pricing_known\":false,\"allow_auto\":false}" \
+      --data "${PAYLOAD}" \
       "${BASE}/jev/api/v1/me/connections")"
     [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建自部署连接失败 HTTP ${code}" >&2; exit 1; }
-    SH_ID="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(0,"utf8")).id)' <"${TMP_DIR}/sh.json")"
-    code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/sh-chat.json" -w '%{http_code}' -X POST \
+    SH_ID="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const id=d.connection?.id||d.id; if(!id) process.exit(1); console.log(id);' <"${TMP_DIR}/sh.json")"
+    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${SH_ID}" "${JEV_REAL_SELF_HOSTED_MODEL}" "${MAX_TOKENS}")"
+    code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/sh.hdr" -o "${TMP_DIR}/sh-chat.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "{\"model\":\"${SH_ID}/${JEV_REAL_SELF_HOSTED_MODEL}\",\"max_tokens\":${MAX_TOKENS},\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"Reply with OK only.\"}]}" \
+      --data "${CHAT_PAYLOAD}" \
       "${BASE}/v1/chat/completions")"
     [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: 自部署推理失败 HTTP ${code}" >&2; exit 1; }
+    SH_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/sh.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    check_budget "${SH_REQ_ID}"
     echo "[real-verify] 自部署端点验证通过（conn=${SH_ID}）"
   fi
 fi
@@ -163,11 +188,14 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "jev" ]]; then
     echo "[real-verify] 跳过真实 Jev 验证：未设置 JEV_REAL_JEV_KEY（且服务端需启用 jev.mode=real 与 jev.send_content=true）"
   else
     echo "[real-verify] 发起受控 auto 请求检验真实 Jev 分类外发（max_tokens=${MAX_TOKENS}）..."
+    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:"auto",max_tokens:Number(process.argv[1]),stream:false,messages:[{role:"user",content:"请用一句话解释什么是快速排序"}]}))' "${MAX_TOKENS}")"
     code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/jev.hdr" -o "${TMP_DIR}/jev-chat.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "{\"model\":\"auto\",\"max_tokens\":${MAX_TOKENS},\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"请用一句话解释什么是快速排序\"}]}" \
+      --data "${CHAT_PAYLOAD}" \
       "${BASE}/v1/chat/completions")"
     [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: auto 推理失败 HTTP ${code}" >&2; exit 1; }
+    JEV_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/jev.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    check_budget "${JEV_REQ_ID}"
     echo "[real-verify] 真实 Jev 路由验证响应头：$(grep -i '^x-jev-' "${TMP_DIR}/jev.hdr" | tr '\r\n' ' ')"
   fi
 fi

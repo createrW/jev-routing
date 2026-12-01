@@ -73,6 +73,8 @@
 - **开发者看板**：服务器、端口与入口、并发、数据库、最近的流量、后台任务、模型、评测结果和安全开关，凭据只显示“是否已配置”。
 - **评测与 mock**：四种路由策略的对比评测，以及一个确定性的 mock provider（支持故障注入）。
 
+- **可选 BYOK 模式（v0.4）**：所有已登录用户均可在控制台 `#/me/connections` 添加本人 Anthropic 官方 API Key（支持 `claude-sonnet-4-6` / `claude-opus-4-6`，禁止混用订阅会话凭证）或自部署 OpenAI 兼容端点，在 `#/me/playground` 显式选模或 `model: auto` 流式调用与双路径主动取消；凭据采用 AES-256-GCM + AAD 加密、列表仅展示掩码、同名模型跨用户严格隔离，未配置单价的连接显示“成本未知”而绝不填 `$0`。详见 [BYOK 架构与安全边界](docs/design/byok-architecture.md) 与 [交付总索引](docs/validation/final-delivery-index.md)。
+
 > [!IMPORTANT]
 > 这是本地 MVP。默认配置使用 mock provider 和 mock Jev，**得到的结果只证明工程行为（路由、预留、结算、审批、追踪、故障处理），不代表任何回答质量**。真实 Jev 与真实 provider 没有用真实凭证验证过，详见[已知限制](#已知限制)。
 
@@ -413,6 +415,23 @@ Carol 的两条申请：一条新 Key 申请被团队负责人 hank 驳回（驳
 </details>
 
 <details>
+<summary>BYOK 模型连接与 SSE 在线调用（v0.4 实测控制台截图）</summary>
+
+1. **模型连接管理（`#/me/connections`）**：支持 Anthropic 官方与 OpenAI 兼容自部署连接，凭据只写不回显（仅显示掩码如 `sk-•••0001`），未配置单价明确标为“未知单价（成本显示未知，不填 `$0`）”。
+
+![v0.4 模型连接管理与 BYOK 用量汇总][shot-byok-connections]
+
+2. **SSE 在线调用与主动取消（`#/me/playground`）**：支持 `auto` 与 `<connection_id>/<model>` 显式选模、逐帧 SSE 渲染、双路径取消及追踪直达，成本未知展示为“成本未知（未配置单价）”。
+
+![v0.4 在线调用与 SSE 响应追踪][shot-byok-playground]
+
+3. **BYOK 请求详情（`#/requests/{id}`）**：展示 `connection_id`、分阶段耗时（鉴权/路由/准入/首 token）、尝试记录与未知成本标注。
+
+![v0.4 BYOK 请求详情与分阶段耗时][shot-byok-trace-detail]
+
+</details>
+
+<details>
 <summary>我的请求与请求详情：员工看到的是白话解释</summary>
 
 “我的请求”只列出自己的请求，“说明”一列用白话解释每个请求的结果。点开一行，员工看到的是结果说明、请求的模型与实际服务的模型、耗时与费用，以及每次实际调用；路由原因、候选、Jev 分类这些细节只给开发人员与平台管理员（对照下面开发人员看到的同一个请求）。
@@ -594,7 +613,11 @@ Docker 方式下在容器里运行同样的命令，数据库路径换成 `/data
 ### 评测
 
 ```bash
-scripts/dev/eval.sh    # 以 dev 模式重启，跑四种策略，生成 eval/out/report.md，最后停止服务
+scripts/dev/eval.sh             # 以 dev 模式重启，跑四种策略，生成 eval/out/report.md
+scripts/dev/byok-demo.sh        # 3 分钟本地端到端 BYOK 演示（连接隔离、SSE、取消、未知单价与 drifts=0）
+scripts/dev/backup-restore-drill.sh # 本地一致性快照备份（0600）、异目录恢复与账本零漂移演练
+bin/jevctl bench -target byok   # BYOK 闭环工程压测（并发 1/5/10、30 RPS Open-Loop、并发流取消释放）
+bin/jevctl algo-eval -split test # 四层算法评测（210 样本 / 5 基线 / 25 项 IFEval 校验 / 3 项单因素消融）
 ```
 
 评测要用 dev 模式，只能在本机隔离环境里运行：dev 模式只允许监听回环地址，而容器里的网关必须监听全部网卡才能被端口映射访问到。评测用的 Key 由 alice 提交新 Key 申请、团队负责人 erin 审批后签发。
@@ -640,6 +663,11 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 
 | 文档 | 内容 |
 |---|---|
+| [文档索引 / v0.4 交付总索引](docs/validation/final-delivery-index.md) | BYOK 一键复现、压测、算法/消融评测、简历证据卡与交付总览 |
+| [BYOK 架构与时序（v0.4）](docs/design/byok-architecture.md) | 每用户 BYOK 隔离架构、SSRF 防护与 SSE 取消 Mermaid 图 |
+| [工程基准压测报告](docs/validation/engineering-benchmark.md) | 并发 1/5/10（120 样本/细胞）、30 RPS Open-Loop 与 10 流取消资源释放实测 |
+| [四层算法与消融评测报告](docs/validation/algorithm-and-ablation-eval.md) | 210 样本四层评测、五基线对照、混淆矩阵与三项单因素消融 |
+| [Jev 原语、定价与免费云可行性调研](docs/research/2026-12-01-jev-and-routing-eval-research.md) | Jev `confidence` 推导、Anthropic 定价、公开数据集与免费云对比决策 |
 | [启动文档](docs/getting-started.md) | 隔离环境、构建、启动、控制台、手工闭环、运维命令 |
 | [架构与设计取舍](docs/design/architecture-and-tradeoffs.md) | 架构、两条主线与关键设计取舍 |
 | [角色、每日额度与分级审批](docs/design/roles-quota-approvals.md) | v0.3 的角色与权限、每日额度、分级审批、Key 的开通与查看、各角色看板、智能助手、开发者看板、迁移与升级 |
@@ -742,3 +770,6 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 [shot-request-detail]: docs/img/console-request-detail.png "开发人员看到的请求详情：路由原因、fallback 链、Jev 分类、候选与排除原因、每次调用"
 [shot-request-jev-timeout]: docs/img/console-request-jev-timeout.png "请求详情：Jev 超时后回退到静态规则"
 [shot-costs]: docs/img/console-costs.png "财务的“部门成本”：已结算、临时结算、调整与合计"
+[shot-byok-connections]: docs/img/byok-connections.png "v0.4 模型连接管理与 BYOK 用量汇总"
+[shot-byok-playground]: docs/img/byok-playground.png "v0.4 在线 SSE 调用与未知成本展示"
+[shot-byok-trace-detail]: docs/img/byok-trace-detail.png "v0.4 BYOK 请求详情与分阶段耗时"

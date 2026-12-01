@@ -2,6 +2,15 @@
 
 本文件逐项列出本地 MVP 中没有被真实环境证明的部分。mock 结果只证明工程行为，不代表回答质量或真实 provider 的计费准确性（R19、R22）。
 
+## v0.4（BYOK 与评测强化）已验证范围 vs 仍待真实验证项
+
+| 项目 | 当前验证状态 | 缺失输入 / 阻塞与复现方式 |
+|---|---|---|
+| **Anthropic 官方连接（`claude-sonnet-4-6` / `claude-opus-4-6`）** | 已在 `mockllm` `/v1/messages` 下完成非流式、SSE `ping`/空帧过滤、取消、订阅 cookie/session 拦截、`cost_micros` 计费与账本零漂移验证；**未消耗真实 Anthropic 账户费用** | 需要用户授权费用预算并设定 `JEV_AUTHORIZE_REAL_SPEND=1` 与 `JEV_REAL_ANTHROPIC_KEY`，运行 `scripts/dev/real-verify.sh --target anthropic` |
+| **自部署连接（`openai_chat_completions`）与公网部署** | 已通过本机 `mockllm` 全路径验证、AES-256-GCM 密文与掩码隔离、SSRF DNS 绑定测试及本地 Docker Compose 持久化演练；**未对接外部真实自部署推理集群或云端对象存储同步** | 外部自部署端点可通过 `scripts/dev/real-verify.sh --target self-hosted` 验证；云端注意云网关无法直连本机 `localhost`，且 6 家免费云均无法无代价长期持久化 SQLite（见 `docs/research/2026-12-01-jev-and-routing-eval-research.md`） |
+| **真实 Jev（`jev-1.14.0`）外发分类精度与 2/3 号消融实测** | 已在 `210` 条数据集上用启发式 `MockClassifier` 跑通 A/B/C/D 四层评测与 5 基线对比；如实测得 Ablation 2/3 在启发式下为 `+0.00%`（回归单测验证开关本身生效）；**真实线上 Jev 分类概率分布待测** | 注入真实 `JEV_TYPESAFE_API_KEY` 与开启 `jev.mode=real` + `jev.send_content=true` 后复跑 `scripts/dev/real-verify.sh --target jev` |
+| **GitHub Actions Linux CI** | 已提交 `.github/workflows/ci.yml` 覆盖 `ubuntu-latest` Node 单测、`docker build --target test .` 与 `docker-e2e.sh`；推送分支后随远端 runner 实时结果确认 | `gh run watch` 验证远端运行结论 |
+
 ## 真实外部调用（没有凭证，未执行）
 
 | 项目 | 现状 | 验证方式 |

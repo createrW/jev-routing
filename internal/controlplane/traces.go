@@ -136,8 +136,8 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Pr
 	var wh where
 	sc := requestScopeOf(p)
 	if r.URL.Query().Get("mine") == "1" {
-		// “我的请求”：任何 AI 用户只看自己的。
-		sc = requestScope{selfID: sc.selfID}
+		// “我的请求”：任意已登录用户（含无部门 BYOK 用户）仅查询本人发起的请求。
+		sc = requestScope{selfID: p.ID}
 	}
 	if !sc.apply(&wh, "principal_id", "team_id", "department_id") {
 		s.fail(w, r, errNoScope)
@@ -228,20 +228,23 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 	id := r.PathValue("id")
 	ctx := r.Context()
 	sc := requestScopeOf(p)
-	if sc.none() {
-		s.fail(w, r, errNoScope)
-		return
-	}
 	var out map[string]any
 	err := s.d.Store.ReadTx(ctx, func(tx *sql.Tx) error {
 		v, err := scanTrace(tx.QueryRowContext(ctx, traceSelect+` WHERE jev_request_id = ?`, id))
 		if errors.Is(err, sql.ErrNoRows) {
+			if sc.none() {
+				return errNoScope
+			}
 			return store.ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if !sc.contains(deref(v.PrincipalID), deref(v.TeamID), deref(v.DepartmentID)) {
+		ownerID := deref(v.PrincipalID)
+		if ownerID != p.ID && !sc.contains(ownerID, deref(v.TeamID), deref(v.DepartmentID)) {
+			if sc.none() {
+				return errNoScope
+			}
 			return store.ErrNotFound
 		}
 		s.present(&v, p)

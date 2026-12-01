@@ -14,6 +14,21 @@ import (
 
 const maxTokenReasonBytes = 500
 
+func canManagePrincipalToken(actor store.Principal, targetID, targetRole string) bool {
+	if actor.Role == roleAdmin {
+		return true
+	}
+	if actor.ID == targetID {
+		return false
+	}
+	switch targetRole {
+	case roleAdmin, roleDeveloper, roleFinance, roleExecutive, roleAIAdmin:
+		return false
+	default:
+		return true
+	}
+}
+
 // revokePrincipalToken 撤销指定人员的全部活跃网关 token（含环境变量静态 token 与动态签发 token），
 // 并在同一事务中写 fail-closed 审计日志。
 func (s *Server) revokePrincipalToken(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -32,12 +47,16 @@ func (s *Server) revokePrincipalToken(w http.ResponseWriter, r *http.Request, p 
 	revokedCount := 0
 
 	err = s.d.Store.WriteTx(r.Context(), func(tx *sql.Tx) error {
-		var exists int
-		if err := tx.QueryRowContext(r.Context(), `SELECT count(*) FROM principals WHERE id = ?`, targetID).Scan(&exists); err != nil {
+		var targetRole string
+		err := tx.QueryRowContext(r.Context(), `SELECT role FROM principals WHERE id = ?`, targetID).Scan(&targetRole)
+		if errors.Is(err, sql.ErrNoRows) {
+			return store.ErrNotFound
+		}
+		if err != nil {
 			return err
 		}
-		if exists == 0 {
-			return store.ErrNotFound
+		if !canManagePrincipalToken(p, targetID, targetRole) {
+			return errf(http.StatusForbidden, "target_role_forbidden", "role %s cannot manage gateway tokens for target role %s", p.Role, targetRole)
 		}
 
 		// 1. 撤销已动态签发的活跃 token
@@ -146,12 +165,19 @@ func (s *Server) issuePrincipalToken(w http.ResponseWriter, r *http.Request, p s
 
 	err := s.d.Store.WriteTx(r.Context(), func(tx *sql.Tx) error {
 		var active int
-		err := tx.QueryRowContext(r.Context(), `SELECT active FROM principals WHERE id = ?`, targetID).Scan(&active)
+		var targetRole string
+		err := tx.QueryRowContext(r.Context(), `SELECT active, role FROM principals WHERE id = ?`, targetID).Scan(&active, &targetRole)
 		if errors.Is(err, sql.ErrNoRows) {
 			return store.ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if !canManagePrincipalToken(p, targetID, targetRole) {
+			return errf(http.StatusForbidden, "target_role_forbidden", "role %s cannot manage gateway tokens for target role %s", p.Role, targetRole)
+		}
+		if p.Role != roleAdmin && !req.RevokePrevious {
+			return errf(http.StatusForbidden, "revoke_previous_required", "role %s must set revoke_previous=true when issuing a replacement token", p.Role)
 		}
 		if active != 1 {
 			return errf(http.StatusConflict, "principal_inactive", "cannot issue gateway token for inactive principal")
