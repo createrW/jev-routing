@@ -501,7 +501,7 @@ func runStreamCancelCheck(ctx context.Context, cli *http.Client, cfg EngConfig, 
 		cancels[i] = rCancel
 		go func(idx int, cctx context.Context) {
 			defer doneWG.Done()
-			bodyMap := benchPromptBody(cfg.Protocol, "Explain distributed ledger settlement in detail. [[mock:tokens=40]]", true)
+			bodyMap := benchPromptBody(cfg.Protocol, "Explain distributed ledger settlement in detail. [[mock:tokens=400]]", true)
 			b, _ := json.Marshal(bodyMap)
 			path := "/v1/chat/completions"
 			if cfg.Protocol == mockllm.ProtocolAnthropic {
