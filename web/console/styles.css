@@ -228,6 +228,7 @@ h3 { font-size: 1rem; margin: 16px 0 6px; }
 .ask { max-width: 820px; }
 .handoff { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
 .explain h2 { margin-top: 4px; }
+.playground-output { min-height: 96px; max-height: 420px; overflow-y: auto; }
 
 @media (max-width: 900px) {
   .who-org { display: none; }

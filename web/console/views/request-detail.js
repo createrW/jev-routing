@@ -2,8 +2,42 @@
 // 路由来源与原因、Jev 答案、候选与排除原因、fallback 链与路由费用只对开发人员与平台管理员返回（KTD10），
 // 服务端没有返回这些字段时整块不显示。Bifrost 日志链接同理由服务端按角色决定是否返回。
 import { h } from "../dom.js";
-import { datetime, duration, exclusionReason, label, percent, settlement, tokens, tzNote, usd } from "../format.js";
+import { costText, datetime, duration, exclusionReason, label, percent, settlement, tokens, tzNote, usd } from "../format.js";
 import { badge, page, table, withStates } from "./common.js";
+
+const STAGE_LABELS = {
+  auth_ms: "鉴权",
+  auth: "鉴权",
+  route_ms: "路由",
+  route: "路由",
+  jev_ms: "Jev 分类",
+  jev: "Jev 分类",
+  admit_ms: "准入预留",
+  admit: "准入预留",
+  upstream_ms: "上游调用",
+  upstream: "上游调用",
+  ttft_ms: "首 token",
+  ttft: "首 token",
+  settle_ms: "结算",
+  settle: "结算",
+  total_ms: "总计",
+  total: "总计",
+};
+
+function parseStageTimings(detail, t) {
+  let raw = detail.stage_timings ?? t.stage_timings ?? t.stage_timings_json ?? null;
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      raw = null;
+    }
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+  return Object.entries(raw)
+    .filter(([, v]) => v !== null && v !== undefined && !Number.isNaN(Number(v)))
+    .map(([k, v]) => ({ key: k, label: STAGE_LABELS[k] || k, ms: Number(v), text: duration(Number(v)) }));
+}
 
 export const JEV_DISCLAIMER =
   "Jev 给出的是意图分类的概率，不等于“便宜模型能答对”的概率；档位映射未经离线评测校准。mock 结果只证明工程行为，不代表回答质量。";
@@ -68,21 +102,29 @@ export function traceViewModel(detail, me) {
       }
       : null,
     disclaimer: JEV_DISCLAIMER,
-    attempts: (detail.attempts || []).map((a) => ({
-      no: a.attempt_no,
-      model: a.model,
-      usage: label("usage", a.usage_state),
-      estimated: a.usage_state === "ambiguous" || a.usage_estimated,
-      outcome: a.outcome || "—",
-      status: a.status_code ?? "—",
-      tokens: a.prompt_tokens !== null && a.prompt_tokens !== undefined ? tokens(a.prompt_tokens) + " 输入 / " + tokens(a.completion_tokens) + " 输出" : "—",
-      delivered: a.delivered_output_tokens_est !== null && a.delivered_output_tokens_est !== undefined ? "已交付约 " + tokens(a.delivered_output_tokens_est) : "",
-      cost: usd(a.cost_micros),
-      logUrl: a.bifrost_log_url || null,
-    })),
+    attempts: (detail.attempts || []).map((a) => {
+      const attemptCostUnknown = Boolean(a.cost_unknown || a.pricing_known === false || a.pricing_known === 0);
+      return {
+        no: a.attempt_no,
+        model: a.model,
+        connectionId: a.connection_id || null,
+        usage: label("usage", a.usage_state),
+        estimated: a.usage_state === "ambiguous" || a.usage_estimated,
+        outcome: a.outcome || "—",
+        status: a.status_code ?? "—",
+        tokens: a.prompt_tokens !== null && a.prompt_tokens !== undefined ? tokens(a.prompt_tokens) + " 输入 / " + tokens(a.completion_tokens) + " 输出" : "—",
+        delivered: a.delivered_output_tokens_est !== null && a.delivered_output_tokens_est !== undefined ? "已交付约 " + tokens(a.delivered_output_tokens_est) : "",
+        cost: costText(a.cost_micros, attemptCostUnknown),
+        costUnknown: attemptCostUnknown,
+        logUrl: a.bifrost_log_url || null,
+      };
+    }),
+    connectionId: t.connection_id || null,
+    costUnknown: Boolean(t.cost_unknown),
+    stageTimings: parseStageTimings(detail, t),
     latency: duration(t.latency_ms),
     ttft: duration(t.ttft_ms),
-    cost: usd(t.cost_micros),
+    cost: costText(t.cost_micros, Boolean(t.cost_unknown)),
     reserve: usd(detail.reservation ? detail.reservation.reserve_micros : detail.reserve_micros),
     settlement: s,
     routingCost: usd(detail.routing_cost_micros),
@@ -119,6 +161,7 @@ export async function render(root, ctx) {
           ["请求的模型", vm.requested],
           ["目标模型", vm.target],
           ["实际服务模型", vm.served],
+          vm.connectionId ? ["BYOK 连接 ID", h("span", { class: "mono" }, vm.connectionId)] : null,
           vm.showRouting ? ["fallback 链", vm.fallbacks.length ? vm.fallbacks.join(" → ") : "无"] : null,
           ["接收时间", vm.receivedAt + tzNote() + "（" + vm.stream + "）"],
         ])),
@@ -126,7 +169,10 @@ export async function render(root, ctx) {
         dl([
           ["总耗时", vm.latency],
           ["首个 token", vm.ttft],
-          ["费用", h("span", null, vm.cost, " ", badge(vm.settlement.text, vm.settlement.tone))],
+          vm.stageTimings.length
+            ? ["分阶段耗时", h("span", { class: "mono" }, vm.stageTimings.map((st) => st.label + " " + st.text).join(" · "))]
+            : null,
+          ["费用", h("span", null, vm.costUnknown ? "成本未知（未配置单价）" : vm.cost, " ", vm.costUnknown ? badge("未配置单价", "warn") : null, " ", badge(vm.settlement.text, vm.settlement.tone))],
           ["结算说明", vm.settlement.hint || "—"],
           ["准入时冻结（最坏情况）", vm.reserve],
           vm.showRouting ? ["路由费用（平台承担）", vm.routingCost] : null,
