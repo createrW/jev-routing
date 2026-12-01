@@ -79,7 +79,12 @@ func (r *Router) decideJev(ctx context.Context, d *Decision, sig Signals, in jev
 	}
 	start := time.Now()
 	res, err := r.classifier.Classify(ctx, in)
-	trace.LatencyMs = time.Since(start).Milliseconds()
+	elapsedMs := time.Since(start).Milliseconds()
+	if res != nil && res.Latency.Milliseconds() > elapsedMs {
+		// 离线重放已录制的真实 Jev 响应时，沿用录制时记录的真实网络耗时。
+		elapsedMs = res.Latency.Milliseconds()
+	}
+	trace.LatencyMs = elapsedMs
 	if err != nil {
 		trace.Error = string(jev.KindOf(err))
 		if trace.Error == "" {

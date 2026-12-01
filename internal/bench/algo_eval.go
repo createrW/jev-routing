@@ -62,12 +62,13 @@ type ModelEvalProfiles struct {
 
 // AlgoConfig 配置四层算法评测与最小消融。
 type AlgoConfig struct {
-	BusinessPath string
-	IFEvalPath   string
-	ProfilesPath string
-	Split        string // "all" | "dev" | "test"
-	Seed         int64
-	Classifier   jev.Classifier // 可选，默认使用 jev.MockClassifier
+	BusinessPath   string
+	IFEvalPath     string
+	ProfilesPath   string
+	Split          string // "all" | "dev" | "test"
+	Seed           int64
+	ClassifierMode string         // "mock" | "real-replay" | "real-live"
+	Classifier     jev.Classifier // 可选，默认使用 jev.MockClassifier
 }
 
 // LayerAClassification 是 A 层：分类与复杂度预测指标。
@@ -157,6 +158,7 @@ type AblationComparison struct {
 type AlgoMeta struct {
 	GitSHA             string `json:"git_sha"`
 	EvaluatorVersion   string `json:"evaluator_version"`
+	ClassifierMode     string `json:"classifier_mode"`
 	ModelPriceVersion  string `json:"model_and_price_version"`
 	ProfilesVersion    string `json:"profiles_version"`
 	BusinessSHA256     string `json:"business_dataset_sha256"`
@@ -244,6 +246,14 @@ func RunAlgoEval(ctx context.Context, cfg AlgoConfig) (*AlgoReport, error) {
 	}
 
 	cls := cfg.Classifier
+	clsMode := strings.TrimSpace(cfg.ClassifierMode)
+	if clsMode == "" {
+		if cls != nil {
+			clsMode = "custom"
+		} else {
+			clsMode = "mock"
+		}
+	}
 	if cls == nil {
 		cls = jev.NewMock(config.Defaults().Jev.MaxStateChars)
 	}
@@ -253,11 +263,17 @@ func RunAlgoEval(ctx context.Context, cfg AlgoConfig) (*AlgoReport, error) {
 	jcfgFull.ComplexityStrongThreshold = 3
 	jcfgFull.DisableComplexityUpgrade = false
 
+	clsLimitation := "当使用内置 jev.MockClassifier 时，分类行为反映关键词启发式与可复现回退逻辑；接入真实 JEV_TYPESAFE_API_KEY 后可无缝替换为 jev.HTTPClassifier 复跑同一管线。"
+	if clsMode != "mock" {
+		clsLimitation = fmt.Sprintf("本次评测的 A/B/D 层路由决策使用真实 TypeSafe Jev（模式=%s）的线上分类结果；C/D 层各候选大模型的生成内容与客观得分仍取自固定快照 model_eval_profiles.json，以保证低成本可复现。", clsMode)
+	}
+
 	rep := &AlgoReport{
 		GeneratedAt: time.Now().UTC(),
 		Meta: AlgoMeta{
 			GitSHA:             currentGitSHA(),
 			EvaluatorVersion:   AlgoEvaluatorVersion,
+			ClassifierMode:     clsMode,
 			ModelPriceVersion:  ModelPriceVersion,
 			ProfilesVersion:    profiles.Version,
 			BusinessSHA256:     bizSHA,
@@ -271,7 +287,7 @@ func RunAlgoEval(ctx context.Context, cfg AlgoConfig) (*AlgoReport, error) {
 		},
 		Limitations: []string{
 			"离线算法评测通过 model_eval_profiles.json 中的客观候选应答，由本仓库隔离纯函数校验器与 Go 原生 IFEval 校验器（internal/eval/ifeval.go）直接判分，绝不用 Jev 自己的输出给 Jev 打分。",
-			"当使用内置 jev.MockClassifier 时，分类行为反映关键词启发式与可复现回退逻辑；接入真实 JEV_TYPESAFE_API_KEY 后可无缝替换为 jev.HTTPClassifier 复跑同一管线。",
+			clsLimitation,
 			"fixed_self_hosted 基线单价显式标注为 unknown（未假定为 $0），以避免自部署基础设施与折旧成本被低估。",
 		},
 	}
@@ -750,7 +766,7 @@ func (r *AlgoReport) Markdown() string {
 	var b strings.Builder
 	b.WriteString("# jev-routing 四层算法评测与最小消融报告\n\n")
 	fmt.Fprintf(&b, "- 生成时间：%s | Git SHA：`%s`\n", r.GeneratedAt.Format(time.RFC3339), r.Meta.GitSHA)
-	fmt.Fprintf(&b, "- 评测器版本：`%s` | 模型价格版本：`%s` | 能力画像版本：`%s`\n", r.Meta.EvaluatorVersion, r.Meta.ModelPriceVersion, r.Meta.ProfilesVersion)
+	fmt.Fprintf(&b, "- 评测器版本：`%s` | 分类器模式：`%s` | 模型价格版本：`%s` | 能力画像版本：`%s`\n", r.Meta.EvaluatorVersion, r.Meta.ClassifierMode, r.Meta.ModelPriceVersion, r.Meta.ProfilesVersion)
 	fmt.Fprintf(&b, "- Split：`%s` | Seed：`%d`\n", r.Meta.Split, r.Meta.Seed)
 	fmt.Fprintf(&b, "- 数据集 SHA-256：`business_v1=%s`，`ifeval_subset_v1=%s`，`profiles=%s`\n", r.Meta.BusinessSHA256, r.Meta.IFEvalSHA256, r.Meta.ProfilesSHA256)
 	fmt.Fprintf(&b, "- 公共支持子集样本数：`%d`（过滤规则：%s）；完整集样本数：`%d`\n\n", r.Meta.CommonSubsetCount, r.Meta.CommonSubsetFilter, r.Meta.FullDatasetCount)

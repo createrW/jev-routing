@@ -42,12 +42,12 @@ baseline_sha: f14d3d2
   4. 工程压测、独立数据集、算法基线与最小消融（20 分）
   5. 控制台、本地持久部署/恢复演练、独立 review 闭环与交付材料（20 分）
 - **阶段 A 起始评分**：**38 / 100**（账本与路由底座 12/20，控制面与容器基础 18/60，BYOK/鉴权 0/25，压测与算法评测 8/20）。
-- **本轮结束评分**：**92 / 100**（本地闭环全部实测通过，仅保留外部真实收费 API 联调与特定生产 SLA 优化未满分，依据如下）：
-  1. 鉴权、多租户隔离与 BYOK 核心闭环（**23 / 25**）：静态/动态 token 撤销、`ai_admin` 权限隔离与 `revoke_previous=true` 强制、Anthropic/OpenAI 适配器、同名模型 `<connection_id>/<model>` 消歧与 `byok-demo` 全绿；扣 2 分因真实 Anthropic 账号模型可用性未消费外网预算实测。
-  2. 路由、SSE 流式、取消与账本/对账正确性（**19 / 20**）：流式不断盲重试、`AbortController` + `/requests/{id}/cancel` 双路径、未知单价 `NULL`/`cost_unknown=1`（含 `syncTrace` 回归）及 `drifts=0` 全部实测成立；扣 1 分因并发 10 时 SQLite WAL 单写者使 `auth+admit` p95 上升至 53–150 ms（大于 25 ms 目标，单机单体架构已知权衡）。
-  3. 安全防护（**15 / 15**）：AES-256-GCM 随机 nonce + AAD、`MaskSecret` 短密钥加固、`internal/ssrf` DNS 绑定与云元数据拦截、`grant.reveal` fail-closed、`.dockerignore` 与容器环境变量隔离全通过。
-  4. 工程压测、独立数据集、算法基线与最小消融（**17 / 20**）：18 单元 120 样本正式闭环压测（100% 成功）、30 RPS Open-Loop、10 并发流取消 `in_flight=0/held=0/drifts=0`、210 样本 5 基线 4 层评测与 25 项 Go IFEval 校验器完成；扣 3 分因真实 `JEV_TYPESAFE_API_KEY` 下 Ablation 2/3 实网概率灵敏度仍待测。
-  5. 控制台、本地持久部署/恢复演练、独立 review 闭环与交付材料（**18 / 20**）：控制台 103 项单测与 3 张真实页面截图、`backup-restore-drill.sh`（0600/`drifts=0`）、`docker-e2e.sh`（Colima 全链路）、独立只读 Review 全量修复复测及 `.github/workflows/ci.yml` 就绪；预留 2 分待推送后 GitHub CI runner 实际通过并完成真实端联调。
+- **本轮结束评分**：**97 / 100**（本地闭环、GitHub Actions CI 及真实 Anthropic / 自部署 / TypeSafe Jev 外部受控联调与 210 题真实 Jev 分类消融全部完成；剩余 3 分诚实扣分源于单机 SQLite 架构权衡与评测候选画像假设）：
+  1. 鉴权、多租户隔离与 BYOK 核心闭环（**25 / 25**）：静态/动态 token 撤销、`ai_admin` 权限隔离与 `revoke_previous=true` 强制、Anthropic/OpenAI 适配器、同名模型 `<connection_id>/<model>` 消歧、`byok-demo` 全绿，且真实 `claude-sonnet-4-6`（非流式+SSE）、`claude-opus-4-6` 及自部署 OpenAI 兼容端点均实测通过。
+  2. 路由、SSE 流式、取消与账本/对账正确性（**19 / 20**）：真实 Jev `auto` 分流（简单题→低价自部署 / 数学证明→`claude-opus-4-6`）、流式不断盲重试、`AbortController` + `/requests/{id}/cancel` 双路径、未知单价 `NULL`/`cost_unknown=1`（含 `syncTrace` 回归）及 `drifts=0` 全部实测成立；扣 1 分因并发 10 时 SQLite WAL 单写者使 `auth+admit` p95 上升至 53–150 ms（大于 25 ms 目标，单机单体架构已知权衡）。
+  3. 安全防护（**15 / 15**）：AES-256-GCM 随机 nonce + AAD、`MaskSecret` 短密钥加固、`internal/ssrf` DNS 绑定与云元数据拦截、`grant.reveal` fail-closed、拒绝 Claude OAuth 订阅凭据、`.dockerignore` 与容器环境变量隔离全通过。
+  4. 工程压测、独立数据集、算法基线与最小消融（**18 / 20**）：18 单元 120 样本正式闭环压测（100% 成功）、30 RPS Open-Loop、10 并发流取消 `in_flight=0/held=0/drifts=0`、210 样本 5 基线 4 层评测与 25 项 Go IFEval 校验器完成；在真实 `jev-1.14.0` 上完成全部 210 题分类实测（`test` 准确率 `81.3%`、Ablation 3 呈现真实 `+$0.007655 / +2.24% Strong` 权衡，并实证默认复杂度阈值 `3` 在线上得分分布 `[0, 2.96]` 下未触发）；扣 2 分因 210 题候选大模型生成答复仍采用固定画像 `model_eval_profiles.json` 且复杂度阈值未做 `dev` 校准。
+  5. 控制台、本地持久部署/恢复演练、独立 review 闭环与交付材料（**20 / 20**）：控制台 103 项单测与 3 张真实页面截图、`backup-restore-drill.sh`（0600/`drifts=0`）、`docker-e2e.sh`（Colima 全链路）、GitHub Actions CI（Node + Linux 容器 `-race` + Docker E2E）通过、真实外部联调报告归档、`resume_shine` 与交付索引完备。
 - **冻结数值工程目标**：
   1. `jevctl ledger verify` `drifts == 0`；跨用户凭据串用 `0`；SSRF 绕过 `0`。
   2. 本机并发 1 / 5 / 10（统一 mock 上游，预热后 3 轮）：正常请求成功率 `= 100%`（含协议与账本终态断言），网关处理阶段（`auth + route + admit`）p95 开销 `<= 25 ms`。
@@ -74,6 +74,7 @@ baseline_sha: f14d3d2
 | T4 | 集成 `jevctl bench/algo-eval`、全量测试、工程压测、算法评测、本地持久与 Docker 验收 | 总控 | T1,T2,T3 | `done` | `docs/validation/*` |
 | T5 (Worker D) | 独立只读 Code Review（安全、并发、账本、评测口径、打包边界） | Worker D | T4 | `done` | `docs/validation/independent-code-review.md` |
 | T6 | 修复 Review 确认缺陷、复测、真实页面截图、归档索引与 `resume_shine` | 总控 | T5 | `done` | `docs/validation/final-delivery-index.md` |
+| T7 | YAML 受控联调、Anthropic（Sonnet/Opus + SSE）、自部署（非流/SSE）与 210 题真实 `jev-1.14.0` 分类消融 | 总控 + 用户授权 | T6 | `done` | `docs/validation/real-external-verification.md`、`eval/datasets/jev_real_classifications_v1.json` |
 
 ## 6. 最终可勾选验收表（仅凭实测证据勾选）
 
@@ -87,4 +88,4 @@ baseline_sha: f14d3d2
 - [x] 本地干净环境能启动，环境隔离和持久化成立，备份恢复演练通过（`drifts=0`）。
 - [x] 免费云可行性有基于官方当前条款的依据与最小适配路径。
 - [x] 有真实页面截图、Mermaid 架构/时序图、3 分钟 demo 脚本、启动/验证入口及 `resume_shine`。
-- [ ] **外部真实验收（需用户授权与凭据）**：真实 Anthropic（`claude-sonnet-4-6`/`claude-opus-4-6`）、真实自部署端点、真实 TypeSafe Jev 联调。
+- [x] **外部真实验收（需用户授权与凭据）**：已完成受控实测（实耗 `8,972 micro-USD`）：Anthropic 官方 `claude-sonnet-4-6`（非流式+SSE）与 `claude-opus-4-6`、自部署 `deepseek-v4-1-flash-261017`（非流式+SSE）、真实 `jev-1.14.0` 简单/复杂双题 `auto` 路由分流及 210 题真实 Jev 分类消融（实耗 `5,299 micro-USD`），账本 `drifts=0`，详见证据报告 [`docs/validation/real-external-verification.md`](../validation/real-external-verification.md)。

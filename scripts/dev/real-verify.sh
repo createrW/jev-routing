@@ -323,9 +323,10 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "anthropic" ]]; then
         allow_auto: process.argv[4] === "true"
       }));
     ' "${ANTH_BASE}" "${ANTH_KEY}" "${ANTH_MODELS_JSON}" "${AUTO_ALLOWED}")"
+    printf '%s' "${PAYLOAD}" >"${TMP_DIR}/anth-conn-req.json"
     code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/conn.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "${PAYLOAD}" \
+      --data-binary @"${TMP_DIR}/anth-conn-req.json" \
       "${BASE}/jev/api/v1/me/connections")"
     [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建 Anthropic 连接失败 HTTP ${code} $(cat "${TMP_DIR}/conn.json")" >&2; exit 1; }
     CONN_ID="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const id=d.connection?.id||d.id; if(!id) process.exit(1); console.log(id);' <"${TMP_DIR}/conn.json")"
@@ -338,6 +339,41 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "anthropic" ]]; then
     ANTH_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/anth.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
     check_budget "${ANTH_REQ_ID}"
     echo "[real-verify] [Anthropic] 推理通过（conn=${CONN_ID} model=${ANTH_MODEL}）"
+
+    SSE_MAX_TOKENS=$(( MAX_TOKENS < 32 ? MAX_TOKENS : 32 ))
+    SSE_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:true,messages:[{role:"user",content:"Reply with OK."}]}))' "${CONN_ID}" "${ANTH_MODEL}" "${SSE_MAX_TOKENS}")"
+    code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/anth-sse.hdr" -o "${TMP_DIR}/anth-sse.txt" -w '%{http_code}' -X POST \
+      -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
+      --data "${SSE_PAYLOAD}" \
+      "${BASE}/v1/chat/completions")"
+    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: Anthropic SSE 流式失败 HTTP ${code} $(cat "${TMP_DIR}/anth-sse.txt")" >&2; exit 1; }
+    grep -q 'data: ' "${TMP_DIR}/anth-sse.txt" || { echo "[real-verify] FAIL: Anthropic SSE 响应缺少 data 帧" >&2; exit 1; }
+    grep -q '\[DONE\]' "${TMP_DIR}/anth-sse.txt" || { echo "[real-verify] FAIL: Anthropic SSE 响应缺少 [DONE] 结束标志" >&2; exit 1; }
+    ANTH_SSE_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/anth-sse.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    check_budget "${ANTH_SSE_REQ_ID}"
+    echo "[real-verify] [Anthropic] SSE 流式验证通过（model=${ANTH_MODEL}）"
+
+    EXTRA_MODELS="$(node -e 'JSON.parse(process.argv[1]).filter(m => m !== process.argv[2]).forEach(m => console.log(m))' "${ANTH_MODELS_JSON}" "${ANTH_MODEL}")"
+    while IFS= read -r EXTRA_MODEL; do
+      [[ -z "${EXTRA_MODEL}" ]] && continue
+      echo "[real-verify] [Anthropic] 核对已配置其余模型 ${EXTRA_MODEL}（max_tokens=${SSE_MAX_TOKENS}）..."
+      EXTRA_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${CONN_ID}" "${EXTRA_MODEL}" "${SSE_MAX_TOKENS}")"
+      code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/anth-extra.hdr" -o "${TMP_DIR}/anth-extra.json" -w '%{http_code}' -X POST \
+        -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
+        --data "${EXTRA_PAYLOAD}" \
+        "${BASE}/v1/chat/completions")"
+      EXTRA_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/anth-extra.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+      if [[ "${code}" == 200 ]]; then
+        [[ -n "${EXTRA_REQ_ID}" ]] && check_budget "${EXTRA_REQ_ID}"
+        echo "[real-verify] [Anthropic] 其余已配置模型验证通过（conn=${CONN_ID} model=${EXTRA_MODEL}）"
+      elif [[ "${code}" == 400 || "${code}" == 403 || "${code}" == 404 ]]; then
+        [[ -n "${EXTRA_REQ_ID}" ]] && check_budget "${EXTRA_REQ_ID}"
+        echo "[real-verify] [Anthropic] 注意：模型 ${EXTRA_MODEL} 返回 HTTP ${code}（当前账号可能未开通或不可用，继续其余检查）"
+      else
+        echo "[real-verify] FAIL: Anthropic 模型 ${EXTRA_MODEL} 检查返回异常 HTTP ${code} $(cat "${TMP_DIR}/anth-extra.json")" >&2
+        exit 1
+      fi
+    done <<< "${EXTRA_MODELS}"
   fi
 fi
 
@@ -369,9 +405,10 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "self-hosted" ]]; then
       }
       process.stdout.write(JSON.stringify(obj));
     ' "${SH_BASE}" "${SH_KEY}" "${SH_MODEL}" "${SH_TIER}" "${SH_PRICING_KNOWN}" "${SH_IN_PRICE}" "${SH_OUT_PRICE}" "${MAX_TOKENS}" "${AUTO_ALLOWED}")"
+    printf '%s' "${PAYLOAD}" >"${TMP_DIR}/sh-conn-req.json"
     code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/sh.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
-      --data "${PAYLOAD}" \
+      --data-binary @"${TMP_DIR}/sh-conn-req.json" \
       "${BASE}/jev/api/v1/me/connections")"
     [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建自部署连接失败 HTTP ${code} $(cat "${TMP_DIR}/sh.json")" >&2; exit 1; }
     SH_ID="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const id=d.connection?.id||d.id; if(!id) process.exit(1); console.log(id);' <"${TMP_DIR}/sh.json")"
@@ -384,6 +421,18 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "self-hosted" ]]; then
     SH_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/sh.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
     check_budget "${SH_REQ_ID}"
     echo "[real-verify] [Self-Hosted] 端点验证通过（conn=${SH_ID} model=${SH_MODEL}）"
+
+    SSE_MAX_TOKENS=$(( MAX_TOKENS < 32 ? MAX_TOKENS : 32 ))
+    SH_SSE_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:true,messages:[{role:"user",content:"Reply with OK."}]}))' "${SH_ID}" "${SH_MODEL}" "${SSE_MAX_TOKENS}")"
+    code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/sh-sse.hdr" -o "${TMP_DIR}/sh-sse.txt" -w '%{http_code}' -X POST \
+      -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
+      --data "${SH_SSE_PAYLOAD}" \
+      "${BASE}/v1/chat/completions")"
+    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: 自部署 SSE 流式失败 HTTP ${code} $(cat "${TMP_DIR}/sh-sse.txt")" >&2; exit 1; }
+    grep -q 'data: ' "${TMP_DIR}/sh-sse.txt" || { echo "[real-verify] FAIL: 自部署 SSE 响应缺少 data 帧" >&2; exit 1; }
+    SH_SSE_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/sh-sse.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    check_budget "${SH_SSE_REQ_ID}"
+    echo "[real-verify] [Self-Hosted] SSE 流式验证通过（model=${SH_MODEL}）"
   fi
 fi
 
@@ -406,6 +455,24 @@ if [[ "${TARGET}" == "all" || "${TARGET}" == "jev" ]]; then
       exit 1
     fi
     check_budget "${JEV_REQ_ID}"
+
+    CX_MAX_TOKENS=$(( MAX_TOKENS < 128 ? MAX_TOKENS : 128 ))
+    echo "[real-verify] [Jev] 发起复杂推理 auto 请求检验真实高阶路由分流（max_tokens=${CX_MAX_TOKENS}）..."
+    CX_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:"auto",max_tokens:Number(process.argv[1]),stream:false,messages:[{role:"user",content:"Prove by contradiction that sqrt(2) is irrational in 3 concise sentences."}]}))' "${CX_MAX_TOKENS}")"
+    code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/jev-cx.hdr" -o "${TMP_DIR}/jev-cx.json" -w '%{http_code}' -X POST \
+      -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
+      --data "${CX_PAYLOAD}" \
+      "${BASE}/v1/chat/completions")"
+    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: 复杂推理 auto 请求失败 HTTP ${code} $(cat "${TMP_DIR}/jev-cx.json")" >&2; exit 1; }
+    CX_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/jev-cx.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    CX_ROUTE_SRC="$(grep -i '^x-jev-route-source:' "${TMP_DIR}/jev-cx.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    CX_SERVED="$(grep -i '^x-jev-served-model:' "${TMP_DIR}/jev-cx.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    echo "[real-verify] [Jev] 响应头(复杂推理)：source=${CX_ROUTE_SRC} served=${CX_SERVED}"
+    if [[ "${CX_ROUTE_SRC}" != "jev" ]]; then
+      echo "[real-verify] FAIL: 复杂推理期望 x-jev-route-source=jev，实际为 ${CX_ROUTE_SRC}" >&2
+      exit 1
+    fi
+    check_budget "${CX_REQ_ID}"
   fi
 fi
 

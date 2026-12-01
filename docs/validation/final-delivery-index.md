@@ -14,9 +14,9 @@
 | 3 分钟 BYOK 端到端演示 | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./scripts/dev/byok-demo.sh` | 7 步全闭环 + 跨用户 404 + 取消 + `drifts=0` |
 | 本地在线备份恢复演练 | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./scripts/dev/backup-restore-drill.sh` | 0600 快照、新目录重启、掩码与轨迹可读、`drifts=0` |
 | BYOK 闭环工程压测（并发 1/5/10、Open-Loop、取消回收） | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./bin/jevctl bench -target byok -rounds 3 -samples 40 -warmup 5 -concurrency 1,5,10 -rps 30 -rps-duration 4s -cancel-n 10 -ttft-ms 10 -stream-interval-ms 3 -out eval/out/bench-byok` | `eval/out/bench-byok/eng_report.{json,md}` + `stream_cancel_passed=true` |
-| 四层算法评测与三项单因素消融 | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./bin/jevctl algo-eval -split test -out eval/out/algo-test`（支持 `dev`/`test`/`all`） | `eval/out/algo-test/algo_report.{json,md}` |
+| 四层算法评测与三项单因素消融（离线 Mock / 真实 Jev 重放） | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./bin/jevctl algo-eval -classifier real-replay -split test -out eval/out/algo-real-test`（可选 `-classifier mock`） | `eval/out/algo-real-test/algo_report.{json,md}`（基于真实 `jev-1.14.0` 210 题基准） |
 | Docker Compose 本地持久化全链路验收 | `./scripts/devenv/docker-env.sh up && ./scripts/devenv/docker-env.sh run env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY JEV_COMPOSE_PROJECT=jev-byok-verify JEV_DOCKER_E2E_PORT=18880 ./scripts/dev/docker-e2e.sh` | 容器非 root 运行、重启持久、`drifts=0`、4s 优雅停机 |
-| 真实外部模型与 Jev 受控联调模板（YAML 驱动，默认拦截消费） | `cp config/real-verify.example.yaml config/real-verify.local.yaml && chmod 600 config/real-verify.local.yaml && ./scripts/dev/real-verify.sh` | **外部真实验收（支持 YAML 配置 `anthropic` / `self_hosted` / `jev`）** |
+| 真实外部模型与 Jev 受控联调模板（YAML 驱动，默认拦截消费） | `cp config/real-verify.example.yaml config/real-verify.local.yaml && chmod 600 config/real-verify.local.yaml && ./scripts/dev/real-verify.sh` | **外部真实验收已实测通过**（见 `docs/validation/real-external-verification.md`） |
 
 ---
 
@@ -24,11 +24,12 @@
 
 | 类别 | 文档路径 | 关键内容 |
 |---|---|---|
-| 主计划与验收表 | [`docs/plans/2026-12-01-004-feat-byok-model-routing-plan.md`](../plans/2026-12-01-004-feat-byok-model-routing-plan.md) | 预检事实、7 项历史线索源码核验、起止评分（38→92/100）、验收勾选与待测边界 |
+| 主计划与验收表 | [`docs/plans/2026-12-01-004-feat-byok-model-routing-plan.md`](../plans/2026-12-01-004-feat-byok-model-routing-plan.md) | 预检事实、7 项历史线索源码核验、起止评分（38→97/100）、全部验收勾选与归档证据 |
+| 真实外部联调报告 | [`docs/validation/real-external-verification.md`](real-external-verification.md) | Anthropic Sonnet/Opus + SSE、自部署 `deepseek-v4-1-flash-261017`、真实 `jev-1.14.0` 双题 `auto` 与 `drifts=0` 实测 |
 | BYOK 架构与时序 | [`docs/design/byok-architecture.md`](../design/byok-architecture.md) | 系统边界、Mermaid 流程图/时序图/状态机、SSE 取消与未知成本链路 |
 | 专题调研 | [`docs/research/2026-12-01-jev-and-routing-eval-research.md`](../research/2026-12-01-jev-and-routing-eval-research.md) | Jev `confidence` 数学证明、Anthropic 定价规格、公开数据集调研、6 家免费云平台限制与最小适配路径 |
 | 工程压测报告 | [`docs/validation/engineering-benchmark.md`](engineering-benchmark.md) | 并发 1/5/10（120 正式样本/细胞）、30 RPS Open-Loop、10 并发流取消 `in_flight=0/held=0/drifts=0` |
-| 算法与消融报告 | [`docs/validation/algorithm-and-ablation-eval.md`](algorithm-and-ablation-eval.md) | A/B/C/D 四层评测、5 基线对照、6×6 混淆矩阵、3 项单因素消融与真实 Jev 待测差距分析 |
+| 算法与消融报告 | [`docs/validation/algorithm-and-ablation-eval.md`](algorithm-and-ablation-eval.md) | A/B/C/D 四层评测、Mock vs 真实 `jev-1.14.0`（`test` 81.3% Acc）、5 基线对照与三项单因素消融实测 |
 | 独立只读 Review | [`docs/validation/independent-code-review.md`](independent-code-review.md) | 2 项 High 与 4 项 Medium 问题定位、修复回归与复测闭环 |
 | 真实页面截图 | [`docs/img/byok-connections.png`](../img/byok-connections.png) / [`docs/img/byok-playground.png`](../img/byok-playground.png) / [`docs/img/byok-trace-detail.png`](../img/byok-trace-detail.png) | 浏览器实测截图（掩码显示、未知单价不填 `$0`、SSE 流式与分阶段耗时） |
 | 简历证据卡片 | [`docs/validation/resume_shine.md`](resume_shine.md) | 基于真实仓库实测数字的 STAR/XYZZ 证据条目与反夸大自检 |

@@ -1,6 +1,6 @@
 # 简历亮点与证据卡（Jev Routing v0.4 · BYOK 模型路由网关）
 
-> 严格声明：本文件所有指标均对应本仓库当前可执行命令与实测报告；涉及真实云厂商 API（Anthropic 官方、`JEV_TYPESAFE_API_KEY`）与公网部署的效果一律标注**“待测”**，绝不使用 mock 数据充当真实线上生成质量。
+> 严格声明：本文件所有指标均对应本仓库当前可执行命令与实测报告；真实外部受控联调（Anthropic、自部署、`jev-1.14.0`）与 `210` 题真实 Jev 分类消融均已执行并保留重放基准，而 `210` 题候选大模型生成答复仍采用固定能力画像 `model_eval_profiles.json` 控制评测成本，绝不混用或夸大口径。
 
 ---
 
@@ -20,8 +20,10 @@
 
 3. **四层可复现路由评测体系与 25 项 Go 原生 IFEval 确定性校验器**
    - **背景与做法**：调研 TypeSafe Jev `confidence` 原语后指出固定 $K$ 下其为最大概率线性折叠且分类概率不等价于模型能力；构建隔离纯函数业务校验器 + 原生 Go 实现 **25 类 IFEval 格式约束规则**，在 `210` 条中英混合数据集（含 `204` 条同池公平子集、`dev=70` / `test=140` 切分）对比 `fixed_self_hosted`、`fixed_sonnet`、`fixed_opus`、`static` 与 `jev` 五大基线，同时将 `$0.042/MTok` Jev 调用费计入成本、自部署未知单价保持 `unknown`。
-   - **实测证据（离线 mock/画像评测，`test` 锁定集 134 条）**：`jev`（MockClassifier）相比 `static` 规则将任务正确率从 `79.1%` 提升至 **`83.6%`**（JSON 合规率 `85.7% -> 100.0%`、IFEval `67.5% -> 75.0%`），总费用较全量 `claude-sonnet-4-6`（`94.0%` / `\$0.1171`）降低 **`58.8%`**（`\$0.0482`），较 `claude-opus-4-6`（`98.5%` / `\$0.1962`）降低 **`75.4%`**；如实披露 3 项单因素消融中第 2/3 项在离线启发式下呈 `+0.00%` 并附注入回归测试验证开关生效。
-   - **复现与证据**：[`docs/validation/algorithm-and-ablation-eval.md`](algorithm-and-ablation-eval.md)、[`internal/eval/ifeval.go`](../../internal/eval/ifeval.go)、[`docs/research/2026-12-01-jev-and-routing-eval-research.md`](../research/2026-12-01-jev-and-routing-eval-research.md)。
+   - **实测证据（离线画像 + 真实 TypeSafe Jev `jev-1.14.0` 线上分类，`test` 锁定集 134 条）**：
+     - **真实外部联调闭环**：受控实耗 `8,972 micro-USD` 验证 `claude-sonnet-4-6`（非流式+SSE）、`claude-opus-4-6`、自部署 OpenAI 兼容端点及真实 `jev-1.14.0` `auto` 分流（简单问答→低价端点 / 数学证明→`claude-opus-4-6`），`drifts=0`。
+     - **真实 210 题分类与消融**（`123,566` tokens，路由费 `\$0.005299`，`p50=79.3 ms`）：`jev-1.14.0` 相比 `static` 规则将分类准确率从 `22.4%` 提至 **`81.3%`**（Macro-F1 `0.819`），端到端任务正确率从 `79.1%` 提至 **`88.1%`**（EM `92.5%`），较全量 `claude-sonnet-4-6`（`\$0.1171`）节省 **`29.3%`**、较 `claude-opus-4-6`（`\$0.1962`）节省 **`57.8%`**；真实消融证明 `probability_threshold=0.6` 拦截了 `30/210` 条低把握样本（`test` 零精度损失节省 `\$0.007655`），并定位出 `complexity.score ∈ [0, 2.96]` 下默认升档阈值 `3` 需按 `dev` 集重新校准。
+   - **复现与证据**：[`docs/validation/algorithm-and-ablation-eval.md`](algorithm-and-ablation-eval.md)、[`docs/validation/real-external-verification.md`](real-external-verification.md)、[`eval/datasets/jev_real_classifications_v1.json`](../../eval/datasets/jev_real_classifications_v1.json)、[`internal/eval/ifeval.go`](../../internal/eval/ifeval.go)。
 
 ---
 
@@ -29,6 +31,6 @@
 
 | 面试追问 | 诚实回答口径 | 当前状态 |
 |---|---|---|
-| “真实调用过 Claude Sonnet/Opus 4.6 或真实 Jev API 吗？” | **待测**：未在未授权前提下消耗真实付费 API；均以 `mockllm` / `MockClassifier` 完成协议、取消、账本与回退验证，已备好预算上限锁定的 `scripts/dev/real-verify.sh` 等待凭据联调。 | **待测** |
+| “真实调用过 Claude Sonnet/Opus 4.6 或真实 Jev API 吗？” | **已实测**：经 YAML 授权与预算锁在 `scripts/dev/real-verify.sh` 实测 `claude-sonnet-4-6`（非流+SSE）、`claude-opus-4-6`、自部署端点及真实 `jev-1.14.0` 双题 `auto` 路由（总花费 `8,972µ$`，`drifts=0`）；并对 `210` 题数据集实调真实 Jev 完成分类与消融（`5,299µ$`，仅候选大模型回答仍用离线固定画像控费）。 | **已实测（受控闭环 + 210 题真实 Jev）** |
 | “为什么不用微服务或免费云部署演示？” | 调研 6 家免费云后发现无免费无休眠持久化 SQLite 方案，且云网关无法直连用户本机 `localhost`；因此选择单进程 SQLite WAL 保障强一致账本，本地 Docker Compose 为主力路径，同时给出基于 R2/Bucket 快照同步的最小云适配方案。 | 已调研并交付本地容器化 |
 | “单机 SQLite 在高并发下写瓶颈如何应对？” | 工程压测实测并发 10 时单写者锁使 `auth`/`admit` 尾延迟升至 `15–150 ms`（`route` 仅 `0.28–0.58 ms`）；当前阶段面向少量团队用户足够且换取了零外部依赖与财务零漂移，后续可通过读写分离或迁移至 PostgreSQL 扩展。 | **已实测定位瓶颈** |

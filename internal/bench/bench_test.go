@@ -2,12 +2,15 @@ package bench
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"jevrouting/internal/config"
+	"jevrouting/internal/eval"
 	"jevrouting/internal/jev"
 	"jevrouting/internal/mockllm"
 )
@@ -207,5 +210,143 @@ func TestAlgoEvalAblationsRespondToSingleFactorToggles(t *testing.T) {
 	// Ablation 3 (probability_threshold=0) 放行低概率 complex_reasoning，必须提高 strong 占比并增加费用。
 	if rep.Ablations[2].StrongShareDelta <= 0 || rep.Ablations[2].CostMicrosDelta <= 0 {
 		t.Fatalf("ablation 3 expected positive strong share & cost delta, got %+v", rep.Ablations[2])
+	}
+}
+
+func TestReplayClassifierPreservesLatencyAndMetrics(t *testing.T) {
+	bf, err := os.Open(repoPath(t, "eval", "datasets", "business_v1.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bizAll, err := eval.LoadBusinessDataset(bf)
+	_ = bf.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	iff, err := os.Open(repoPath(t, "eval", "datasets", "ifeval_subset_v1.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ifeAll, err := eval.LoadIFEvalDataset(iff)
+	_ = iff.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entries := map[string]JevReplayEntry{}
+	addSample := func(id, prompt, task string, cx float64, latMS int64, inTok int64) {
+		k := PromptKey(prompt)
+		entries[k] = JevReplayEntry{
+			ItemID:       id,
+			PromptSHA256: k,
+			Result: jev.Result{
+				Mode:  "real",
+				Model: "jev-1.14.0",
+				TaskType: jev.ChoiceAnswer{
+					Choice:        task,
+					Confidence:    0.9,
+					Probabilities: map[string]float64{task: 0.9},
+				},
+				Complexity: jev.ScoreAnswer{
+					Score:         cx,
+					Confidence:    0.9,
+					Probabilities: map[string]float64{"3": 0.9},
+				},
+				Usage:       jev.Usage{InputTokens: inTok, OutputTokens: 80},
+				ContentSent: true,
+				CharsSent:   len(prompt),
+				Latency:     time.Duration(latMS) * time.Millisecond,
+			},
+		}
+	}
+	for _, it := range bizAll {
+		if it.Split == "dev" {
+			addSample(it.ID, it.Prompt, it.TaskType, it.ComplexityGold, 180, 500)
+		}
+	}
+	for _, it := range ifeAll {
+		if it.Split == "dev" {
+			addSample(it.ID, it.Prompt, it.TaskType, float64(it.ComplexityGold), 220, 600)
+		}
+	}
+
+	replayPath := filepath.Join(t.TempDir(), "replay.json")
+	if err := SaveJevReplayFile(replayPath, &JevReplayFile{
+		Version:    "jev-real-replay-v1",
+		RecordedAt: time.Now().UTC(),
+		JevModel:   "jev-1.14.0",
+		Entries:    entries,
+	}); err != nil {
+		t.Fatalf("SaveJevReplayFile: %v", err)
+	}
+	loaded, err := LoadJevReplayFile(replayPath)
+	if err != nil {
+		t.Fatalf("LoadJevReplayFile: %v", err)
+	}
+	cls := NewReplayClassifier(loaded)
+	rep, err := RunAlgoEval(context.Background(), AlgoConfig{
+		BusinessPath:   repoPath(t, "eval", "datasets", "business_v1.jsonl"),
+		IFEvalPath:     repoPath(t, "eval", "datasets", "ifeval_subset_v1.jsonl"),
+		ProfilesPath:   repoPath(t, "eval", "datasets", "model_eval_profiles.json"),
+		Split:          "dev",
+		Seed:           42,
+		ClassifierMode: "real-replay",
+		Classifier:     cls,
+	})
+	if err != nil {
+		t.Fatalf("RunAlgoEval(real-replay): %v", err)
+	}
+	if rep.Meta.ClassifierMode != "real-replay" {
+		t.Fatalf("classifier_mode = %q, want real-replay", rep.Meta.ClassifierMode)
+	}
+	jevSummary := rep.CommonBaselines[4]
+	staticSummary := rep.CommonBaselines[3]
+	if jevSummary.LayerD.RoutingCostMicros <= 0 {
+		t.Fatalf("expected non-zero RoutingCostMicros, got %d", jevSummary.LayerD.RoutingCostMicros)
+	}
+	// 重放响应必须保留真实 Jev HTTP 延迟，使 jev 延迟严格包含 >=180ms 的分类耗时。
+	if jevSummary.LayerD.LatencyP50MS <= staticSummary.LayerD.LatencyP50MS+100 {
+		t.Fatalf("replay latency not preserved: jev p50=%.1f static p50=%.1f",
+			jevSummary.LayerD.LatencyP50MS, staticSummary.LayerD.LatencyP50MS)
+	}
+
+	// 验证未授权配置严禁发起真实 Jev 录制请求。
+	unauth := config.RealVerifyDefaults()
+	unauth.AuthorizeRealSpend = false
+	unauth.Jev.Enabled = true
+	unauth.Jev.APIKey = "dummy-key"
+	if _, err := RecordRealJevFixture(context.Background(), repoPath(t, "eval", "datasets", "business_v1.jsonl"), repoPath(t, "eval", "datasets", "ifeval_subset_v1.jsonl"), &unauth, replayPath); err == nil {
+		t.Fatalf("expected error when authorize_real_spend is false")
+	}
+}
+
+func TestCommittedRealJevFixtureReproducible(t *testing.T) {
+	replayPath := repoPath(t, "eval", "datasets", "jev_real_classifications_v1.json")
+	f, err := LoadJevReplayFile(replayPath)
+	if err != nil {
+		t.Fatalf("LoadJevReplayFile: %v", err)
+	}
+	if f.ItemCount != 210 || len(f.Entries) != 210 {
+		t.Fatalf("expected 210 entries in committed replay fixture, got item_count=%d len=%d", f.ItemCount, len(f.Entries))
+	}
+	rep, err := RunAlgoEval(context.Background(), AlgoConfig{
+		BusinessPath:   repoPath(t, "eval", "datasets", "business_v1.jsonl"),
+		IFEvalPath:     repoPath(t, "eval", "datasets", "ifeval_subset_v1.jsonl"),
+		ProfilesPath:   repoPath(t, "eval", "datasets", "model_eval_profiles.json"),
+		Split:          "test",
+		Seed:           42,
+		ClassifierMode: "real-replay",
+		Classifier:     NewReplayClassifier(f),
+	})
+	if err != nil {
+		t.Fatalf("RunAlgoEval(committed real-replay): %v", err)
+	}
+	if rep.Meta.CommonSubsetCount != 134 || rep.Meta.FullDatasetCount != 140 {
+		t.Fatalf("unexpected counts: %+v", rep.Meta)
+	}
+	if rep.CommonBaselines[4].LayerA.SingleLabelAccuracy <= rep.CommonBaselines[3].LayerA.SingleLabelAccuracy {
+		t.Fatalf("expected real jev accuracy > static, got jev=%.4f static=%.4f",
+			rep.CommonBaselines[4].LayerA.SingleLabelAccuracy,
+			rep.CommonBaselines[3].LayerA.SingleLabelAccuracy)
 	}
 }

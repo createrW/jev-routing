@@ -76,7 +76,7 @@
 - **可选 BYOK 模式（v0.4）**：所有已登录用户均可在控制台 `#/me/connections` 添加本人 Anthropic 官方 API Key（支持 `claude-sonnet-4-6` / `claude-opus-4-6`，禁止混用订阅会话凭证）或自部署 OpenAI 兼容端点，在 `#/me/playground` 显式选模或 `model: auto` 流式调用与双路径主动取消；凭据采用 AES-256-GCM + AAD 加密、列表仅展示掩码、同名模型跨用户严格隔离，未配置单价的连接显示“成本未知”而绝不填 `$0`。详见 [BYOK 架构与安全边界](docs/design/byok-architecture.md) 与 [交付总索引](docs/validation/final-delivery-index.md)。
 
 > [!IMPORTANT]
-> 这是本地 MVP。默认配置使用 mock provider 和 mock Jev，**得到的结果只证明工程行为（路由、预留、结算、审批、追踪、故障处理），不代表任何回答质量**。真实 Jev 与真实 provider 没有用真实凭证验证过，详见[已知限制](#已知限制)。
+> 本项目默认为本地单机部署：零凭据状态下使用内置 `mock` provider 与 `mock` Jev 验证工程行为；在此基础上，v0.4 已完成授权预算内的真实外部受控联调（Anthropic `claude-sonnet-4-6`/`claude-opus-4-6` + SSE、自部署 OpenAI 兼容端点与真实 `jev-1.14.0` 路由及 210 题分类消融），详见[真实外部联调报告](docs/validation/real-external-verification.md)与[已知限制](#已知限制)。
 
 ## 目录
 
@@ -617,7 +617,7 @@ scripts/dev/eval.sh             # 以 dev 模式重启，跑四种策略，生�
 scripts/dev/byok-demo.sh        # 3 分钟本地端到端 BYOK 演示（连接隔离、SSE、取消、未知单价与 drifts=0）
 scripts/dev/backup-restore-drill.sh # 本地一致性快照备份（0600）、异目录恢复与账本零漂移演练
 bin/jevctl bench -target byok   # BYOK 闭环工程压测（并发 1/5/10、30 RPS Open-Loop、并发流取消释放）
-bin/jevctl algo-eval -split test # 四层算法评测（210 样本 / 5 基线 / 25 项 IFEval 校验 / 3 项单因素消融）
+bin/jevctl algo-eval -split test # 四层算法评测（210 样本 / 5 基线 / 25 项 IFEval / 3 项消融，支持 -classifier real-replay）
 scripts/dev/real-verify.sh      # 真实外部模型与 Jev 受控联调（配合 config/real-verify.local.yaml）
 ```
 
@@ -665,6 +665,7 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 | 文档 | 内容 |
 |---|---|
 | [文档索引 / v0.4 交付总索引](docs/validation/final-delivery-index.md) | BYOK 一键复现、压测、算法/消融评测、简历证据卡与交付总览 |
+| [真实外部联调实测报告](docs/validation/real-external-verification.md) | Anthropic Sonnet/Opus + SSE、自部署端点、真实 `jev-1.14.0` `auto` 分流与 `drifts=0` 实测 |
 | [BYOK 架构与时序（v0.4）](docs/design/byok-architecture.md) | 每用户 BYOK 隔离架构、SSRF 防护与 SSE 取消 Mermaid 图 |
 | [工程基准压测报告](docs/validation/engineering-benchmark.md) | 并发 1/5/10（120 样本/细胞）、30 RPS Open-Loop 与 10 流取消资源释放实测 |
 | [四层算法与消融评测报告](docs/validation/algorithm-and-ablation-eval.md) | 210 样本四层评测、五基线对照、混淆矩阵与三项单因素消融 |
@@ -688,7 +689,7 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 
 完整清单见[未验证项](docs/unverified.md)，最重要的几条：
 
-- **真实外部调用没有验证过。** 没有 Jev 和 provider 的真实凭证：Jev 适配器只按公开文档实现并用文档样例做了解析测试；OpenAI 模板的单价没有与当前官方价目表核对。
+- **部分模型模板与全量真机流量未覆盖。** BYOK 路径下的真实 Anthropic（`claude-sonnet-4-6` / `claude-opus-4-6` + SSE）、真实自部署端点与真实 `jev-1.14.0` 路由（含 210 题分类消融）已完成受控实测，见[真实外部联调报告](docs/validation/real-external-verification.md)；但内置配置 `config/models.yaml` 中的 `openai/gpt-4o-mini` 模板未用真实 OpenAI Key 调用核价，210 题评测中的候选大模型输出也仍采用固定能力画像以控制成本。
 - **登录令牌泄漏等于 Key 泄漏。** 控制台的登录令牌是不过期的静态令牌，而 Key 可以反复查看。本版显式接受这个残余风险：查看只限本人、每次审计、限频，“我的 AI”展示最近的查看记录，发现异常可以找 AI 管理员撤销；令牌过期与轮换留到后续版本。
 - **评测结果来自 mock。** 档位映射没有经过离线评测校准，能力下限在真实流量下的触发频率与费用增幅未知。
 - **智能助手是规则问答。** 只覆盖额度、被拒原因、提额、申请进度、查看与申请 Key、模型、用量这几类问题，内嵌数据集上的识别率不代表任意提问；问题文字的去敏只识别凭证类特征，不识别个人信息。转人工不对接外部系统，需要 AI 管理员人工跟进。
@@ -740,7 +741,7 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 完整的依赖许可证清单还没有生成，正式分发二进制或镜像之前需要补上；上面的数字只覆盖 `jevgw` 链接的 Go 模块，Docker 镜像里的 Debian 基础镜像与 apt 安装的软件包不在其中。数字的来历与明细见[与上游的边界](docs/contribution-boundary.md)第 5 节。
 
 <!-- 徽标与图片的引用定义。正文里按名字引用它们；图片路径都是相对仓库根目录的相对路径。 -->
-[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.3.0-blue
+[badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.4.0-blue
 [badge-go]: https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white
 [badge-node]: https://img.shields.io/badge/Node.js-24.22.3-339933?logo=nodedotjs&logoColor=white
 [badge-bifrost]: https://img.shields.io/badge/Bifrost-v2.6.0-6E56CF

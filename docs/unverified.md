@@ -6,10 +6,10 @@
 
 | 项目 | 当前验证状态 | 缺失输入 / 阻塞与复现方式 |
 |---|---|---|
-| **Anthropic 官方连接（`claude-sonnet-4-6` / `claude-opus-4-6`）** | 已在 `mockllm` `/v1/messages` 下完成非流式、SSE `ping`/空帧过滤、取消、订阅 cookie/session 拦截、`cost_micros` 计费与账本零漂移验证；**未消耗真实 Anthropic 账户费用** | 需要用户授权费用预算并设定 `JEV_AUTHORIZE_REAL_SPEND=1` 与 `JEV_REAL_ANTHROPIC_KEY`，运行 `scripts/dev/real-verify.sh --target anthropic` |
-| **自部署连接（`openai_chat_completions`）与公网部署** | 已通过本机 `mockllm` 全路径验证、AES-256-GCM 密文与掩码隔离、SSRF DNS 绑定测试及本地 Docker Compose 持久化演练；**未对接外部真实自部署推理集群或云端对象存储同步** | 外部自部署端点可通过 `scripts/dev/real-verify.sh --target self-hosted` 验证；云端注意云网关无法直连本机 `localhost`，且 6 家免费云均无法无代价长期持久化 SQLite（见 `docs/research/2026-12-01-jev-and-routing-eval-research.md`） |
-| **真实 Jev（`jev-1.14.0`）外发分类精度与 2/3 号消融实测** | 已在 `210` 条数据集上用启发式 `MockClassifier` 跑通 A/B/C/D 四层评测与 5 基线对比；如实测得 Ablation 2/3 在启发式下为 `+0.00%`（回归单测验证开关本身生效）；**真实线上 Jev 分类概率分布待测** | 注入真实 `JEV_TYPESAFE_API_KEY` 与开启 `jev.mode=real` + `jev.send_content=true` 后复跑 `scripts/dev/real-verify.sh --target jev` |
-| **GitHub Actions Linux CI** | 已提交 `.github/workflows/ci.yml` 覆盖 `ubuntu-latest` Node 单测、`docker build --target test .` 与 `docker-e2e.sh`；推送分支后随远端 runner 实时结果确认 | `gh run watch` 验证远端运行结论 |
+| **Anthropic 官方连接（`claude-sonnet-4-6` / `claude-opus-4-6`）** | **已通过受控真实账号联调与 `mockllm` 全路径验证**：实测完成 `claude-sonnet-4-6`（非流式+SSE）、`claude-opus-4-6`（含真实 Jev 复杂证明 `auto -> claude-opus-4-6`）、取消、订阅 cookie/OAuth 拦截、`cost_micros` 计费与账本零漂移（`drifts=0`）；**未在 210 题全量样本上重复调用真实付费大模型** | 受控单轮复现见 `docs/validation/real-external-verification.md`（配置 `config/real-verify.local.yaml` 后执行 `./scripts/dev/real-verify.sh`）；全量 210 题 C/D 层候选答复仍基于 `model_eval_profiles.json` 控制费用 |
+| **自部署连接（`openai_chat_completions`）与公网部署** | **已对接外部真实 OpenAI 兼容自部署端点并完成联调**（`deepseek-v4-1-flash-261017` 非流式 + SSE + 真实 `jev` `auto` 选中），同时完成 AES-256-GCM 密文与掩码隔离、SSRF DNS 绑定测试及本地 Docker Compose 持久化；**未部署至公网多副本云主机** | `scripts/dev/real-verify.sh --target self-hosted` 可随时复验；云端限制（无法直连用户本机 `localhost`、6 家免费云均无免费永久持久化 SQLite）及最小适配见 `docs/research/2026-12-01-jev-and-routing-eval-research.md` |
+| **真实 Jev（`jev-1.14.0`）外发分类精度与 2/3 号消融实测** | **已完成真实线上 `210` 题全量调用与四层消融实测**（实耗 `5,299 micro-USD`）：`test` 单标签准确率 `81.3%`（Macro-F1 `0.819`）、任务正确率 `88.1%`（较 `static` 提升 `+8.96%`），Ablation 3（低概率门槛 `0.6 -> 0`）实测 `+0.00% / +$0.007655 / +2.24% Strong`；Ablation 2 在默认阈值 `3` 下仍为 `+0.00%`（实测得分分布 `[0.000, 2.960]`） | 零成本可复现重放基准已固化至 `eval/datasets/jev_real_classifications_v1.json`（运行 `./bin/jevctl algo-eval -classifier real-replay -split test`）；若需触发 Ablation 2，需先在 `dev` 集把 `complexity_strong_threshold` 校准至 `~2.0` |
+| **GitHub Actions Linux CI** | 已完成 `.github/workflows/ci.yml` 在 `ubuntu-latest` 上通过 Node 103 项单测、Linux `docker build --target test .`（`go vet` + `-race` + 集成）与 `docker-e2e.sh` 真实运行 | 本次最终验收前将随推送再次触发 `gh run watch` 验证 |
 
 ## 真实外部调用（没有凭证，未执行）
 
@@ -33,7 +33,7 @@
 
 | 项目 | 现状 |
 |---|---|
-| 真实 Jev 调用 | 适配器按 docs.typesafe.ai 实现并用文档中的样例做了解析测试，但没有 API key，从未发起真实请求；字段名、错误格式与限流行为以真实服务为准。 |
+| 真实 Jev 调用 | 已在用户授权下完成受控实测与 `210` 题全量数据集分类调用（`POST https://api.typesafe.ai/v1/systemone`，模型 `jev-1.14.0`，全部 200 响应并写入重放基准 `eval/datasets/jev_real_classifications_v1.json`）；默认阈值 `complexity_strong_threshold=3` 与 `task_tier_map` 尚未针对线上得分分布做重校准，且尚未经过高并发 429/限流连续压测。 |
 | 数据处理条款 | 启用 `jev.mode=real` 且 `send_content=true` 会把最后一条 user 消息（截断）发给 Jev；Jev 的数据保留与使用条款没有审阅。 |
 | 档位映射 | `task_tier_map` 与复杂度门槛未经离线评测校准；评测中的“与合成标签一致”与 mock 同源，有循环性。 |
 | 外发标记 | 请求发出后的任何失败（超时、非 200、无效响应）都在追踪中记为已外发；连接被拒等可能尚未发出的失败也记为已外发（偏保守）。无效响应没有可靠 token 数，不记 routing_cost。 |

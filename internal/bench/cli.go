@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"jevrouting/internal/config"
+	"jevrouting/internal/jev"
 	"jevrouting/internal/mockllm"
 )
 
@@ -100,17 +102,49 @@ func RunAlgoCLI(args []string) int {
 	profPath := fs.String("profiles", "eval/datasets/model_eval_profiles.json", "模型能力与应答画像路径")
 	split := fs.String("split", "all", "评估切分：all | dev | test")
 	seed := fs.Int64("seed", 42, "随机种子")
+	classifierMode := fs.String("classifier", "mock", "Jev 分类器模式：mock | real-replay | real-live")
+	jevReplay := fs.String("jev-replay", "eval/datasets/jev_real_classifications_v1.json", "真实 Jev 分类录制/重放基准文件路径")
+	realVerifyCfg := fs.String("real-verify-config", "config/real-verify.local.yaml", "真实联调配置路径（仅 -classifier real-live 使用）")
 	outDir := fs.String("out", "eval/out/algo", "输出目录（生成 algo_report.json 与 algo_report.md）")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
+	var cls jev.Classifier
+	mode := strings.TrimSpace(*classifierMode)
+	switch mode {
+	case "", "mock":
+		mode = "mock"
+	case "real-replay":
+		fixture, err := LoadJevReplayFile(*jevReplay)
+		if err != nil {
+			return cliFail("load jev replay fixture: %v", err)
+		}
+		cls = NewReplayClassifier(fixture)
+	case "real-live":
+		rv, err := config.LoadRealVerify(*realVerifyCfg)
+		if err != nil {
+			return cliFail("load real-verify config: %v", err)
+		}
+		fixture, err := RecordRealJevFixture(context.Background(), *bizPath, *ifePath, rv, *jevReplay)
+		if err != nil {
+			return cliFail("record real jev fixture: %v", err)
+		}
+		fmt.Printf("real jev fixture ready: %s (items=%d, input_tokens=%d, routing_cost=%d micro-USD)\n",
+			*jevReplay, fixture.ItemCount, fixture.TotalInputTokens, fixture.TotalRoutingCostMicros)
+		cls = NewReplayClassifier(fixture)
+	default:
+		return cliFail("invalid -classifier %q (want mock|real-replay|real-live)", mode)
+	}
+
 	rep, err := RunAlgoEval(context.Background(), AlgoConfig{
-		BusinessPath: *bizPath,
-		IFEvalPath:   *ifePath,
-		ProfilesPath: *profPath,
-		Split:        *split,
-		Seed:         *seed,
+		BusinessPath:   *bizPath,
+		IFEvalPath:     *ifePath,
+		ProfilesPath:   *profPath,
+		Split:          *split,
+		Seed:           *seed,
+		ClassifierMode: mode,
+		Classifier:     cls,
 	})
 	if err != nil {
 		return cliFail("algo eval failed: %v", err)
@@ -118,10 +152,10 @@ func RunAlgoCLI(args []string) int {
 	if err := writeReportPair(*outDir, "algo_report", rep, rep.Markdown()); err != nil {
 		return cliFail("write output: %v", err)
 	}
-	fmt.Printf("algo report written: %s and %s (split=%s, common=%d, full=%d, ablations=%d)\n",
+	fmt.Printf("algo report written: %s and %s (classifier=%s, split=%s, common=%d, full=%d, ablations=%d)\n",
 		filepath.Join(*outDir, "algo_report.json"),
 		filepath.Join(*outDir, "algo_report.md"),
-		rep.Meta.Split, rep.Meta.CommonSubsetCount, rep.Meta.FullDatasetCount, len(rep.Ablations))
+		rep.Meta.ClassifierMode, rep.Meta.Split, rep.Meta.CommonSubsetCount, rep.Meta.FullDatasetCount, len(rep.Ablations))
 	return 0
 }
 
