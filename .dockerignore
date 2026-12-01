@@ -21,6 +21,7 @@ secrets.env
 .env
 .env.*
 config/jev.yaml
+config/*.local.yaml
 2026-*.txt
 AGENTS.md
 CLAUDE.md

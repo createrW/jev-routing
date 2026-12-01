@@ -618,6 +618,7 @@ scripts/dev/byok-demo.sh        # 3 分钟本地端到端 BYOK 演示（连接�
 scripts/dev/backup-restore-drill.sh # 本地一致性快照备份（0600）、异目录恢复与账本零漂移演练
 bin/jevctl bench -target byok   # BYOK 闭环工程压测（并发 1/5/10、30 RPS Open-Loop、并发流取消释放）
 bin/jevctl algo-eval -split test # 四层算法评测（210 样本 / 5 基线 / 25 项 IFEval 校验 / 3 项单因素消融）
+scripts/dev/real-verify.sh      # 真实外部模型与 Jev 受控联调（配合 config/real-verify.local.yaml）
 ```
 
 评测要用 dev 模式，只能在本机隔离环境里运行：dev 模式只允许监听回环地址，而容器里的网关必须监听全部网卡才能被端口映射访问到。评测用的 Key 由 alice 提交新 Key 申请、团队负责人 erin 审批后签发。

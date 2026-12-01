@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"go.yaml.in/yaml/v3"
+
 	"jevrouting/internal/bench"
 	"jevrouting/internal/config"
 	"jevrouting/internal/controlplane"
@@ -38,7 +40,9 @@ func usage() {
   jevctl bench [-target byok|loopback] [-out eval/out/bench-byok] [-quick] ...
                                                               工程压测（并发闭环、Open-Loop RPS 与流式取消资源释放）
   jevctl algo-eval [-split all|dev|test] [-out eval/out/algo] ...
-                                                              四层算法评测（A/B/C/D）、五基线对比与三项单因素消融`)
+                                                              四层算法评测（A/B/C/D）、五基线对比与三项单因素消融
+  jevctl real-verify-config -file PATH -out-json PATH [-base-jev PATH -out-jev PATH]
+                                                              校验真实联调 YAML 配置并导出受限权限（0600）运行时产物`)
 }
 
 func run(args []string) int {
@@ -57,6 +61,8 @@ func run(args []string) int {
 		return bench.RunEngCLI("byok", args[1:])
 	case args[0] == "algo-eval":
 		return bench.RunAlgoCLI(args[1:])
+	case args[0] == "real-verify-config":
+		return realVerifyConfig(args[1:])
 	case len(args) >= 2 && args[0] == "ledger" && args[1] == "verify":
 		return verify(args[2:])
 	case len(args) >= 2 && args[0] == "migrate" && args[1] == "status":
@@ -293,6 +299,53 @@ func runEval(args []string) int {
 	// 追踪不一致与评测空转也算失败：前者说明追踪与实际行为对不上，后者让“0 违规”失去意义（评审 #3）。
 	if len(violations) > 0 || len(inconsistencies) > 0 || len(rep.Invalid) > 0 {
 		return 1
+	}
+	return 0
+}
+
+func realVerifyConfig(args []string) int {
+	fs := flag.NewFlagSet("real-verify-config", flag.ContinueOnError)
+	filePath := fs.String("file", "", "real-verify YAML 配置文件路径")
+	outJSON := fs.String("out-json", "", "导出的 0600 JSON 文件路径")
+	baseJev := fs.String("base-jev", "", "基础 jev.yaml 路径（可选）")
+	outJev := fs.String("out-jev", "", "叠加后输出的 0600 jev.yaml 路径（可选）")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*filePath) == "" || strings.TrimSpace(*outJSON) == "" {
+		return fail("real-verify-config requires -file and -out-json")
+	}
+	rv, err := config.LoadRealVerify(*filePath)
+	if err != nil {
+		return fail("%v", err)
+	}
+	jsonBytes, err := json.MarshalIndent(rv, "", "  ")
+	if err != nil {
+		return fail("marshal json: %v", err)
+	}
+	if err := os.WriteFile(*outJSON, append(jsonBytes, '\n'), 0o600); err != nil {
+		return fail("write %s: %v", *outJSON, err)
+	}
+	if strings.TrimSpace(*outJev) != "" {
+		basePath := strings.TrimSpace(*baseJev)
+		if basePath == "" {
+			basePath = "config/jev.example.yaml"
+		}
+		base, err := config.Load(basePath)
+		if err != nil {
+			return fail("load base %s: %v", basePath, err)
+		}
+		overlaid, err := config.ApplyRealVerifyOverlay(base, rv)
+		if err != nil {
+			return fail("apply overlay: %v", err)
+		}
+		yamlBytes, err := yaml.Marshal(overlaid)
+		if err != nil {
+			return fail("marshal overlaid yaml: %v", err)
+		}
+		if err := os.WriteFile(*outJev, yamlBytes, 0o600); err != nil {
+			return fail("write %s: %v", *outJev, err)
+		}
 	}
 	return 0
 }

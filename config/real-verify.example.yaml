@@ -1,0 +1,76 @@
+# ==============================================================================
+# Jev Routing 真实外部联调配置文件模板
+#
+# 快速用法（1 分钟开始）：
+#   1. 复制为私有文件（已被 .gitignore / .dockerignore 自动保护，绝不进入 git 或镜像）：
+#        cp config/real-verify.example.yaml config/real-verify.local.yaml
+#        chmod 600 config/real-verify.local.yaml
+#   2. 编辑 config/real-verify.local.yaml：填入你准备测的那几项（不必三步全填），
+#      确认费用授权 authorize_real_spend: true
+#   3. 运行一键联调脚本：
+#        ./scripts/dev/real-verify.sh
+# ==============================================================================
+
+# 总安全开关：必须显式设为 true 才会真正向外部收费 API 发请求（默认 false，运行脚本仅做干跑检查）
+authorize_real_spend: false
+
+# 费用与单次响应硬上限保护（严格限制测试成本）：
+budget_usd: 0.10     # 允许的累计花费上限，范围 (0, 0.50]（USD）
+max_tokens: 64       # 单次请求输出上限，范围 1..256 tokens
+target: all          # 运行范围：all（按下面各段 enabled 开关执行）| anthropic | self-hosted | jev
+
+# ------------------------------------------------------------------------------
+# 网关运行设置（默认自动在独立隔离端口临时启动一台干净的 jevgw，不影响日常运行实例）
+# ------------------------------------------------------------------------------
+gateway:
+  auto_start: true
+  port: 18980
+  # 若 auto_start 设为 false 并复用你已启动的 jevgw，请填以下两项：
+  # base_url: http://127.0.0.1:8080
+  # principal_token: ""
+  # 如果第 2 步要联调本机（127.0.0.1）或内网（如 192.168.0.0/16）的自部署模型服务，取消下面注释放行网段：
+  allowed_private_cidrs: []
+  # allowed_private_cidrs:
+  #   - 127.0.0.1/32
+  #   - 192.168.0.0/16
+
+# ------------------------------------------------------------------------------
+# 第 1 步：Anthropic 官方模型连接（claude-sonnet-4-6 / claude-opus-4-6）
+# ⚠️ 重要区别（关于你提到的 Agent SDK Token）：
+#   - 如果是 platform.claude.com 申请的标准 API Key（以 sk-ant-api... 开头），可在此开启验证。
+#   - 如果是 Claude Code / 订阅生成的个人 OAuth Token（以 sk-ant-oat... 开头 / CLAUDE_CODE_OAUTH_TOKEN），
+#     网关出于账号合规与多租户安全会主动拦截！请改为去 platform.claude.com 创建 API Key，或先跳过本步。
+#   - 如果你持有的是第三方 OpenAI 兼容中转服务 Token，请保持此处 enabled: false，直接把中转 URL 和 Token 填到第 2 步 self_hosted！
+# ------------------------------------------------------------------------------
+anthropic:
+  enabled: false
+  api_key: ""                               # 标准 Anthropic API Key（sk-ant-api...）
+  base_url: "https://api.anthropic.com"     # 官方 API 地址（兼容 Anthropic /v1/messages 协议的端点也可在此修改）
+  models:                                   # 可在以下两个官方模型中选 1 个或 2 个全选：
+    - claude-sonnet-4-6                     #   标准主力（$3 / $15 per MTok）
+    - claude-opus-4-6                       #   高强推理（$5 / $25 per MTok）
+  test_model: claude-sonnet-4-6             # 本次受控验证实际发送请求的模型 ID
+
+# ------------------------------------------------------------------------------
+# 第 2 步：自部署 / OpenAI 兼容端点（填写你手头的 URL）
+# ------------------------------------------------------------------------------
+self_hosted:
+  enabled: false
+  base_url: ""                              # 例："https://your-llm.example.com/v1" 或 "http://127.0.0.1:11434/v1"（vLLM / Ollama / 中转 / OpenAI 兼容端点）
+  model: ""                                 # 该端点提供的真实模型 ID，例："qwen2.5-72b-instruct" 或代理模型名
+  api_key: ""                               # 该端点的 API Key（若为免密内网可留空）
+  tier: std                                 # 能力档位：cheap | std | strong（系统绝不预设自部署等于弱模型）
+  pricing_known: false                      # 未知单价保持 false（界面显示“成本未知”，绝不填 $0）
+  input_micro_usd_per_mtok: 0               # 若 pricing_known: true，填写输入每百万 token 价格（micro-USD，如 $0.50 -> 500000）
+  output_micro_usd_per_mtok: 0              # 若 pricing_known: true，填写输出每百万 token 价格（micro-USD）
+
+# ------------------------------------------------------------------------------
+# 第 3 步：TypeSafe Jev（jev-1.14.0）意图路由服务（从 0 到 1 在 console.typesafe.ai 获取 Key）
+# 注意：启用真实 Jev 时务必先有第 1 步或第 2 步中的至少一条连接处于 enabled: true，作为 auto 路由的候选模型！
+# ------------------------------------------------------------------------------
+jev:
+  enabled: false
+  api_key: ""                               # 从 https://console.typesafe.ai/keys 生成并粘贴
+  base_url: "https://api.typesafe.ai"
+  model: "jev-1.14.0"
+  deadline: "1500ms"                        # 若国内网络到 api.typesafe.ai RTT 较高，可调大至 2000ms–3000ms

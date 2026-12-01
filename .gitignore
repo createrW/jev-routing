@@ -26,6 +26,8 @@ out/
 .env
 .env.*
 !.env.example
+config/jev.yaml
+config/*.local.yaml
 
 .DS_Store
 

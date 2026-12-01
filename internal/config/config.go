@@ -32,6 +32,9 @@ type Duration time.Duration
 // D 返回 time.Duration。
 func (d Duration) D() time.Duration { return time.Duration(d) }
 
+// MarshalYAML 把 Duration 序列化为 Go 时长字符串，保证配置修改后仍可被 config.Load 严格解码。
+func (d Duration) MarshalYAML() (any, error) { return d.D().String(), nil }
+
 // UnmarshalYAML 解析 Go 时长字符串。
 func (d *Duration) UnmarshalYAML(n *yaml.Node) error {
 	var s string

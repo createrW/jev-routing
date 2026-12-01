@@ -16,7 +16,7 @@
 | BYOK 闭环工程压测（并发 1/5/10、Open-Loop、取消回收） | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./bin/jevctl bench -target byok -rounds 3 -samples 40 -warmup 5 -concurrency 1,5,10 -rps 30 -rps-duration 4s -cancel-n 10 -ttft-ms 10 -stream-interval-ms 3 -out eval/out/bench-byok` | `eval/out/bench-byok/eng_report.{json,md}` + `stream_cancel_passed=true` |
 | 四层算法评测与三项单因素消融 | `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY ./bin/jevctl algo-eval -split test -out eval/out/algo-test`（支持 `dev`/`test`/`all`） | `eval/out/algo-test/algo_report.{json,md}` |
 | Docker Compose 本地持久化全链路验收 | `./scripts/devenv/docker-env.sh up && ./scripts/devenv/docker-env.sh run env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY JEV_COMPOSE_PROJECT=jev-byok-verify JEV_DOCKER_E2E_PORT=18880 ./scripts/dev/docker-e2e.sh` | 容器非 root 运行、重启持久、`drifts=0`、4s 优雅停机 |
-| 真实外部模型与 Jev 受控联调模板（默认拦截消费） | `JEV_AUTHORIZE_REAL_SPEND=1 JEV_REAL_PRINCIPAL_TOKEN=... ./scripts/dev/real-verify.sh --max-tokens 64 --budget-usd 0.10` | **外部真实验收（当前待用户凭据）** |
+| 真实外部模型与 Jev 受控联调模板（YAML 驱动，默认拦截消费） | `cp config/real-verify.example.yaml config/real-verify.local.yaml && chmod 600 config/real-verify.local.yaml && ./scripts/dev/real-verify.sh` | **外部真实验收（支持 YAML 配置 `anthropic` / `self_hosted` / `jev`）** |
 
 ---
 

@@ -1,56 +1,72 @@
 #!/usr/bin/env bash
-# 真实外部联调验证脚本模板（默认严禁发起任何会产生真实费用的外部请求）。
+# 真实外部联调验证脚本（支持 YAML 配置文件与环境变量两种模式，默认严禁发起任何会产生真实费用的外部请求）。
 #
 # 安全门禁（必须同时满足才允许执行真实外部调用）：
-#   1. 显式设置 JEV_AUTHORIZE_REAL_SPEND=1
-#   2. 传入合法的 --max-tokens（默认 64，硬上限 256）与 --budget-usd（默认 0.10，硬上限 0.50）
-#   3. 通过专用变量显式传入真实目标凭据（脚本始终先清除宿主机 ANTHROPIC_API_KEY / OPENAI_API_KEY / JEV_TYPESAFE_API_KEY，防止误扣费）：
-#        - JEV_REAL_ANTHROPIC_KEY（测试 claude-sonnet-4-6 / claude-opus-4-6）
-#        - JEV_REAL_SELF_HOSTED_URL 与 JEV_REAL_SELF_HOSTED_MODEL（测试真实自部署 OpenAI 兼容端点）
-#        - JEV_REAL_JEV_KEY（配合 config 中 jev.mode=real + jev.send_content=true）
+#   1. YAML 中 authorize_real_spend: true（或环境变量 JEV_AUTHORIZE_REAL_SPEND=1）
+#   2. max_tokens 在 1..256（默认 64），budget_usd 在 (0, 0.50]（默认 0.10 USD）
+#   3. 始终清除宿主通用环境变量 ANTHROPIC_API_KEY / OPENAI_API_KEY / JEV_TYPESAFE_API_KEY，防止误扣费；
+#      真实凭据仅由私有 YAML（config/real-verify.local.yaml）或专用变量（JEV_REAL_*）提供。
 #
-# 用法示例（未授权时只打印指引并安全退出）：
-#   scripts/dev/real-verify.sh
+# 用法示例（先复制并填写私有 YAML：cp config/real-verify.example.yaml config/real-verify.local.yaml）：
+#   scripts/dev/real-verify.sh                                        # 若存在 config/real-verify.local.yaml 自动读取；未授权仅干跑
+#   scripts/dev/real-verify.sh --config config/real-verify.local.yaml # 显式指定 YAML 配置文件
 #   JEV_AUTHORIZE_REAL_SPEND=1 scripts/dev/real-verify.sh --target anthropic --max-tokens 64 --budget-usd 0.05
 
-# 始终清除宿主机通用环境变量，防止在未显式指定专用真实凭据时意外产生费用。
 unset ANTHROPIC_API_KEY OPENAI_API_KEY JEV_TYPESAFE_API_KEY
 
-set -euo pipefail
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+cd "${JEV_ROOT}"
 
 MAX_TOKENS=64
 BUDGET_USD="0.10"
 TARGET="all"
 BASE="${JEV_REAL_BASE:-http://127.0.0.1:8080}"
+CFG_FILE=""
 REAL_VERIFY_DONE=0
+RUN_DIR=""
+TMP_DIR=""
 
 usage() {
   cat >&2 <<'EOF'
-用法：scripts/dev/real-verify.sh [--target all|anthropic|self-hosted|jev] [--max-tokens N] [--budget-usd AMOUNT] [--base URL]
+用法：
+  scripts/dev/real-verify.sh [--config PATH] [--target all|anthropic|self-hosted|jev] [--max-tokens N] [--budget-usd AMOUNT] [--base URL]
 
-安全保护：
-  - 必须显式设置环境变量 JEV_AUTHORIZE_REAL_SPEND=1，否则直接安全退出。
-  - --max-tokens 默认 64，允许范围 1..256。
-  - --budget-usd 默认 0.10（USD），硬上限 0.50（USD）。
+说明：
+  - 若存在 config/real-verify.local.yaml 且未传入 JEV_AUTHORIZE_REAL_SPEND=1 与 --config，脚本默认自动读取该私有 YAML。
+  - 若 YAML 中 authorize_real_spend: false 且未设置 JEV_AUTHORIZE_REAL_SPEND=1，仅作配置校验与预览，安全退出。
+  - gateway.auto_start: true 时会自动在隔离目录 .devenv/run-real-verify 启动干净 jevgw，验收结束后自动停止并清理临时密钥。
 EOF
 }
 
+CLI_HAS_TARGET=0
+CLI_HAS_MAX_TOKENS=0
+CLI_HAS_BUDGET=0
+CLI_HAS_BASE=0
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --config)
+      CFG_FILE="${2:-}"
+      shift 2
+      ;;
     --target)
       TARGET="${2:-}"
+      CLI_HAS_TARGET=1
       shift 2
       ;;
     --max-tokens)
       MAX_TOKENS="${2:-}"
+      CLI_HAS_MAX_TOKENS=1
       shift 2
       ;;
     --budget-usd)
       BUDGET_USD="${2:-}"
+      CLI_HAS_BUDGET=1
       shift 2
       ;;
     --base)
       BASE="${2:-}"
+      CLI_HAS_BASE=1
       shift 2
       ;;
     -h|--help)
@@ -66,56 +82,204 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+stop_pid() {
+  local pidf="$1"
+  [[ -f "${pidf}" ]] || return 0
+  local pid
+  pid="$(cat "${pidf}" 2>/dev/null || true)"
+  if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
+    kill -TERM "${pid}" 2>/dev/null || true
+    for _ in $(seq 1 40); do
+      kill -0 "${pid}" 2>/dev/null || break
+      sleep 0.25
+    done
+    if kill -0 "${pid}" 2>/dev/null; then
+      kill -KILL "${pid}" 2>/dev/null || true
+    fi
+  fi
+  rm -f "${pidf}"
+}
+
 cleanup() {
-  if [[ -n "${TMP_DIR:-}" && -d "${TMP_DIR}" ]]; then
+  if [[ -n "${RUN_DIR}" ]]; then
+    stop_pid "${RUN_DIR}/jevgw.pid"
+  fi
+  if [[ -n "${TMP_DIR}" && -d "${TMP_DIR}" ]]; then
     rm -rf "${TMP_DIR}"
   fi
 }
 trap 'rc=$?; cleanup; [[ "${REAL_VERIFY_DONE}" == 1 ]] || exit $((rc == 0 ? 1 : rc))' EXIT
 
-if [[ "${JEV_AUTHORIZE_REAL_SPEND:-0}" != "1" ]]; then
-  echo "[real-verify] 未检测到 JEV_AUTHORIZE_REAL_SPEND=1：已拦截全部真实外部请求，安全退出。"
-  echo "[real-verify] 校验参数预览：target=${TARGET}, max_tokens=${MAX_TOKENS}, budget_usd=\$${BUDGET_USD}"
-  echo "[real-verify] 如需执行真实外部联调，请确认预算上限后显式运行："
-  echo "  JEV_AUTHORIZE_REAL_SPEND=1 $0 --target ${TARGET} --max-tokens ${MAX_TOKENS} --budget-usd ${BUDGET_USD}"
+# 未指定 --config 且未走纯环境变量授权，并且存在私有配置时，优先使用 config/real-verify.local.yaml。
+if [[ -z "${CFG_FILE}" && "${JEV_AUTHORIZE_REAL_SPEND:-0}" != "1" && -z "${JEV_REAL_PRINCIPAL_TOKEN:-}" && -f "config/real-verify.local.yaml" ]]; then
+  CFG_FILE="config/real-verify.local.yaml"
+elif [[ -z "${CFG_FILE}" && -n "${JEV_REAL_VERIFY_CONFIG:-}" ]]; then
+  CFG_FILE="${JEV_REAL_VERIFY_CONFIG}"
+elif [[ -z "${CFG_FILE}" && -f "config/real-verify.local.yaml" && -z "${JEV_REAL_ANTHROPIC_KEY:-}" && -z "${JEV_REAL_SELF_HOSTED_URL:-}" && -z "${JEV_REAL_JEV_KEY:-}" ]]; then
+  CFG_FILE="config/real-verify.local.yaml"
+fi
+
+umask 077
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/jev-real-verify.XXXXXX")"
+
+AUTH_SPEND="${JEV_AUTHORIZE_REAL_SPEND:-0}"
+GATEWAY_AUTO_START=0
+GATEWAY_PORT=18980
+JEV_TOKEN="${JEV_REAL_PRINCIPAL_TOKEN:-}"
+
+ANTH_EN=0
+ANTH_KEY="${JEV_REAL_ANTHROPIC_KEY:-}"
+ANTH_BASE="https://api.anthropic.com"
+ANTH_MODELS_JSON='["claude-sonnet-4-6"]'
+ANTH_MODEL="claude-sonnet-4-6"
+
+SH_EN=0
+SH_BASE="${JEV_REAL_SELF_HOSTED_URL:-}"
+SH_MODEL="${JEV_REAL_SELF_HOSTED_MODEL:-}"
+SH_KEY="${JEV_REAL_SELF_HOSTED_KEY:-}"
+SH_TIER="std"
+SH_PRICING_KNOWN="false"
+SH_IN_PRICE="0"
+SH_OUT_PRICE="0"
+
+JEV_EN=0
+JEV_KEY="${JEV_REAL_JEV_KEY:-}"
+
+if [[ -n "${JEV_REAL_ANTHROPIC_KEY:-}" ]]; then ANTH_EN=1; fi
+if [[ -n "${JEV_REAL_SELF_HOSTED_URL:-}" && -n "${JEV_REAL_SELF_HOSTED_MODEL:-}" ]]; then SH_EN=1; fi
+if [[ -n "${JEV_REAL_JEV_KEY:-}" ]]; then JEV_EN=1; fi
+
+if [[ -n "${CFG_FILE}" ]]; then
+  [[ -f "${CFG_FILE}" ]] || { echo "[real-verify] FAIL: 找不到配置文件 ${CFG_FILE}" >&2; exit 2; }
+  [[ -x "${JEV_BIN}/jevctl" ]] || "${JEV_ROOT}/scripts/dev/build.sh"
+  CFG_JSON="${TMP_DIR}/rv.json"
+  OVERLAY_JEV="${TMP_DIR}/jev.overlay.yaml"
+  "${JEV_BIN}/jevctl" real-verify-config -file "${CFG_FILE}" -out-json "${CFG_JSON}" -base-jev config/jev.example.yaml -out-jev "${OVERLAY_JEV}"
+
+  eval "$(node -e '
+    const c = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    const sh = (k, v) => `${k}=${JSON.stringify(String(v ?? ""))}`;
+    const lines = [
+      sh("CFG_AUTH", c.authorize_real_spend ? "1" : "0"),
+      sh("CFG_BUDGET", c.budget_usd),
+      sh("CFG_MAX_TOKENS", c.max_tokens),
+      sh("CFG_TARGET", c.target),
+      sh("CFG_AUTO_START", c.gateway?.auto_start ? "1" : "0"),
+      sh("CFG_PORT", c.gateway?.port || 18980),
+      sh("CFG_BASE", c.gateway?.base_url || ""),
+      sh("CFG_TOKEN", c.gateway?.principal_token || ""),
+      sh("ANTH_EN", c.anthropic?.enabled ? "1" : "0"),
+      sh("ANTH_KEY", c.anthropic?.api_key || ""),
+      sh("ANTH_BASE", c.anthropic?.base_url || "https://api.anthropic.com"),
+      sh("ANTH_MODELS_JSON", JSON.stringify(c.anthropic?.models || ["claude-sonnet-4-6"])),
+      sh("ANTH_MODEL", c.anthropic?.test_model || "claude-sonnet-4-6"),
+      sh("SH_EN", c.self_hosted?.enabled ? "1" : "0"),
+      sh("SH_BASE", c.self_hosted?.base_url || ""),
+      sh("SH_MODEL", c.self_hosted?.model || ""),
+      sh("SH_KEY", c.self_hosted?.api_key || ""),
+      sh("SH_TIER", c.self_hosted?.tier || "std"),
+      sh("SH_PRICING_KNOWN", c.self_hosted?.pricing_known ? "true" : "false"),
+      sh("SH_IN_PRICE", c.self_hosted?.input_micro_usd_per_mtok || 0),
+      sh("SH_OUT_PRICE", c.self_hosted?.output_micro_usd_per_mtok || 0),
+      sh("JEV_EN", c.jev?.enabled ? "1" : "0"),
+      sh("JEV_KEY", c.jev?.api_key || "")
+    ];
+    process.stdout.write(lines.join("\n") + "\n");
+  ' "${CFG_JSON}")"
+
+  if [[ "${CFG_AUTH}" == "1" ]]; then AUTH_SPEND="1"; fi
+  if [[ "${CLI_HAS_TARGET}" == "0" ]]; then TARGET="${CFG_TARGET}"; fi
+  if [[ "${CLI_HAS_MAX_TOKENS}" == "0" ]]; then MAX_TOKENS="${CFG_MAX_TOKENS}"; fi
+  if [[ "${CLI_HAS_BUDGET}" == "0" ]]; then BUDGET_USD="${CFG_BUDGET}"; fi
+  GATEWAY_AUTO_START="${CFG_AUTO_START}"
+  GATEWAY_PORT="${CFG_PORT}"
+  if [[ "${CLI_HAS_BASE}" == "0" && -n "${CFG_BASE}" ]]; then BASE="${CFG_BASE}"; fi
+  if [[ -z "${JEV_TOKEN}" && -n "${CFG_TOKEN}" ]]; then JEV_TOKEN="${CFG_TOKEN}"; fi
+fi
+
+if [[ "${AUTH_SPEND}" != "1" ]]; then
+  echo "[real-verify] 未授权实际消费（authorize_real_spend != true 且 JEV_AUTHORIZE_REAL_SPEND != 1）：已拦截全部真实外部请求，安全退出。"
+  echo "[real-verify] 当前配置预览：config=${CFG_FILE:-env} target=${TARGET} max_tokens=${MAX_TOKENS} budget_usd=\$${BUDGET_USD} auto_start=${GATEWAY_AUTO_START}"
+  echo "[real-verify]     启用开关状态：anthropic=${ANTH_EN} self_hosted=${SH_EN} jev=${JEV_EN}"
+  echo "[real-verify] 如需执行真实外部联调："
+  echo "  1) 编辑 ${CFG_FILE:-config/real-verify.local.yaml}，填入对应凭据并将 authorize_real_spend 设为 true"
+  echo "  2) 再次运行：$0${CFG_FILE:+ --config ${CFG_FILE}}"
   REAL_VERIFY_DONE=1
   exit 0
 fi
 
-# 校验 --max-tokens 与预算上限（纯正数且不超过硬上限）。
 if ! [[ "${MAX_TOKENS}" =~ ^[0-9]+$ ]] || (( MAX_TOKENS < 1 || MAX_TOKENS > 256 )); then
-  echo "[real-verify] FAIL: --max-tokens 必须是 1..256 的整数（当前：${MAX_TOKENS}）" >&2
+  echo "[real-verify] FAIL: max_tokens 必须是 1..256 的整数（当前：${MAX_TOKENS}）" >&2
   exit 2
 fi
 
-if ! node -e '
-  const b = Number(process.argv[1]);
-  if (!Number.isFinite(b) || b <= 0 || b > 0.50) process.exit(1);
-' "${BUDGET_USD}"; then
-  echo "[real-verify] FAIL: --budget-usd 必须是 (0, 0.50] 范围内的美元数值（当前：${BUDGET_USD}）" >&2
+if ! node -e 'const b = Number(process.argv[1]); if (!Number.isFinite(b) || b <= 0 || b > 0.50) process.exit(1);' "${BUDGET_USD}"; then
+  echo "[real-verify] FAIL: budget_usd 必须是 (0, 0.50] 范围内的美元数值（当前：${BUDGET_USD}）" >&2
   exit 2
 fi
 
 case "${TARGET}" in
   all|anthropic|self-hosted|jev) ;;
   *)
-    echo "[real-verify] FAIL: 不支持的 --target=${TARGET}" >&2
+    echo "[real-verify] FAIL: 不支持的 target=${TARGET}" >&2
     exit 2
     ;;
 esac
 
-# 需要已启动并授权的网关 bearer token（JEV_REAL_PRINCIPAL_TOKEN）
-if [[ -z "${JEV_REAL_PRINCIPAL_TOKEN:-}" ]]; then
-  echo "[real-verify] 未提供 JEV_REAL_PRINCIPAL_TOKEN，跳过远程网关调用，安全退出。" >&2
-  REAL_VERIFY_DONE=1
-  exit 1
+if [[ "${GATEWAY_AUTO_START}" == "1" ]]; then
+  [[ -x "${JEV_BIN}/jevgw" && -x "${JEV_BIN}/jevctl" ]] || "${JEV_ROOT}/scripts/dev/build.sh"
+  RUN_DIR="${JEV_DEVENV}/run-real-verify"
+  rm -rf "${RUN_DIR}"
+  mkdir -p "${RUN_DIR}/bifrost"
+  JEV_YAML_TO_USE="${TMP_DIR}/jev.overlay.yaml"
+  [[ -f "${JEV_YAML_TO_USE}" ]] || JEV_YAML_TO_USE="config/jev.example.yaml"
+  cp "${JEV_YAML_TO_USE}" "${RUN_DIR}/jev.yaml"
+  chmod 600 "${RUN_DIR}/jev.yaml"
+
+  JEV_INCLUDE_BYOK_MASTER_KEY=1 "${JEV_ROOT}/scripts/dev/ensure-secrets.sh" "${RUN_DIR}/secrets.env" "${JEV_BIN}/jevctl" "${RUN_DIR}/jev.yaml"
+  BASE="http://127.0.0.1:${GATEWAY_PORT}"
+  if [[ -z "${JEV_TOKEN}" ]]; then
+    JEV_TOKEN="$(grep '^JEV_TOKEN_ALICE=' "${RUN_DIR}/secrets.env" | head -n1 | cut -d= -f2-)"
+  fi
+
+  export HOME="${JEV_DEVENV}/home" XDG_CONFIG_HOME="${JEV_DEVENV}/home/.config" XDG_CACHE_HOME="${JEV_DEVENV}/home/.cache" XDG_DATA_HOME="${JEV_DEVENV}/home/.local/share"
+  mkdir -p "${XDG_CONFIG_HOME}" "${XDG_CACHE_HOME}" "${XDG_DATA_HOME}"
+
+  echo "[real-verify] 启动隔离真实联调网关 ${BASE}（目录：.devenv/run-real-verify，jev_real=${JEV_EN}）..."
+  (
+    set -a
+    # shellcheck disable=SC1090
+    source "${RUN_DIR}/secrets.env"
+    set +a
+    if [[ "${JEV_EN}" == "1" && -n "${JEV_KEY}" ]]; then
+      export JEV_TYPESAFE_API_KEY="${JEV_KEY}"
+    fi
+    exec nohup "${JEV_BIN}/jevgw" -app-dir "${RUN_DIR}/bifrost" -db "${RUN_DIR}/jev.db" \
+      -config "${RUN_DIR}/jev.yaml" -models config/models.yaml -port "${GATEWAY_PORT}" >"${RUN_DIR}/jevgw.log" 2>&1
+  ) &
+  echo $! >"${RUN_DIR}/jevgw.pid"
+
+  code="000"
+  for _ in $(seq 1 120); do
+    code="$(curl -sS --noproxy '*' -o /dev/null -w '%{http_code}' "${BASE}/jev/readyz" 2>/dev/null || echo '000')"
+    [[ "${code}" == 200 ]] && break
+    if ! kill -0 "$(cat "${RUN_DIR}/jevgw.pid")" 2>/dev/null; then
+      tail -n 30 "${RUN_DIR}/jevgw.log" >&2 || true
+      echo "[real-verify] FAIL: jevgw 启动意外退出" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+  [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: jevgw 60s 内未就绪（HTTP ${code}）" >&2; exit 1; }
+elif [[ -z "${JEV_TOKEN}" ]]; then
+  echo "[real-verify] FAIL: auto_start=false 时必须提供 gateway.principal_token 或环境变量 JEV_REAL_PRINCIPAL_TOKEN" >&2
+  exit 2
 fi
 
-umask 077
-TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/jev-real-verify.XXXXXX")"
-printf 'Authorization: Bearer %s\n' "${JEV_REAL_PRINCIPAL_TOKEN}" >"${TMP_DIR}/auth.hdr"
+printf 'Authorization: Bearer %s\n' "${JEV_TOKEN}" >"${TMP_DIR}/auth.hdr"
+BASE="${BASE%/}"
 
-echo "[real-verify] 已授权真实联调（target=${TARGET}, max_tokens=${MAX_TOKENS}, budget_cap=\$${BUDGET_USD}）"
+echo "[real-verify] 已授权真实联调（target=${TARGET}, base=${BASE}, max_tokens=${MAX_TOKENS}, budget_cap=\$${BUDGET_USD}）"
 BUDGET_MICROS="$(node -e 'console.log(Math.round(Number(process.argv[1]) * 1e6))' "${BUDGET_USD}")"
 SPENT_MICROS=0
 
@@ -134,71 +298,122 @@ check_budget() {
   echo "[real-verify]     追踪核对：req=${req_id} 本次=${trace_cost}µ$ 累计=${SPENT_MICROS}/${BUDGET_MICROS}µ$"
 }
 
+AUTO_ALLOWED=false
+if [[ "${JEV_EN}" == "1" && ( "${TARGET}" == "all" || "${TARGET}" == "jev" ) ]]; then
+  AUTO_ALLOWED=true
+fi
+
 if [[ "${TARGET}" == "all" || "${TARGET}" == "anthropic" ]]; then
-  if [[ -z "${JEV_REAL_ANTHROPIC_KEY:-}" ]]; then
-    echo "[real-verify] 跳过 Anthropic 验证：未设置 JEV_REAL_ANTHROPIC_KEY"
+  if [[ "${ANTH_EN}" != "1" || -z "${ANTH_KEY}" ]]; then
+    echo "[real-verify] 跳过 Anthropic 验证：未启用或未配置 api_key"
   else
-    echo "[real-verify] 验证 Anthropic BYOK 连接（claude-sonnet-4-6，max_tokens=${MAX_TOKENS}）..."
-    PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({name:"real-verify-anthropic",kind:"anthropic",protocol:"anthropic_messages",api_key:process.argv[1],models:["claude-sonnet-4-6"],model_tiers:{"claude-sonnet-4-6":"std"},allow_auto:false}))' "${JEV_REAL_ANTHROPIC_KEY}")"
+    echo "[real-verify] [Anthropic] 创建连接并验证 ${ANTH_MODEL}（max_tokens=${MAX_TOKENS}）..."
+    PAYLOAD="$(node -e '
+      const models = JSON.parse(process.argv[3]);
+      const tiers = {};
+      for (const m of models) tiers[m] = m.includes("opus") ? "strong" : "std";
+      process.stdout.write(JSON.stringify({
+        name: "real-verify-anthropic-" + Date.now(),
+        kind: "anthropic",
+        protocol: "anthropic_messages",
+        base_url: process.argv[1],
+        api_key: process.argv[2],
+        models,
+        model_tiers: tiers,
+        allow_auto: process.argv[4] === "true"
+      }));
+    ' "${ANTH_BASE}" "${ANTH_KEY}" "${ANTH_MODELS_JSON}" "${AUTO_ALLOWED}")"
     code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/conn.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
       --data "${PAYLOAD}" \
       "${BASE}/jev/api/v1/me/connections")"
-    [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建 Anthropic 连接失败 HTTP ${code}" >&2; exit 1; }
+    [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建 Anthropic 连接失败 HTTP ${code} $(cat "${TMP_DIR}/conn.json")" >&2; exit 1; }
     CONN_ID="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const id=d.connection?.id||d.id; if(!id) process.exit(1); console.log(id);' <"${TMP_DIR}/conn.json")"
-    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/claude-sonnet-4-6",max_tokens:Number(process.argv[2]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${CONN_ID}" "${MAX_TOKENS}")"
+    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${CONN_ID}" "${ANTH_MODEL}" "${MAX_TOKENS}")"
     code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/anth.hdr" -o "${TMP_DIR}/chat.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
       --data "${CHAT_PAYLOAD}" \
       "${BASE}/v1/chat/completions")"
-    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: Anthropic 推理失败 HTTP ${code}" >&2; exit 1; }
+    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: Anthropic 推理失败 HTTP ${code} $(cat "${TMP_DIR}/chat.json")" >&2; exit 1; }
     ANTH_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/anth.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
     check_budget "${ANTH_REQ_ID}"
-    echo "[real-verify] Anthropic 推理通过（conn=${CONN_ID}）"
+    echo "[real-verify] [Anthropic] 推理通过（conn=${CONN_ID} model=${ANTH_MODEL}）"
   fi
 fi
 
 if [[ "${TARGET}" == "all" || "${TARGET}" == "self-hosted" ]]; then
-  if [[ -z "${JEV_REAL_SELF_HOSTED_URL:-}" || -z "${JEV_REAL_SELF_HOSTED_MODEL:-}" ]]; then
-    echo "[real-verify] 跳过自部署验证：未设置 JEV_REAL_SELF_HOSTED_URL 或 JEV_REAL_SELF_HOSTED_MODEL"
+  if [[ "${SH_EN}" != "1" || -z "${SH_BASE}" || -z "${SH_MODEL}" ]]; then
+    echo "[real-verify] 跳过自部署验证：未启用或未配置 base_url / model"
   else
-    echo "[real-verify] 验证自部署端点（${JEV_REAL_SELF_HOSTED_MODEL}，max_tokens=${MAX_TOKENS}）..."
-    SH_KEY="${JEV_REAL_SELF_HOSTED_KEY:-}"
-    PAYLOAD="$(node -e 'const m=process.argv[3]; process.stdout.write(JSON.stringify({name:"real-verify-self",kind:"self_hosted",protocol:"openai_chat_completions",base_url:process.argv[1],api_key:process.argv[2],models:[m],model_tiers:{[m]:"std"},supports:{stream:true,tools:false,vision:false,json:false},context_window:32768,max_output_tokens:Number(process.argv[4]),pricing_known:false,allow_auto:false}))' "${JEV_REAL_SELF_HOSTED_URL}" "${SH_KEY}" "${JEV_REAL_SELF_HOSTED_MODEL}" "${MAX_TOKENS}")"
+    echo "[real-verify] [Self-Hosted] 创建连接并验证 ${SH_MODEL}（max_tokens=${MAX_TOKENS}）..."
+    PAYLOAD="$(node -e '
+      const m = process.argv[3];
+      const pricingKnown = process.argv[5] === "true";
+      const obj = {
+        name: "real-verify-self-" + Date.now(),
+        kind: "self_hosted",
+        protocol: "openai_chat_completions",
+        base_url: process.argv[1],
+        api_key: process.argv[2],
+        models: [m],
+        model_tiers: { [m]: process.argv[4] },
+        supports: { stream: true, tools: false, vision: false, json: false },
+        context_window: 32768,
+        max_output_tokens: Number(process.argv[8]),
+        pricing_known: pricingKnown,
+        allow_auto: process.argv[9] === "true"
+      };
+      if (pricingKnown) {
+        obj.input_micro_usd_per_mtok = Number(process.argv[6]);
+        obj.output_micro_usd_per_mtok = Number(process.argv[7]);
+      }
+      process.stdout.write(JSON.stringify(obj));
+    ' "${SH_BASE}" "${SH_KEY}" "${SH_MODEL}" "${SH_TIER}" "${SH_PRICING_KNOWN}" "${SH_IN_PRICE}" "${SH_OUT_PRICE}" "${MAX_TOKENS}" "${AUTO_ALLOWED}")"
     code="$(curl -sS --noproxy '*' -o "${TMP_DIR}/sh.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
       --data "${PAYLOAD}" \
       "${BASE}/jev/api/v1/me/connections")"
-    [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建自部署连接失败 HTTP ${code}" >&2; exit 1; }
+    [[ "${code}" == 200 || "${code}" == 201 ]] || { echo "[real-verify] FAIL: 创建自部署连接失败 HTTP ${code} $(cat "${TMP_DIR}/sh.json")" >&2; exit 1; }
     SH_ID="$(node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const id=d.connection?.id||d.id; if(!id) process.exit(1); console.log(id);' <"${TMP_DIR}/sh.json")"
-    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${SH_ID}" "${JEV_REAL_SELF_HOSTED_MODEL}" "${MAX_TOKENS}")"
+    CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:process.argv[1]+"/"+process.argv[2],max_tokens:Number(process.argv[3]),stream:false,messages:[{role:"user",content:"Reply with OK only."}]}))' "${SH_ID}" "${SH_MODEL}" "${MAX_TOKENS}")"
     code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/sh.hdr" -o "${TMP_DIR}/sh-chat.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
       --data "${CHAT_PAYLOAD}" \
       "${BASE}/v1/chat/completions")"
-    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: 自部署推理失败 HTTP ${code}" >&2; exit 1; }
+    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: 自部署推理失败 HTTP ${code} $(cat "${TMP_DIR}/sh-chat.json")" >&2; exit 1; }
     SH_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/sh.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
     check_budget "${SH_REQ_ID}"
-    echo "[real-verify] 自部署端点验证通过（conn=${SH_ID}）"
+    echo "[real-verify] [Self-Hosted] 端点验证通过（conn=${SH_ID} model=${SH_MODEL}）"
   fi
 fi
 
 if [[ "${TARGET}" == "all" || "${TARGET}" == "jev" ]]; then
-  if [[ -z "${JEV_REAL_JEV_KEY:-}" ]]; then
-    echo "[real-verify] 跳过真实 Jev 验证：未设置 JEV_REAL_JEV_KEY（且服务端需启用 jev.mode=real 与 jev.send_content=true）"
+  if [[ "${JEV_EN}" != "1" || -z "${JEV_KEY}" ]]; then
+    echo "[real-verify] 跳过真实 Jev 验证：未启用或未设置 jev.api_key"
   else
-    echo "[real-verify] 发起受控 auto 请求检验真实 Jev 分类外发（max_tokens=${MAX_TOKENS}）..."
+    echo "[real-verify] [Jev] 发起受控 auto 请求检验真实 TypeSafe Jev 分类外发（max_tokens=${MAX_TOKENS}）..."
     CHAT_PAYLOAD="$(node -e 'process.stdout.write(JSON.stringify({model:"auto",max_tokens:Number(process.argv[1]),stream:false,messages:[{role:"user",content:"请用一句话解释什么是快速排序"}]}))' "${MAX_TOKENS}")"
     code="$(curl -sS --noproxy '*' -D "${TMP_DIR}/jev.hdr" -o "${TMP_DIR}/jev-chat.json" -w '%{http_code}' -X POST \
       -H @"${TMP_DIR}/auth.hdr" -H 'Content-Type: application/json' \
       --data "${CHAT_PAYLOAD}" \
       "${BASE}/v1/chat/completions")"
-    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: auto 推理失败 HTTP ${code}" >&2; exit 1; }
+    [[ "${code}" == 200 ]] || { echo "[real-verify] FAIL: auto 推理失败 HTTP ${code} $(cat "${TMP_DIR}/jev-chat.json")" >&2; exit 1; }
     JEV_REQ_ID="$(grep -i '^x-jev-request-id:' "${TMP_DIR}/jev.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    ROUTE_SRC="$(grep -i '^x-jev-route-source:' "${TMP_DIR}/jev.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    echo "[real-verify] [Jev] 响应头：source=${ROUTE_SRC} served=$(grep -i '^x-jev-served-model:' "${TMP_DIR}/jev.hdr" | head -n1 | cut -d' ' -f2- | tr -d '\r' || true)"
+    if [[ "${ROUTE_SRC}" != "jev" ]]; then
+      echo "[real-verify] FAIL: 期望 x-jev-route-source=jev，实际为 ${ROUTE_SRC}（可能 Jev Key 无效、网络超时回退了 static_fallback 或网关未加载 real 配置）" >&2
+      exit 1
+    fi
     check_budget "${JEV_REQ_ID}"
-    echo "[real-verify] 真实 Jev 路由验证响应头：$(grep -i '^x-jev-' "${TMP_DIR}/jev.hdr" | tr '\r\n' ' ')"
   fi
 fi
 
+if [[ -n "${RUN_DIR}" && -f "${RUN_DIR}/jev.db" ]]; then
+  VERIFY_OUT="$("${JEV_BIN}/jevctl" ledger verify -db "${RUN_DIR}/jev.db")"
+  echo "[real-verify] 账本校验：${VERIFY_OUT}"
+  echo "${VERIFY_OUT}" | grep -q 'drifts=0' || { echo "[real-verify] FAIL: 账本校验出现非零漂移：${VERIFY_OUT}" >&2; exit 1; }
+fi
+
 REAL_VERIFY_DONE=1
-echo "[real-verify] 完成。"
+echo "[real-verify] 全部已启用真实联调项验证通过（总计消耗 ${SPENT_MICROS}/${BUDGET_MICROS} micro-USD）！"
