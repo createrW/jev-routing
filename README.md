@@ -2,11 +2,13 @@
 
 # Jev Routing
 
-**可以在本机跑起来的企业 LLM 网关 MVP：自动发放的受限 Key、按人每日额度与分级审批、先预留后结算的账本、按意图分类的智能路由**
+**简体中文** · [English](README.en.md) · [Architecture & Resume Resources](resources.md)
 
-[![版本][badge-version]](CHANGELOG.md)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![运行方式][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](LICENSE)
+**多租户 BYOK 与企业级 LLM 智能路由、两阶段预留账本及可观测全栈网关**
 
-[快速开始](#快速开始) · [安装](#安装) · [用法](#用法) · [控制台截图](#控制台) · [从 v0.2 升级](#从-v02-升级) · [文档](#文档) · [已知限制](#已知限制) · [贡献](#贡献)
+[![版本][badge-version]](CHANGELOG.md)&nbsp;[![CI][badge-ci]](https://github.com/createrW/jev-routing/actions/workflows/ci.yml)&nbsp;[![Go][badge-go]](https://go.dev/)&nbsp;[![Node.js][badge-node]](https://nodejs.org/)&nbsp;[![Bifrost][badge-bifrost]](https://github.com/maximhq/bifrost)&nbsp;[![运行方式][badge-platform]](#环境要求)&nbsp;[![状态][badge-status]](#已知限制)&nbsp;[![许可证][badge-license]](LICENSE)
+
+[快速开始](#快速开始) · [架构](#架构) · [安装](#安装) · [用法](#用法) · [控制台截图](#控制台) · [评测与压测](#评测) · [简历与架构材料](resources.md) · [文档](#文档) · [已知限制](#已知限制)
 
 <table>
 <tr>
@@ -76,7 +78,16 @@
 - **可选 BYOK 模式（v0.4）**：所有已登录用户均可在控制台 `#/me/connections` 添加本人 Anthropic 官方 API Key（支持 `claude-sonnet-4-6` / `claude-opus-4-6`，禁止混用订阅会话凭证）或自部署 OpenAI 兼容端点，在 `#/me/playground` 显式选模或 `model: auto` 流式调用与双路径主动取消；凭据采用 AES-256-GCM + AAD 加密、列表仅展示掩码、同名模型跨用户严格隔离，未配置单价的连接显示“成本未知”而绝不填 `$0`。详见 [BYOK 架构与安全边界](docs/design/byok-architecture.md) 与 [交付总索引](docs/validation/final-delivery-index.md)。
 
 > [!IMPORTANT]
-> 本项目默认为本地单机部署：零凭据状态下使用内置 `mock` provider 与 `mock` Jev 验证工程行为；在此基础上，v0.4 已完成授权预算内的真实外部受控联调（Anthropic `claude-sonnet-4-6`/`claude-opus-4-6` + SSE、自部署 OpenAI 兼容端点与真实 `jev-1.14.0` 路由及 210 题分类消融），详见[真实外部联调报告](docs/validation/real-external-verification.md)与[已知限制](#已知限制)。
+> 本项目默认为本地单机部署：零凭据状态下使用内置 `mock` provider 与 `mock` Jev 验证工程行为；在此基础上，v0.4 已完成授权预算内的真实外部受控联调（Anthropic `claude-sonnet-4-6`/`claude-opus-4-6` + SSE、自部署 OpenAI 兼容端点与真实 `jev-1.14.0` 路由及 210 题分类消融），详见[真实外部联调报告](docs/validation/real-external-verification.md)与[已知限制](#已知限制)。如需完整英文文档与北美 Backend / Full-Stack 岗位对标材料，请查看 [`README.en.md`](README.en.md) 与 [`resources.md`](resources.md)。
+
+### v0.4 核心实测指标速览
+
+| 评估维度 | 实测结果（均可一键复现） | 证据文档 |
+|---|---|---|
+| **代码规模与测试基线** | `48,831` 行 Go + `8,126` 行原生 JS/MJS（合计 `57,672` 行），Go `-race` + 集成测试 + `103` 项前端单测 + Linux Docker CI 全绿 | [`docs/validation/final-delivery-index.md`](docs/validation/final-delivery-index.md) |
+| **BYOK 闭环工程压测** | `18` 个单元合计 `2,160` 笔闭环请求 + `360` 笔 `30 req/s` Open-Loop **100.0%** 协议终态成功；路由 `0.28–0.58 ms` p50；10 并发流取消 `in_flight=0, drifts=0` | [`docs/validation/engineering-benchmark.md`](docs/validation/engineering-benchmark.md) |
+| **真实 `jev-1.14.0` 210 题消融** | 锁定测试集（134 公共 / 140 完整）单标签分类准确率 **`22.4% → 81.3%`**（Macro-F1 `0.819`），任务正确率 **`79.1% → 88.1%`**，总成本较全量 `claude-opus-4-6` 节省 **`57.8%`** | [`docs/validation/algorithm-and-ablation-eval.md`](docs/validation/algorithm-and-ablation-eval.md) |
+| **真实外部 API 受控联调** | 实测 `claude-sonnet-4-6`（非流+SSE）、`claude-opus-4-6`、自部署 `deepseek-v4-1-flash-261017` 与 `jev-1.14.0` 双题 `auto` 分流，总耗 `$0.008972`，账本 `drifts=0` | [`docs/validation/real-external-verification.md`](docs/validation/real-external-verification.md) |
 
 ## 目录
 
@@ -664,6 +675,9 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 
 | 文档 | 内容 |
 |---|---|
+| [English README (`README.en.md`)](README.en.md) | Full English project walkthrough, screenshots, architecture & quick start |
+| [简历与架构弹药库 (`resources.md`)](resources.md) | 端到端系统图示、Verified Metrics、北美 Backend / Full-Stack JD 对标 Bullet（经五阶段审计）与 VO 深挖问答 |
+| [英文架构与评测详表 (`docs/en/`)](docs/en/architecture-and-byok.md) | English Architecture/BYOK Mermaid specs & [Benchmarks / Ablation Report](docs/en/benchmarks-and-eval.md) |
 | [文档索引 / v0.4 交付总索引](docs/validation/final-delivery-index.md) | BYOK 一键复现、压测、算法/消融评测、简历证据卡与交付总览 |
 | [真实外部联调实测报告](docs/validation/real-external-verification.md) | Anthropic Sonnet/Opus + SSE、自部署端点、真实 `jev-1.14.0` `auto` 分流与 `drifts=0` 实测 |
 | [BYOK 架构与时序（v0.4）](docs/design/byok-architecture.md) | 每用户 BYOK 隔离架构、SSRF 防护与 SSE 取消 Mermaid 图 |
@@ -742,11 +756,12 @@ v0.3 有不兼容的变更。升级前建议先用 `jevctl backup` 做一份备�
 
 <!-- 徽标与图片的引用定义。正文里按名字引用它们；图片路径都是相对仓库根目录的相对路径。 -->
 [badge-version]: https://img.shields.io/badge/%E7%89%88%E6%9C%AC-v0.4.0-blue
+[badge-ci]: https://github.com/createrW/jev-routing/actions/workflows/ci.yml/badge.svg
 [badge-go]: https://img.shields.io/badge/Go-1.27.4-00ADD8?logo=go&logoColor=white
 [badge-node]: https://img.shields.io/badge/Node.js-24.22.3-339933?logo=nodedotjs&logoColor=white
 [badge-bifrost]: https://img.shields.io/badge/Bifrost-v2.6.0-6E56CF
 [badge-platform]: https://img.shields.io/badge/%E8%BF%90%E8%A1%8C-Docker%20%7C%20macOS%20arm64-2496ED?logo=docker&logoColor=white
-[badge-status]: https://img.shields.io/badge/%E7%8A%B6%E6%80%81-%E6%9C%AC%E5%9C%B0%20MVP-orange
+[badge-status]: https://img.shields.io/badge/%E7%8A%B6%E6%80%81-%E5%B0%8F%E5%9E%8B%E7%94%9F%E4%BA%A7%E7%BA%A7%E5%B7%A5%E7%A8%8B-brightgreen
 [badge-license]: https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF%E8%AF%81-MIT-green
 
 [role-employee]: docs/img/role-employee.png "员工 Alice 登录后的首页：我的 AI"
