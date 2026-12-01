@@ -1,0 +1,18 @@
+# ==============================================================================
+# Upstash Redis 配置模板（分布式滑窗限流 + 已撤销 API Key 边缘拦截缓存）
+#
+# ⚠️ 请编辑私有副本：config/cloud/upstash.local.yaml
+#
+# 📋 获取步骤（无须 CLI 登录，控制台直接复制三项）：
+#   1. 访问 https://console.upstash.com（可用 GitHub 直接登录）；
+#   2. 点击 Create Database，选择 Free Tier，Region 推荐选 us-west-1（与 Supabase 对齐）；
+#   3. 进入数据库详情页的 REST API 与 Connect 卡片，复制以下三项：
+#      - UPSTASH_REDIS_REST_URL   -> rest_url（供 Cloudflare Workers HTTP 调用）
+#      - UPSTASH_REDIS_REST_TOKEN -> rest_token
+#      - Redis TLS Endpoint       -> redis_tls_url（rediss://...，供 Go 网关容器调用）
+# ==============================================================================
+
+region: "us-west-1"
+rest_url: ""                      # 必填：形如 "https://xxxx.upstash.io"
+rest_token: ""                    # 必填：Upstash REST API Token
+redis_tls_url: ""                 # 必填：形如 "rediss://default:<password>@xxxx.upstash.io:6379"

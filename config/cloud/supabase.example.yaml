@@ -1,0 +1,27 @@
+# ==============================================================================
+# Supabase PostgreSQL 配置模板（控制面 Drizzle ORM + 云端 Go 网关 pgx 共享账本）
+#
+# ⚠️ 请编辑私有副本：config/cloud/supabase.local.yaml
+#
+# 📋 获取步骤：
+#   1. 管理端可选登录 CLI（用于查看项目/推送迁移）：npx supabase@latest login
+#   2. 打开 https://supabase.com/dashboard -> New Project：
+#      - Organization 选免费层，Region 建议选离洛杉矶最近的 West US (us-west-1)；
+#      - 保存自动生成或自定义的数据库密码。
+#   3. ⚠️ IPv6 避坑必看：
+#      - 免费版 Direct Connection（db.<ref>.supabase.co:5432）仅支持 IPv6，常见容器或 IPv4 网络会报 Network is unreachable；
+#      - 请务必点击控制台右上角 "Connect" 按钮，切换到带 pooler.supabase.com 的连接串（支持 IPv4）：
+#        a) Session Pooler（端口 5432）：填到下方 session_pooler_url（供 Go 网关 pgxpool 与 drizzle-kit migrate 使用）
+#        b) Transaction Pooler（端口 6543）：填到下方 transaction_pooler_url（供 Cloudflare Workers 边缘函数使用）
+# ==============================================================================
+
+project_ref: ""                   # 必填：Project Settings -> General 里的 Reference ID
+region: "us-west-1"               # 建议与 Upstash Redis、Cloudflare 区域靠近
+
+# Session 模式（端口 5432，支持 prepared statements 与事务行锁，供 Go 容器与迁移使用）
+# 格式示例：postgresql://postgres.<ref>:<password>@aws-0-us-west-1.pooler.supabase.com:5432/postgres
+session_pooler_url: ""
+
+# Transaction 模式（端口 6543，短连接高并发，供 Cloudflare Workers + Drizzle 使用）
+# 格式示例：postgresql://postgres.<ref>:<password>@aws-0-us-west-1.pooler.supabase.com:6543/postgres
+transaction_pooler_url: ""

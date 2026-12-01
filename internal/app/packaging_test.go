@@ -115,7 +115,7 @@ func TestContainerHealthAndRestart(t *testing.T) {
 // TestDockerignoreExcludesRuntimeSecrets：镜像构建上下文必须排除运行态秘密、备份与本地会话导出，防止被 COPY . . 打入镜像层。
 func TestDockerignoreExcludesRuntimeSecrets(t *testing.T) {
 	di := readRepoFile(t, ".dockerignore")
-	for _, pat := range []string{"data", "secrets.env", "*secrets*", "*.bak", ".handoff", ".devenv", ".env", "config/*.local.yaml"} {
+	for _, pat := range []string{"data", "secrets.env", "*secrets*", "*.bak", ".handoff", ".devenv", ".env", "config/*.local.yaml", "config/cloud/*.local.yaml"} {
 		found := false
 		for _, line := range strings.Split(di, "\n") {
 			if strings.TrimSpace(line) == pat {

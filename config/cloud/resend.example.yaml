@@ -1,0 +1,18 @@
+# ==============================================================================
+# Resend 免费邮件配置模板（可选：Magic Link 无密码登录与预算超阈值告警）
+#
+# ⚠️ 请编辑私有副本：config/cloud/resend.local.yaml
+# 📌 说明：默认 enabled: false，不阻塞你先行本地联调与上线（有 GitHub OAuth 即可登录）；
+#          购买 Cloudflare 域名后再花 2 分钟开启即可。
+#
+# 📋 获取步骤：
+#   1. 访问 https://resend.com（GitHub 登录，免费层每月 3,000 封 / 每天 100 封）；
+#   2. API Keys -> Create API Key（权限选 Sending access）；
+#   3. Domains -> Add Domain 填写你的 Cloudflare 域名（或子域 mail.yourdomain.dev），
+#      点击 "Sign in to Cloudflare" 即可通过 Domain Connect 自动写入 SPF/DKIM 记录。
+# ==============================================================================
+
+enabled: false                    # 可选：未配置前保持 false
+api_key: ""                       # 若 enabled: true，填入 "re_..."
+from_email: "Jev Routing <noreply@example.com>"
+reply_to: ""                      # 可选

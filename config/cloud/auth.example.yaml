@@ -1,0 +1,26 @@
+# ==============================================================================
+# Better Auth 身份认证与 GitHub OAuth 配置模板
+#
+# ⚠️ 请编辑私有副本：config/cloud/auth.local.yaml
+#
+# 📋 获取步骤：
+#   1. better_auth_secret 会由 `./scripts/dev/check-cloud-configs.sh --init` 自动用随机强密钥填好。
+#   2. 访问 https://github.com/settings/developers -> OAuth Apps -> New OAuth App：
+#      - Application name: Jev Routing Console
+#      - Homepage URL:     http://localhost:3000（上线后可新建一个生产 App 改成 https://<app_host>）
+#      - Callback URL:     http://localhost:3000/api/auth/callback/github（线上为 https://<app_host>/api/auth/callback/github）
+#   3. 创建后复制 Client ID 与 Generate a new client secret 填入下方：
+# ==============================================================================
+
+better_auth_secret: ""            # 自动生成（32 字节 Base64 会话签名密钥，严禁公开）
+app_base_url: "http://localhost:3000"
+
+github_oauth:
+  enabled: true
+  client_id: ""                   # 必填：GitHub OAuth App Client ID
+  client_secret: ""               # 必填：GitHub OAuth App Client Secret
+
+google_oauth:
+  enabled: false                  # 可选：若后续补 Google 登录再设为 true
+  client_id: ""
+  client_secret: ""

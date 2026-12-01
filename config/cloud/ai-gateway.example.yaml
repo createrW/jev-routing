@@ -1,0 +1,29 @@
+# ==============================================================================
+# 云端 Go 网关核心配置模板（主加密密钥 + TypeSafe Jev + 公网访客防刷沙盒 + 支付占位）
+#
+# ⚠️ 请编辑私有副本：config/cloud/ai-gateway.local.yaml
+#
+# 📋 获取步骤：
+#   1. byok_master_key 会由 `./scripts/dev/check-cloud-configs.sh --init` 自动随机生成，
+#      用于云端 Supabase Postgres 中 AES-256-GCM 加密存储用户的上游 BYOK API Key。
+#   2. jev.api_key 可直接复用你上一轮已在 https://console.typesafe.ai/keys 申请的密钥；
+#      （注意：用户登录后在网页使用本人自填的 Anthropic / 自部署 Key 推理，费用由用户各自 Key 承担）。
+#   3. public_demo.mode 保持 "replay"（免登录访客演练走真实录制轨迹零账单重放，防公网爬虫刷爆额度）。
+# ==============================================================================
+
+byok_master_key: ""               # 自动生成（32 字节 Hex 主加密密钥，切换环境后切勿随意改动）
+
+jev:
+  enabled: true
+  api_key: ""                     # 必填：TypeSafe Jev API Key（来自 console.typesafe.ai/keys）
+  base_url: "https://api.typesafe.ai"
+  model: "jev-1.14.0"
+
+public_demo:
+  mode: "replay"                  # replay（推荐防刷）| sandbox_limited（严格限额）
+  daily_sandbox_cap_usd: 0.05     # 即便未来放开沙盒体验，全站公网访客每日硬顶不超过 $0.05
+
+payment_qr:
+  enabled: false                  # 可选：后续放 Pro 托管套餐收款二维码时改为 true
+  label: "Buy Me a Coffee / Pro Quota"
+  image_url: ""                   # 如 "/assets/qr-placeholder.png"

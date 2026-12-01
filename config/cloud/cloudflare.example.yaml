@@ -1,0 +1,35 @@
+# ==============================================================================
+# Cloudflare 平台配置模板（Workers 控制面 + Containers Go 网关 + R2 + 域名）
+#
+# ⚠️ 不要直接在此模板填真实信息！请使用已为你生成的私有副本：
+#   config/cloud/cloudflare.local.yaml（已自动加入 .gitignore / .dockerignore）
+#
+# 📋 获取步骤（优先走本地 CLI 登录，无需手写 Token）：
+#   1. 用 @usc.edu 邮箱注册/登录 https://dash.cloudflare.com：
+#      - 在 Account Settings / Billing 将主账单邮箱（Primary Billing Email）设为 @usc.edu；
+#      - 绑定信用卡用于防滥用核验后，前往 Workers & Pages Plans 开通 Workers Paid；
+#      - Cloudflare for Students 会自动把 $5/月基础月费减免 12 个月（到期自动退回免费层）。
+#   2. 本地终端运行 CLI 浏览器授权登录：
+#        npx wrangler@latest login
+#        npx wrangler@latest whoami   # 复制输出里的 Account ID 填到下面 account_id
+#   3. 创建 R2 存储桶（用于归档评测基准与对账导出）：
+#        npx wrangler@latest r2 bucket create jev-routing-artifacts
+# ==============================================================================
+
+auth_mode: "wrangler_cli"         # 本地部署走 wrangler CLI OAuth，无需手写全局 API Key
+account_id: ""                    # 必填：由 `npx wrangler@latest whoami` 获取的 32 位 Account ID
+
+domain:
+  root: ""                        # 可选（如 "yourdomain.dev"）；暂未买域名时可先留空用 *.workers.dev
+  app_host: ""                    # 例："jev.yourdomain.dev"（TanStack Start 控制面）
+  api_host: ""                    # 例："api.yourdomain.dev"（Go jevgw 推理数据面）
+
+r2:
+  bucket_name: "jev-routing-artifacts"
+  # 以下两项仅当 Go 容器需要 S3 协议直传快照时填写（可在 Cloudflare R2 -> Manage R2 API Tokens 生成）
+  s3_access_key_id: ""
+  s3_secret_access_key: ""
+
+ci_deploy:
+  # 可选：仅未来开通 GitHub Actions 自动部署到 Cloudflare 时填写
+  api_token: ""
