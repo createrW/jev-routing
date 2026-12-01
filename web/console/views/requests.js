@@ -2,11 +2,12 @@
 // 按 request id（响应头 x-jev-request-id）、决策与结算状态筛选；手动刷新，不自动轮询。
 // 路由来源只对开发人员与平台管理员返回（KTD10）：没有该字段时不显示这一列。
 import { h } from "../dom.js";
-import { datetime, duration, label, settlement, shortId, tzNote, usd } from "../format.js";
+import { costText, datetime, duration, label, settlement, shortId, tzNote } from "../format.js";
 import { badge, empty, field, page, pager, table, withStates } from "./common.js";
 
 export function requestRow(t) {
   const s = settlement(t.settlement_state);
+  const costUnknown = Boolean(t.cost_unknown);
   return {
     id: t.jev_request_id,
     receivedAt: datetime(t.received_at),
@@ -14,10 +15,12 @@ export function requestRow(t) {
     route: t.route_source ? label("routeSource", t.route_source) : null,
     target: t.target_model || "—",
     served: t.served_model || "—",
+    connectionId: t.connection_id || null,
     decision: t.decision === "rejected" ? "已拒绝：" + (t.reject_code || "—") : label("decision", t.decision),
     explanation: t.explanation ? t.explanation.title : "",
     latency: duration(t.latency_ms),
-    cost: usd(t.cost_micros),
+    cost: costText(t.cost_micros, costUnknown),
+    costUnknown,
     settlement: t.decision === "rejected" ? { text: "未准入", tone: "muted" } : s,
   };
 }

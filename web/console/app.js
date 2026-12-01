@@ -7,11 +7,13 @@ import * as adminKeys from "./views/admin-keys.js";
 import * as anomalies from "./views/anomalies.js";
 import * as approvals from "./views/approvals.js";
 import * as audit from "./views/audit.js";
+import * as connections from "./views/connections.js";
 import * as costs from "./views/costs.js";
 import * as devOverview from "./views/dev-overview.js";
 import * as login from "./views/login.js";
 import * as myAI from "./views/my-ai.js";
 import * as myRequests from "./views/my-requests.js";
+import * as playground from "./views/playground.js";
 import * as reconciliation from "./views/reconciliation.js";
 import * as requestDetail from "./views/request-detail.js";
 import * as requests from "./views/requests.js";
@@ -47,6 +49,8 @@ const VIEWS = {
   me: myAI,
   "me/requests": myRequests,
   "me/calls": requests,
+  "me/connections": connections,
+  "me/playground": playground,
   assistant: support,
   approvals,
   "team-usage": teamUsage,
@@ -70,12 +74,13 @@ export function requestsTitle(me) {
   return { team_lead: "本团队请求", dept_head: "本部门请求" }[me.role] || "请求追踪";
 }
 
-// navFor 由 /me 生成导航分组（纯函数）：角色页面在前，个人页面在后。
+// navFor 由 /me 生成导航分组（纯函数）：角色页面在前，个人页面居中，BYOK 路由在后（有能力集合时显示）。
 export function navFor(me) {
   const caps = new Set((me && me.capabilities) || []);
   const work = ROLE_PAGES.filter(([cap]) => caps.has(cap)).map(([, route, title]) => [route, route === "requests" ? requestsTitle(me) : title]);
   const mine = caps.has("personal") ? PERSONAL.map(([route, title]) => [route, title]) : [];
-  return { work, mine };
+  const byok = (me && me.capabilities && me.capabilities.length > 0) ? [["me/connections", "模型连接"], ["me/playground", "在线调用"]] : [];
+  return { work, mine, byok };
 }
 
 // homeFor 返回首页：角色页面的第一项；只有个人页面时为“我的 AI”；未登录为登录页；
@@ -143,8 +148,13 @@ function renderChrome(current) {
     return;
   }
   const groups = navFor(me);
-  replace(nav, navList(groups.work, current, "工作"), groups.work.length && groups.mine.length ? h("span", { class: "nav-sep", "aria-hidden": "true" }) : null,
-    navList(groups.mine, current, "我的"));
+  const hasBeforeByok = groups.work.length || groups.mine.length;
+  replace(nav,
+    navList(groups.work, current, "工作"),
+    groups.work.length && groups.mine.length ? h("span", { class: "nav-sep", "aria-hidden": "true" }) : null,
+    navList(groups.mine, current, "我的"),
+    hasBeforeByok && groups.byok.length ? h("span", { class: "nav-sep", "aria-hidden": "true" }) : null,
+    navList(groups.byok, current, "BYOK 路由"));
   const logout = h("button", { type: "button", class: "link" }, "退出");
   logout.addEventListener("click", () => {
     clearToken();

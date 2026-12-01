@@ -15,6 +15,13 @@ export function usd(micros) {
   return (neg ? "-$" : "$") + whole.toString() + "." + frac;
 }
 
+// costText 格式化请求或尝试的费用：未知单价时明确返回“成本未知”，绝不把缺失价格显示成 $0.00。
+export function costText(micros, costUnknown, unknownLabel = "成本未知") {
+  if (costUnknown) return unknownLabel;
+  if (micros === null || micros === undefined || Number.isNaN(Number(micros))) return "—";
+  return usd(micros);
+}
+
 // usdBrief 用于额度与用量这类“看个大概”的金额：不少于 1 美分时四舍五入到分；
 // 不足 1 美分的非零金额保留原精度（例如在途冻结 $0.000414 不能显示成 $0.00）。费用与对账页面仍用 usd()。
 export function usdBrief(micros) {
@@ -122,7 +129,10 @@ const LABELS = {
   approvalKind: { quota_increase: "提额", new_key: "新 Key" },
   level: { 1: "团队负责人", 2: "部门负责人", 3: "企业管理层" },
   grant: { issuing: "签发中", active: "有效", revoked: "已撤销", expired: "已过期" },
-  grantKind: { default: "默认 Key", applied: "申请所得" },
+  grantKind: { default: "默认 Key", applied: "申请所得", byok: "BYOK 绑定" },
+  connectionKind: { anthropic: "Anthropic 官方", self_hosted: "自部署" },
+  connectionStatus: { active: "已启用", disabled: "已停用" },
+  protocol: { anthropic_messages: "Anthropic Messages", openai_chat_completions: "OpenAI Chat Completions" },
   escalation: { pending: "待转交", handed_off: "已转交" },
   decision: { admitted: "已准入", rejected: "已拒绝" },
   routeSource: { jev: "Jev 分类", static: "静态规则", static_fallback: "静态规则（Jev 回退）", fixed: "固定策略", explicit: "显式指定模型" },
@@ -165,6 +175,8 @@ export function settlement(state) {
       return { text: "临时结算（估算）", tone: "warn", estimated: true, hint: "按已交付估算加尾部余量计费，等待迟到 usage 或运维处理" };
     case "reconciled":
       return { text: "已对账", tone: "ok", estimated: false, hint: "对账后的最终金额" };
+    case "cancelled":
+      return { text: "已取消", tone: "muted", estimated: false, hint: "请求已被用户取消" };
     default:
       return { text: label("x", state), tone: "muted", estimated: false, hint: "" };
   }
