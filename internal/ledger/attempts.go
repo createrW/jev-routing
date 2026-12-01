@@ -17,6 +17,7 @@ type AttemptStart struct {
 	ReservationID string
 	AttemptNo     int
 	Model         string
+	ConnectionID  string
 }
 
 // RegisterAttempt 在真正发出请求之前持久化 attempt 行（含 dispatched_at，KTD3）：
@@ -44,8 +45,8 @@ func (l *Ledger) RegisterAttempt(ctx context.Context, a AttemptStart) error {
 		case !errors.Is(err, sql.ErrNoRows):
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO attempts (reservation_id, attempt_no, model, dispatched_at, usage_state) VALUES (?, ?, ?, ?, 'pending')`,
-			a.ReservationID, a.AttemptNo, a.Model, store.Millis(l.now()))
+		_, err = tx.ExecContext(ctx, `INSERT INTO attempts (reservation_id, attempt_no, model, connection_id, dispatched_at, usage_state) VALUES (?, ?, ?, ?, ?, 'pending')`,
+			a.ReservationID, a.AttemptNo, a.Model, nullStr(a.ConnectionID), store.Millis(l.now()))
 		return err
 	})
 }

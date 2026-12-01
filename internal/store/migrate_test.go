@@ -50,7 +50,8 @@ func TestFreshDatabaseAppliesEmbeddedMigrationsAndRerunIsNoop(t *testing.T) {
 		t.Fatalf("schema version %d, want %d", v, all[len(all)-1].Version)
 	}
 	for _, table := range []string{"departments", "principals", "applications", "approvals", "grants", "outbox", "budget_accounts",
-		"reservations", "attempts", "ledger_entries", "request_traces", "reconciliation_items", "idempotency_keys", "audit_log"} {
+		"reservations", "attempts", "ledger_entries", "request_traces", "reconciliation_items", "idempotency_keys", "audit_log",
+		"user_connections", "gateway_token_revocations", "issued_gateway_tokens"} {
 		if !tableExists(t, s.W, table) {
 			t.Errorf("table %s missing", table)
 		}

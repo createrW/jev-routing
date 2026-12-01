@@ -6,7 +6,8 @@
 #   docker compose down                       停止；加 -v 同时删除数据卷
 #
 # 启动后：推理接口 http://127.0.0.1:8080/v1/chat/completions，控制台 http://127.0.0.1:8080/jev/
-name: jev-routing
+# 支持通过 JEV_COMPOSE_PROJECT 隔离多实例与测试项目名。
+name: ${JEV_COMPOSE_PROJECT:-jev-routing}
 
 services:
   jevgw:

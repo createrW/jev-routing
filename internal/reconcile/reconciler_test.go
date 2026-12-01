@@ -523,3 +523,53 @@ func TestManualRunDoesNotWaitForARunningOne(t *testing.T) {
 		t.Fatalf("last run = %+v", last)
 	}
 }
+
+// 首批 held 全是活跃长流时，周期 sweep 仍必须向后翻页清扫后面的孤儿 held 预留。
+func TestSweepSkipsActiveStreamAndStillSweepsLaterHeld(t *testing.T) {
+	e := newEnv(t)
+	e.r.cfg.BatchSize = 2
+	e.admit("a1")
+	e.admit("a2")
+	e.alive["a1"] = true
+	e.alive["a2"] = true
+	e.clock.Add(time.Second)
+	e.admit("orphan")
+	e.clock.Add(e.r.cfg.SweepThreshold + time.Second)
+	rep := e.run()
+	if rep.SweptReleased != 1 {
+		t.Fatalf("expected orphan held reservation to be swept past active batch, got %+v", rep)
+	}
+	if s, _ := e.state("orphan"); s != ledger.StateReleased {
+		t.Fatalf("orphan state = %s, want released", s)
+	}
+	if s, _ := e.state("a1"); s != ledger.StateHeld {
+		t.Fatalf("active a1 must remain held, got %s", s)
+	}
+}
+
+// 超出一批的 provisional 积压通过轮转公平推进，后面的项不会永久饿死。
+func TestProvisionalBacklogRotatesWithoutStarvingLaterItems(t *testing.T) {
+	e := newEnv(t)
+	e.r.cfg.BatchSize = 2
+	for _, id := range []string{"p1", "p2", "p3"} {
+		e.disconnected(id)
+	}
+	e.clock.Add(grace + time.Second)
+	// 第一轮处理 p1, p2 -> provisional；第二轮处理新的 p3 -> provisional。
+	e.run()
+	e.run()
+	// 此时三项均在 provisional，且均未到日志。只给 p3 补上日志。
+	e.logs.add("p3", row("p3", nil))
+	// 最多两轮轮转，BatchSize=2 下 p3 一定能被轮到并结算！
+	resolved := 0
+	for i := 0; i < 2; i++ {
+		e.clock.Add(time.Second)
+		resolved += e.run().Resolved
+	}
+	if resolved != 1 {
+		t.Fatalf("expected p3 in provisional backlog to rotate and resolve, got resolved=%d", resolved)
+	}
+	if s, _ := e.state("p3"); s != ledger.StateReconciled {
+		t.Fatalf("p3 state = %s, want reconciled", s)
+	}
+}

@@ -26,7 +26,7 @@ sock="$COLIMA_HOME/$PROFILE/docker.sock"
 # compose 与 buildx 是 docker 命令行的插件，按配置目录查找。隔离的配置目录里没有它们：
 # 链接到本机已经安装的同一批程序（只读使用，不改动主目录里的配置）。
 for plugin in docker-compose docker-buildx; do
-  [[ -e "$DOCKER_CONFIG/cli-plugins/$plugin" ]] && continue
+  [[ -e "$DOCKER_CONFIG/cli-plugins/$plugin" || -L "$DOCKER_CONFIG/cli-plugins/$plugin" ]] && continue
   for dir in "$real_home/.docker/cli-plugins" /opt/homebrew/lib/docker/cli-plugins /usr/local/lib/docker/cli-plugins /usr/libexec/docker/cli-plugins; do
     if [[ -x "$dir/$plugin" ]]; then
       ln -s "$dir/$plugin" "$DOCKER_CONFIG/cli-plugins/$plugin"

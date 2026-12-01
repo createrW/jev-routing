@@ -1,19 +1,30 @@
-# 构建上下文只需要源码、配置与脚本；本机环境、运行时数据和开发流程文件都不进镜像。
+# 构建上下文只需要源码、配置与脚本；本机环境、运行时数据、秘密、备份和开发流程文件都不进镜像。
 .git
 .devenv
 .claude
+.agents
+.handoff
 .spec-first
 .impeccable
 bin
+data
+/data
 eval/out
 *.db
 *.db-shm
 *.db-wal
+*.bak
+*.bak.*
 *.log
+*secrets*
+secrets.env
 .env
 .env.*
 config/jev.yaml
+2026-*.txt
+AGENTS.md
+CLAUDE.md
 
 # 与 .gitignore 相同：本机构建出的 Bifrost 控制台不进镜像，只保留占位文件。
 internal/bifrostui/ui/*
-!internal/bifrostui/ui/PLACEHOLDER.md
+!/internal/bifrostui/ui/PLACEHOLDER.md

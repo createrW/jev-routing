@@ -68,9 +68,9 @@ func TestActualCostRoundsOnlyOnce(t *testing.T) {
 }
 
 func TestReserveMicrosCoversFallbackInputsAndTails(t *testing.T) {
-	strong := AttemptBound{Price: Price{5_000_000, 20_000_000}, MaxOutputTokens: 1000}
-	std := AttemptBound{Price: Price{1_000_000, 4_000_000}, MaxOutputTokens: 1000}
-	cheap := AttemptBound{Price: Price{100_000, 400_000}, MaxOutputTokens: 1000}
+	strong := AttemptBound{Price: Price{InputMicroUSDPerMTok: 5_000_000, OutputMicroUSDPerMTok: 20_000_000}, MaxOutputTokens: 1000}
+	std := AttemptBound{Price: Price{InputMicroUSDPerMTok: 1_000_000, OutputMicroUSDPerMTok: 4_000_000}, MaxOutputTokens: 1000}
+	cheap := AttemptBound{Price: Price{InputMicroUSDPerMTok: 100_000, OutputMicroUSDPerMTok: 400_000}, MaxOutputTokens: 1000}
 
 	// 单个 attempt：W = 最坏成本
 	if got, want := ReserveMicros(2000, []AttemptBound{cheap}, 512), WorstCaseMicros(cheap.Price, 2000, 1000); got != want {
@@ -82,7 +82,7 @@ func TestReserveMicrosCoversFallbackInputsAndTails(t *testing.T) {
 	}
 	// 尾部额度不超过该 attempt 的输出上限：
 	// 最坏 10×1e6 + 100×4e6 = 4.1e8 pico；第二个 attempt 输入 1e7；尾部 min(512,100)×4e6 = 4e8 → 8.2e8 pico
-	small := AttemptBound{Price: Price{1_000_000, 4_000_000}, MaxOutputTokens: 100}
+	small := AttemptBound{Price: Price{InputMicroUSDPerMTok: 1_000_000, OutputMicroUSDPerMTok: 4_000_000}, MaxOutputTokens: 100}
 	if got := ReserveMicros(10, []AttemptBound{small, small}, 512); got != 820 {
 		t.Errorf("tail capped by max output: W = %d, want 820", got)
 	}

@@ -141,7 +141,8 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, p store.Prin
 	if rec.status == 0 {
 		rec.status = http.StatusOK
 	}
-	if rec.status >= 500 {
+	// 5xx、429（限流）与 408（超时）均为临时性失败：释放幂等记录，允许客户端携带原 key 安全重试。
+	if rec.status >= 500 || rec.status == http.StatusTooManyRequests || rec.status == http.StatusRequestTimeout {
 		release()
 	} else if err := writeBack(`UPDATE idempotency_keys SET state = 'done', response_status = ?, response_body = ?, updated_at = ?
 		WHERE principal_id = ? AND route = ? AND idem_key = ?`, rec.status, rec.body.Bytes(), store.Millis(s.d.Now()), p.ID, route, key); err != nil {

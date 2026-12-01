@@ -24,7 +24,7 @@ type DBStats struct {
 }
 
 // statTables 是看板展示行数的主要表。
-var statTables = []string{"principals", "teams", "grants", "budget_accounts", "reservations", "attempts", "ledger_entries", "request_traces",
+var statTables = []string{"principals", "teams", "grants", "user_connections", "budget_accounts", "reservations", "attempts", "ledger_entries", "request_traces",
 	"approval_requests", "quota_overrides", "outbox", "reconciliation_items", "audit_log", "support_threads", "support_messages", "support_escalations"}
 
 // Stats 读取数据库文件大小、日志模式、页数、迁移版本与主要表的行数（只读）。

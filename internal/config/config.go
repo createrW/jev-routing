@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/netip"
 	"net/url"
 	"os"
 	"regexp"
@@ -76,8 +77,16 @@ type Config struct {
 	Router       Router       `yaml:"router"`
 	Jev          Jev          `yaml:"jev"`
 	Reconcile    Reconcile    `yaml:"reconcile"`
+	Security     Security     `yaml:"security"`
 
 	location *time.Location
+}
+
+// Security 是网络安全出口配置。
+type Security struct {
+	// AllowedPrivateCIDRs 是管理员允许 BYOK 自部署连接访问的私有网段或回环地址白名单；
+	// 仅由管理员配置控制，普通用户无法绕过，云元数据与链路本地段永久禁止。
+	AllowedPrivateCIDRs []string `yaml:"allowed_private_cidrs"`
 }
 
 // Org 是企业级设置。
@@ -193,6 +202,7 @@ type Jev struct {
 	SendContent               bool              `yaml:"send_content"`
 	HostAllowlist             []string          `yaml:"host_allowlist"`
 	ComplexityStrongThreshold int               `yaml:"complexity_strong_threshold"`
+	DisableComplexityUpgrade  bool              `yaml:"disable_complexity_upgrade"`
 	InputMicroUSDPerMTok      int64             `yaml:"input_micro_usd_per_mtok"`
 	TaskTierMap               map[string]string `yaml:"task_tier_map"`
 	Breaker                   Breaker           `yaml:"breaker"`
@@ -585,6 +595,17 @@ func (c *Config) Validate() error {
 	bounded("reconcile.sweep_interval", rc.SweepInterval, time.Hour)
 	if rc.TailAllowanceTokens < 0 || rc.TailAllowanceTokens > 1_000_000 {
 		add("reconcile.tail_allowance_tokens must be within [0,1000000]")
+	}
+	for i, raw := range c.Security.AllowedPrivateCIDRs {
+		pfx, err := netip.ParsePrefix(strings.TrimSpace(raw))
+		if err != nil {
+			add("security.allowed_private_cidrs[%d] (%q): invalid CIDR: %v", i, raw, err)
+			continue
+		}
+		addr := pfx.Addr().Unmap()
+		if addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() {
+			add("security.allowed_private_cidrs[%d] (%q): link-local/multicast/unspecified ranges are permanently forbidden", i, raw)
+		}
 	}
 	return errors.Join(errs...)
 }

@@ -112,6 +112,23 @@ func TestContainerHealthAndRestart(t *testing.T) {
 	}
 }
 
+// TestDockerignoreExcludesRuntimeSecrets：镜像构建上下文必须排除运行态秘密、备份与本地会话导出，防止被 COPY . . 打入镜像层。
+func TestDockerignoreExcludesRuntimeSecrets(t *testing.T) {
+	di := readRepoFile(t, ".dockerignore")
+	for _, pat := range []string{"data", "secrets.env", "*secrets*", "*.bak", ".handoff", ".devenv", ".env"} {
+		found := false
+		for _, line := range strings.Split(di, "\n") {
+			if strings.TrimSpace(line) == pat {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf(".dockerignore must exclude %q to avoid packaging runtime secrets", pat)
+		}
+	}
+}
+
 // TestScriptsDoNotHideFailures：macOS 自带的 bash 3.2 在设置了 EXIT trap 时，set -u 触发的“unbound variable”
 // 会让脚本以 0 退出（trap 里的 $? 也是 0），失败的验收会被当成通过。因此：
 //  1. 带 EXIT trap 的脚本必须有完成标记（最后一步置 1，trap 没看到就以非零退出）；

@@ -16,7 +16,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
-PROJECT="jev-routing-e2e"
+PROJECT="${JEV_COMPOSE_PROJECT:-jev-routing-e2e-$$}"
 export JEV_PORT="${JEV_DOCKER_E2E_PORT:-18580}"
 # 用单独的镜像标签，不覆盖日常使用的 jev-routing:dev。
 export JEV_VERSION="${JEV_VERSION:-e2e}"

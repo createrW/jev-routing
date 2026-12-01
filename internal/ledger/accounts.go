@@ -45,7 +45,7 @@ func scanAccount(row interface{ Scan(...any) error }) (AccountBalance, error) {
 
 const accountCols = `id, limit_micros, held_micros, settled_micros, excess_micros`
 
-// loadPathAccounts 返回准入路径上的账户：grant 账户必须存在；部门账户存在时一并纳入（L1 不创建部门账户）。
+// loadPathAccounts 返回准入路径上的账户：grant 账户必须存在；部门账户存在时一并纳入（无部门或未设上限时不纳入）。
 func loadPathAccounts(ctx context.Context, tx *sql.Tx, grantID, deptID string) ([]AccountBalance, error) {
 	g, err := scanAccount(tx.QueryRowContext(ctx, `SELECT `+accountCols+` FROM budget_accounts WHERE id = ?`, GrantAccountID(grantID)))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -55,6 +55,9 @@ func loadPathAccounts(ctx context.Context, tx *sql.Tx, grantID, deptID string) (
 		return nil, err
 	}
 	out := []AccountBalance{g}
+	if deptID == "" {
+		return out, nil
+	}
 	d, err := scanAccount(tx.QueryRowContext(ctx, `SELECT `+accountCols+` FROM budget_accounts WHERE id = ?`, DepartmentAccountID(deptID)))
 	switch {
 	case err == nil:

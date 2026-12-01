@@ -46,26 +46,35 @@ func (r *Robot) Reveal(ctx context.Context, grantID, principalID string) (string
 	}
 	if ok, wait := r.reveals.Allow(principalID); !ok {
 		if first, _ := r.revealDenials.Allow(principalID); first {
-			r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "rate limited; further refusals within a minute are not recorded")
+			if err := r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "rate limited; further refusals within a minute are not recorded"); err != nil {
+				r.warn("audit grant.reveal denied %s: %v", grantID, err)
+			}
 		}
 		return "", &RevealLimitedError{RetryAfter: wait}
 	}
 	if status != "active" || !r.now().Before(store.FromMillis(expiresAt)) {
-		r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "grant is not active")
+		if err := r.revealAudit(ctx, grantID, principalID, store.AuditDenied, "grant is not active"); err != nil {
+			r.warn("audit grant.reveal denied %s: %v", grantID, err)
+		}
 		return "", ErrGrantNotActive
 	}
 	value, err := r.readAndVerify(ctx, vkID, hash)
 	if err != nil {
-		r.revealAudit(ctx, grantID, principalID, store.AuditFailed, "key read failed")
+		if aerr := r.revealAudit(ctx, grantID, principalID, store.AuditFailed, "key read failed"); aerr != nil {
+			r.warn("audit grant.reveal failed %s: %v", grantID, aerr)
+		}
 		return "", err
 	}
-	r.revealAudit(ctx, grantID, principalID, store.AuditOK, "")
+	// 敏感操作审计 fail-closed：无法记录审计时拒绝返回明文 Key。
+	if err := r.revealAudit(ctx, grantID, principalID, store.AuditOK, ""); err != nil {
+		return "", fmt.Errorf("audit reveal %s: %w", grantID, err)
+	}
 	return value, nil
 }
 
-func (r *Robot) revealAudit(ctx context.Context, grantID, principalID, result, reason string) {
+func (r *Robot) revealAudit(ctx context.Context, grantID, principalID, result, reason string) error {
 	// 审计不受调用方取消的影响：客户端断开时也要留下“看过”的记录。
-	r.audit(context.WithoutCancel(ctx), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal",
+	return r.auditErr(context.WithoutCancel(ctx), store.AuditEntry{ActorKind: store.ActorPrincipal, ActorID: principalID, Action: "grant.reveal",
 		ObjectType: "grant", ObjectID: grantID, Result: result, Reason: reason})
 }
 

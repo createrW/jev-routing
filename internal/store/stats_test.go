@@ -41,7 +41,7 @@ func TestTrafficAndDatabaseStats(t *testing.T) {
 		t.Fatalf("empty window = %+v err %v", empty, err)
 	}
 	st, err := s.Stats(ctx)
-	if err != nil || st.SchemaVersion != 5 || st.JournalMode != "wal" || st.Rows["request_traces"] != 22 || st.FileBytes <= 0 || st.PageCount <= 0 {
+	if err != nil || st.SchemaVersion != 6 || st.JournalMode != "wal" || st.Rows["request_traces"] != 22 || st.FileBytes <= 0 || st.PageCount <= 0 {
 		t.Fatalf("db stats = %+v err %v", st, err)
 	}
 }

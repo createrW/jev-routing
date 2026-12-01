@@ -1,10 +1,12 @@
 package ledger
 
 import (
+	"database/sql"
 	"errors"
 	"sync"
 	"testing"
 
+	"jevrouting/internal/pricing"
 	"jevrouting/internal/store"
 )
 
@@ -359,4 +361,64 @@ func TestAdjustmentAmountIsBounded(t *testing.T) {
 	if n := f.count(`SELECT count(*) FROM ledger_entries`); n != 0 {
 		t.Fatalf("entries written: %d", n)
 	}
+}
+
+// 迟到 usage 与同单其他 attempt 按整单统一 AllocateRounded 取整，不因逐个取整产生 1 micro-USD 偏差。
+func TestLateUsageAllocatesRoundedOnceAcrossAttempts(t *testing.T) {
+	f := newFixture(t, 1_000_000)
+	// cheapPrice: input=100_000/Mtok, output=400_000/Mtok; 1 input=0.1 pico-micro, 1 output=0.4 pico-micro
+	// 1 input + 1 output = 0.5 micro-USD (500_000 pico)。
+	// 若两 attempt 均 1 input + 1 output，精确合计 1.0 micro-USD；但若是 1.4 + 1.4 = 2.8 -> 整单取整应为 3（而非 1+1=2）。
+	// 取 input=14, output=0 -> 1.4 micro-USD/attempt!
+	c := Candidate{Model: "mockllm/cheap-mini", Tier: "cheap", ReserveMicros: 2000, Chain: []ChainAttempt{
+		{Model: "mockllm/cheap-mini", Price: cheapPrice, MaxOutputTokens: 1000},
+		{Model: "mockllm/cheap-mini", Price: cheapPrice, MaxOutputTokens: 1000}}}
+	if _, err := f.l.Admit(f.ctx, AdmitRequest{ReservationID: "r1", GrantID: f.grantID, Candidates: []Candidate{c}, DesiredTier: "cheap",
+		PromptTokensEst: 14, MaxOutputTokens: 1000, TailAllowanceTokens: 512}); err != nil {
+		t.Fatal(err)
+	}
+	f.register("r1", 0, "mockllm/cheap-mini")
+	f.register("r1", 1, "mockllm/cheap-mini")
+	// a0 明确上报 14 input + 0 output (1.4µ$ -> 1µ$)，a1 断连未知。
+	f.finalize("r1", reported(0, 14, 0), ambiguous(1, i64(0), "timeout"))
+	if _, err := f.l.ProvisionalSettle(f.ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	// a1 迟到上报 14 input + 0 output (1.4µ$)：整单精确合计 2.8µ$ -> 四舍五入为 3µ$。
+	res, err := f.l.ResolveAttempt(f.ctx, ResolveRequest{ReservationID: "r1", AttemptNo: 1, PromptTokens: 14, CompletionTokens: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.State != StateReconciled || res.SettledMicros != 3 {
+		t.Fatalf("late usage rounding = %+v, want settled=3 (rounded once across attempts)", res)
+	}
+	f.verifyClean()
+}
+
+// 未知单价的模型结算时 cost_micros 保持 NULL 且 pricing_known=0（不填 0 假装免费），账本仍保持零漂移。
+func TestUnpricedAttemptKeepsNullCostAndZeroDrift(t *testing.T) {
+	f := newFixture(t, 1_000_000)
+	unpriced := pricing.Price{Unpriced: true}
+	c := Candidate{Model: "self/llama", Tier: "std", ReserveMicros: 0,
+		Chain: []ChainAttempt{{Model: "self/llama", Price: unpriced, MaxOutputTokens: 1024}}}
+	if _, err := f.l.Admit(f.ctx, AdmitRequest{ReservationID: "r-unp", GrantID: f.grantID, Candidates: []Candidate{c}, DesiredTier: "std",
+		PromptTokensEst: 100, MaxOutputTokens: 1024, TailAllowanceTokens: 512}); err != nil {
+		t.Fatalf("admit unpriced: %v", err)
+	}
+	f.register("r-unp", 0, "self/llama")
+	res := f.finalize("r-unp", reported(0, 120, 45))
+	if res.State != StateSettled || res.SettledMicros != 0 {
+		t.Fatalf("finalize unpriced = %+v, want StateSettled and SettledMicros=0", res)
+	}
+	var cost sql.NullInt64
+	var pricingKnown int
+	var prompt, completion int64
+	if err := f.st.R.QueryRow(`SELECT cost_micros, pricing_known, prompt_tokens, completion_tokens FROM attempts WHERE reservation_id = 'r-unp'`).
+		Scan(&cost, &pricingKnown, &prompt, &completion); err != nil {
+		t.Fatal(err)
+	}
+	if cost.Valid || pricingKnown != 0 || prompt != 120 || completion != 45 {
+		t.Fatalf("attempt = cost:%+v pricingKnown:%d tokens:%d/%d", cost, pricingKnown, prompt, completion)
+	}
+	f.verifyClean()
 }

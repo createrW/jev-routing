@@ -92,10 +92,10 @@ func TestUpgradeFromV02KeepsDataAndAddsTheNewStructure(t *testing.T) {
 	}
 	t.Cleanup(func() { s.Close() })
 
-	if v, _ := store.SchemaVersion(ctx, s.W); v != 5 {
-		t.Fatalf("schema version = %d, want 5", v)
+	if v, _ := store.SchemaVersion(ctx, s.W); v != 6 {
+		t.Fatalf("schema version = %d, want 6", v)
 	}
-	if got := queryStrings(t, s.W, `SELECT CAST(version AS TEXT) FROM jev_schema_migrations ORDER BY version`); strings.Join(got, ",") != "1,2,3,4,5" {
+	if got := queryStrings(t, s.W, `SELECT CAST(version AS TEXT) FROM jev_schema_migrations ORDER BY version`); strings.Join(got, ",") != "1,2,3,4,5,6" {
 		t.Errorf("applied migrations = %v", got)
 	}
 	if got := queryStrings(t, s.W, `SELECT "table" FROM pragma_foreign_key_check`); len(got) != 0 {

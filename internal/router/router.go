@@ -16,14 +16,15 @@ import (
 // Router 产出路由决策。它只决定期望档位；候选过滤、排序与预算由 policy 与账本负责，
 // 因此任何回退路径都经过同一套约束（R12）。
 type Router struct {
-	classifier       jev.Classifier
-	deadline         time.Duration
-	rules            []config.StaticRule
-	defaultTier      models.Tier
-	taskTier         map[string]models.Tier
-	threshold        float64
-	complexityStrong float64
-	jevPrice         pricing.Price
+	classifier               jev.Classifier
+	deadline                 time.Duration
+	rules                    []config.StaticRule
+	defaultTier              models.Tier
+	taskTier                 map[string]models.Tier
+	threshold                float64
+	complexityStrong         float64
+	disableComplexityUpgrade bool
+	jevPrice                 pricing.Price
 }
 
 // New 创建 Router；classifier 为 nil 表示 jev.mode=off（jev 策略一律回退到静态规则）。
@@ -33,14 +34,15 @@ func New(classifier jev.Classifier, rcfg config.Router, jcfg config.Jev) *Router
 		tt[k] = models.Tier(v)
 	}
 	return &Router{
-		classifier:       classifier,
-		deadline:         jcfg.Deadline.D(),
-		rules:            rcfg.StaticRules,
-		defaultTier:      models.Tier(rcfg.StaticDefaultTier),
-		taskTier:         tt,
-		threshold:        jcfg.ProbabilityThreshold,
-		complexityStrong: float64(jcfg.ComplexityStrongThreshold),
-		jevPrice:         pricing.Price{InputMicroUSDPerMTok: jcfg.InputMicroUSDPerMTok},
+		classifier:               classifier,
+		deadline:                 jcfg.Deadline.D(),
+		rules:                    rcfg.StaticRules,
+		defaultTier:              models.Tier(rcfg.StaticDefaultTier),
+		taskTier:                 tt,
+		threshold:                jcfg.ProbabilityThreshold,
+		complexityStrong:         float64(jcfg.ComplexityStrongThreshold),
+		disableComplexityUpgrade: jcfg.DisableComplexityUpgrade,
+		jevPrice:                 pricing.Price{InputMicroUSDPerMTok: jcfg.InputMicroUSDPerMTok},
 	}
 }
 
@@ -110,7 +112,7 @@ func (r *Router) decideJev(ctx context.Context, d *Decision, sig Signals, in jev
 		return
 	}
 	reason := "jev_task_type=" + res.TaskType.Choice
-	if res.Complexity.Score >= r.complexityStrong && tier != models.TierStrong {
+	if !r.disableComplexityUpgrade && res.Complexity.Score >= r.complexityStrong && tier != models.TierStrong {
 		tier, reason = models.TierStrong, reason+",complexity_upgrade"
 	}
 	trace.MappedTier = tier

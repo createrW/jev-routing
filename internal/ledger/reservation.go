@@ -14,6 +14,7 @@ import (
 )
 
 type grantRow struct {
+	Kind         string
 	Status       string
 	ExpiresAt    int64
 	DepartmentID string
@@ -23,8 +24,8 @@ type grantRow struct {
 
 func loadGrant(ctx context.Context, tx *sql.Tx, grantID string) (grantRow, error) {
 	var g grantRow
-	err := tx.QueryRowContext(ctx, `SELECT status, expires_at, department_id, budget_policy, principal_id FROM grants WHERE id = ?`, grantID).
-		Scan(&g.Status, &g.ExpiresAt, &g.DepartmentID, &g.BudgetPolicy, &g.PrincipalID)
+	err := tx.QueryRowContext(ctx, `SELECT kind, status, expires_at, coalesce(department_id, ''), budget_policy, principal_id FROM grants WHERE id = ?`, grantID).
+		Scan(&g.Kind, &g.Status, &g.ExpiresAt, &g.DepartmentID, &g.BudgetPolicy, &g.PrincipalID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, ErrGrantNotFound
 	}
@@ -59,6 +60,7 @@ func (l *Ledger) Admit(ctx context.Context, req AdmitRequest) (*Admission, error
 			return ErrGrantNotActive
 		}
 		// 每日额度（KTD1）：授权所属人员当天的额度账户排在路径账户的最前面，放不下时优先报告它。
+		// BYOK 内部绑定 grant（kind='byok'）使用用户自己的上游凭据，不扣减企业共享每日额度或部门预算，仅受自身账户与账本状态机约束。
 		p, err := loadPrincipal(ctx, tx, g.PrincipalID)
 		if err != nil {
 			return err
@@ -66,20 +68,28 @@ func (l *Ledger) Admit(ctx context.Context, req AdmitRequest) (*Admission, error
 		switch {
 		case !p.Active || p.Suspended:
 			return ErrPrincipalInactive
-		case p.DepartmentID == "":
+		case g.Kind != "byok" && p.DepartmentID == "":
 			return ErrNoDepartment
 		}
 		nowMs := store.Millis(now)
 		day := l.QuotaDay(now)
-		quota, err := l.ensureQuotaAccount(ctx, tx, g.PrincipalID, p, day, nowMs)
-		if err != nil {
-			return err
+		var accounts []AccountBalance
+		if g.Kind == "byok" {
+			accounts, err = loadPathAccounts(ctx, tx, req.GrantID, "")
+			if err != nil {
+				return err
+			}
+		} else {
+			quota, err := l.ensureQuotaAccount(ctx, tx, g.PrincipalID, p, day, nowMs)
+			if err != nil {
+				return err
+			}
+			path, err := loadPathAccounts(ctx, tx, req.GrantID, g.DepartmentID)
+			if err != nil {
+				return err
+			}
+			accounts = append([]AccountBalance{quota}, path...)
 		}
-		path, err := loadPathAccounts(ctx, tx, req.GrantID, g.DepartmentID)
-		if err != nil {
-			return err
-		}
-		accounts := append([]AccountBalance{quota}, path...)
 
 		chosen, considered := -1, 0
 		var first *BudgetInsufficientError
@@ -264,14 +274,20 @@ func (l *Ledger) Finalize(ctx context.Context, req FinalizeRequest) (*FinalizeRe
 		if defaultReason == "" {
 			defaultReason = "missing_evidence"
 		}
-		// 先算出全部 reported attempt 的精确成本，请求合计只取整一次再分摊（避免伪造 overrun 或漏记小额费用）。
+		// 先算出全部已定价 reported attempt 的精确成本，请求合计只取整一次再分摊（避免伪造 overrun 或漏记小额费用）。
+		// 未定价（Unpriced=true）的 attempt 保持 cost_micros=NULL 且 pricing_known=0，不填 0 假装免费。
 		var picos []pricing.Pico
 		var picoAttempts []int
+		unpricedReported := map[int]bool{}
 		for _, a := range registered {
 			if e, ok := evidence[a.No]; ok && e.UsageState == UsageReported {
 				price, ok := r.price(a.Model)
 				if !ok {
 					return fmt.Errorf("ledger: no price snapshot for %s in reservation %s", a.Model, r.ID)
+				}
+				if price.Unpriced {
+					unpricedReported[a.No] = true
+					continue
 				}
 				picos = append(picos, price.Cost(e.PromptTokens, e.CompletionTokens))
 				picoAttempts = append(picoAttempts, a.No)
@@ -298,21 +314,27 @@ func (l *Ledger) Finalize(ctx context.Context, req FinalizeRequest) (*FinalizeRe
 			}
 			var cost sql.NullInt64
 			var prompt, completion sql.NullInt64
+			pricingKnown := 1
 			switch e.UsageState {
 			case UsageReported:
-				c := allocated[a.No]
-				cost = sql.NullInt64{Int64: c, Valid: true}
 				prompt = sql.NullInt64{Int64: e.PromptTokens, Valid: true}
 				completion = sql.NullInt64{Int64: e.CompletionTokens, Valid: true}
-				reportedAttempts = append(reportedAttempts, settled{no: a.No, model: a.Model, cost: c})
+				if unpricedReported[a.No] {
+					pricingKnown = 0
+					reportedAttempts = append(reportedAttempts, settled{no: a.No, model: a.Model, cost: 0})
+				} else {
+					c := allocated[a.No]
+					cost = sql.NullInt64{Int64: c, Valid: true}
+					reportedAttempts = append(reportedAttempts, settled{no: a.No, model: a.Model, cost: c})
+				}
 			case UsageAmbiguous:
 				ambiguous = append(ambiguous, e)
 			case UsageNoneDefinitive:
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE attempts SET usage_state = ?, outcome = ?, status_code = ?, error_code = ?,
-				prompt_tokens = ?, completion_tokens = ?, cost_micros = ?, usage_estimated = ?, delivered_output_tokens_est = ?,
+				prompt_tokens = ?, completion_tokens = ?, cost_micros = ?, pricing_known = ?, usage_estimated = ?, delivered_output_tokens_est = ?,
 				first_content_at = ?, completed_at = ?, bifrost_log_id = ? WHERE reservation_id = ? AND attempt_no = ? AND usage_state = 'pending'`,
-				e.UsageState, nullStr(e.Outcome), nullInt(e.StatusCode), nullStr(e.ErrorCode), prompt, completion, cost,
+				e.UsageState, nullStr(e.Outcome), nullInt(e.StatusCode), nullStr(e.ErrorCode), prompt, completion, cost, pricingKnown,
 				boolInt(e.UsageEstimated), nullPtr(e.DeliveredOutputTokensEst), nullTime(e.FirstContentAt), nullTimeOr(e.CompletedAt, nowMs),
 				nullStr(e.BifrostLogID), r.ID, a.No); err != nil {
 				return err
@@ -467,15 +489,26 @@ func validateCandidate(c Candidate, req AdmitRequest) error {
 		return fmt.Errorf("negative token estimate")
 	}
 	bounds := make([]pricing.AttemptBound, len(c.Chain))
+	allUnpriced := true
 	for i, a := range c.Chain {
-		if a.MaxOutputTokens <= 0 || a.Price.InputMicroUSDPerMTok <= 0 || a.Price.OutputMicroUSDPerMTok <= 0 {
-			return fmt.Errorf("chain attempt %d (%s) has no price or output bound", i, a.Model)
+		if a.MaxOutputTokens <= 0 {
+			return fmt.Errorf("chain attempt %d (%s) has no output bound", i, a.Model)
+		}
+		if !a.Price.Unpriced {
+			allUnpriced = false
+			if a.Price.InputMicroUSDPerMTok <= 0 || a.Price.OutputMicroUSDPerMTok <= 0 {
+				return fmt.Errorf("chain attempt %d (%s) has no price", i, a.Model)
+			}
 		}
 		bounds[i] = pricing.AttemptBound{Price: a.Price, MaxOutputTokens: a.MaxOutputTokens}
 	}
 	minW := pricing.ReserveMicros(req.PromptTokensEst, bounds, req.TailAllowanceTokens)
-	if c.ReserveMicros < minW || c.ReserveMicros <= 0 || c.ReserveMicros > maxReserveMicros {
-		return fmt.Errorf("reserve %d outside [%d, %d]", c.ReserveMicros, max(minW, 1), int64(maxReserveMicros))
+	minAllowed := max(minW, 1)
+	if allUnpriced {
+		minAllowed = 0
+	}
+	if c.ReserveMicros < minAllowed || c.ReserveMicros < 0 || c.ReserveMicros > maxReserveMicros {
+		return fmt.Errorf("reserve %d outside [%d, %d]", c.ReserveMicros, minAllowed, int64(maxReserveMicros))
 	}
 	return nil
 }

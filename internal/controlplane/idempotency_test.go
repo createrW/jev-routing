@@ -111,3 +111,37 @@ func TestIdempotencyStaleProcessingIsTakenOver(t *testing.T) {
 		t.Fatalf("after takeover: state=%q rows=%d", state, rows)
 	}
 }
+
+// 429 与 408 属于临时性限流/超时，不得写入 done 重放；同一 Idempotency-Key 重试应重新执行。
+func TestIdempotency429And408AreNotCached(t *testing.T) {
+	c := newCP(t)
+	p := store.Principal{ID: "alice"}
+	for _, transient := range []int{http.StatusTooManyRequests, http.StatusRequestTimeout} {
+		key := "transient-" + strings.ReplaceAll(http.StatusText(transient), " ", "-")
+		calls := 0
+		w1 := httptest.NewRecorder()
+		c.srv.idempotent(w1, idemRequest(), p, key, func(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
+			calls++
+			w.WriteHeader(transient)
+			_, _ = w.Write([]byte(`{"error":{"code":"transient"}}`))
+		})
+		if w1.Code != transient || calls != 1 {
+			t.Fatalf("first call status=%d calls=%d", w1.Code, calls)
+		}
+		if _, rows := idemState(t, c, key); rows != 0 {
+			t.Fatalf("transient %d must release idempotency key, got %d rows", transient, rows)
+		}
+		w2 := httptest.NewRecorder()
+		c.srv.idempotent(w2, idemRequest(), p, key, func(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
+			calls++
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		})
+		if w2.Code != http.StatusCreated || calls != 2 {
+			t.Fatalf("retry after %d: status=%d calls=%d", transient, w2.Code, calls)
+		}
+		if w2.Header().Get("Idempotent-Replayed") != "" {
+			t.Fatalf("retry after transient failure must not be marked replayed")
+		}
+	}
+}

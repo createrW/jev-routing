@@ -568,3 +568,22 @@ func TestDriftSweepCoversAllPages(t *testing.T) {
 		t.Fatalf("drift sweep must visit every grant: %+v %v", rep, err)
 	}
 }
+
+// 写审计失败时 Reveal 必须 fail-closed，绝不返回明文 Key。
+func TestRevealFailsClosedWhenAuditFails(t *testing.T) {
+	e := newEnv(t)
+	gid := e.approve(1_000_000)
+	if err := e.r.IssueNow(e.ctx, gid); err != nil {
+		t.Fatal(err)
+	}
+	// 用触发器阻断 grant.reveal 的 ok 审计写入，模拟审计失败。
+	if _, err := e.st.W.Exec(`CREATE TRIGGER deny_reveal_ok BEFORE INSERT ON audit_log
+		WHEN NEW.action = 'grant.reveal' AND NEW.result = 'ok'
+		BEGIN SELECT RAISE(ABORT, 'audit disk full'); END;`); err != nil {
+		t.Fatal(err)
+	}
+	val, err := e.r.Reveal(e.ctx, gid, "alice")
+	if err == nil || val != "" {
+		t.Fatalf("reveal must fail closed without returning key when audit fails: val=%q err=%v", val, err)
+	}
+}

@@ -234,9 +234,19 @@ func (r *Reconciler) ids(ctx context.Context, q string, args ...any) ([]string, 
 }
 
 // sweep 判定 held 预留。olderThan 为零值表示全部（启动清扫）；respectHeartbeat 时跳过 manager 中仍活动的请求。
+// 必须分批取尽直到不足一批：否则前一批全被活跃长流占用时，后续孤儿 held 预留会被永远饿死。
 func (r *Reconciler) sweep(ctx context.Context, olderThan time.Time, respectHeartbeat bool, rep *Report) error {
-	_, _, err := r.sweepBatch(ctx, olderThan, respectHeartbeat, sweepCursor{}, rep)
-	return err
+	var cur sweepCursor
+	for {
+		n, next, err := r.sweepBatch(ctx, olderThan, respectHeartbeat, cur, rep)
+		if err != nil {
+			return err
+		}
+		if n < r.cfg.BatchSize {
+			return nil
+		}
+		cur = next
+	}
 }
 
 // sweepCursor 是清扫分批的 (created_at, id) 游标；零值表示从头开始。
@@ -357,10 +367,11 @@ func (r *Reconciler) load(ctx context.Context, id string) (resInfo, []attemptInf
 
 // reconcile 处理宽限期已过的 open usage_unknown 对账项。
 func (r *Reconciler) reconcile(ctx context.Context, now time.Time, rep *Report) error {
-	// 已 provisional 的预留对账项保持 open，只可能等迟到 usage；排在后面，避免积压占满批次饿死新的 usage_unknown。
+	// 新的 usage_unknown 优先；已 provisional 的对账项按 min(ri.updated_at) 轮转排序并在检查后推进 updated_at，
+	// 避免超出一批的 provisional 积压永久饿死靠后的迟到 usage 检查。
 	ids, err := r.ids(ctx, `SELECT ri.reservation_id FROM reconciliation_items ri JOIN reservations rs ON rs.id = ri.reservation_id
 		WHERE ri.kind = 'usage_unknown' AND ri.status = 'open' AND ri.created_at <= ?
-		GROUP BY ri.reservation_id ORDER BY (rs.state = 'provisional'), ri.reservation_id LIMIT ?`,
+		GROUP BY ri.reservation_id ORDER BY (rs.state = 'provisional'), min(ri.updated_at) ASC, ri.reservation_id ASC LIMIT ?`,
 		store.Millis(now.Add(-r.cfg.Grace)), r.cfg.BatchSize)
 	if err != nil {
 		return err
@@ -370,9 +381,19 @@ func (r *Reconciler) reconcile(ctx context.Context, now time.Time, rep *Report) 
 			rep.Errors++
 			r.warn("reconcile %s: %v", id, err)
 		}
+		r.touchOpenUsageItems(ctx, id, now)
 		r.syncTrace(ctx, id)
 	}
 	return nil
+}
+
+// touchOpenUsageItems 在本轮检查完成后推进仍处于 open 的 usage_unknown 项的 updated_at，
+// 使 provisional 队列按 FIFO 轮转，不改变 created_at 宽限期基准。
+func (r *Reconciler) touchOpenUsageItems(ctx context.Context, resID string, now time.Time) {
+	if _, err := r.st.W.ExecContext(ctx, `UPDATE reconciliation_items SET updated_at = ?
+		WHERE reservation_id = ? AND kind = 'usage_unknown' AND status = 'open'`, store.Millis(now), resID); err != nil {
+		r.warn("touch reconciliation_items %s: %v", resID, err)
+	}
 }
 
 func (r *Reconciler) reconcileOne(ctx context.Context, id string, rep *Report) error {

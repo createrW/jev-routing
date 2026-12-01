@@ -9,6 +9,7 @@ import (
 	"math"
 	"strconv"
 
+	"jevrouting/internal/pricing"
 	"jevrouting/internal/store"
 )
 
@@ -33,11 +34,14 @@ const (
 const SweepReasonNoAttempts = "swept_no_attempts"
 
 type reconAttempt struct {
-	No        int
-	Model     string
-	State     string
-	Cost      sql.NullInt64
-	Delivered sql.NullInt64
+	No               int
+	Model            string
+	State            string
+	Cost             sql.NullInt64
+	Delivered        sql.NullInt64
+	PromptTokens     sql.NullInt64
+	CompletionTokens sql.NullInt64
+	PricingKnown     int
 }
 
 type reconReservation struct {
@@ -62,7 +66,7 @@ func loadReconReservation(ctx context.Context, tx *sql.Tx, id string) (reconRese
 }
 
 func loadReconAttempts(ctx context.Context, tx *sql.Tx, id string) ([]reconAttempt, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT attempt_no, model, usage_state, cost_micros, delivered_output_tokens_est
+	rows, err := tx.QueryContext(ctx, `SELECT attempt_no, model, usage_state, cost_micros, delivered_output_tokens_est, prompt_tokens, completion_tokens, pricing_known
 		FROM attempts WHERE reservation_id = ? ORDER BY attempt_no`, id)
 	if err != nil {
 		return nil, err
@@ -71,7 +75,7 @@ func loadReconAttempts(ctx context.Context, tx *sql.Tx, id string) ([]reconAttem
 	var out []reconAttempt
 	for rows.Next() {
 		var a reconAttempt
-		if err := rows.Scan(&a.No, &a.Model, &a.State, &a.Cost, &a.Delivered); err != nil {
+		if err := rows.Scan(&a.No, &a.Model, &a.State, &a.Cost, &a.Delivered, &a.PromptTokens, &a.CompletionTokens, &a.PricingKnown); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -137,13 +141,17 @@ func (l *Ledger) ProvisionalSettle(ctx context.Context, reservationID string) (*
 			if a.State != UsageAmbiguous {
 				continue
 			}
-			if !a.Delivered.Valid {
-				unbounded = append(unbounded, a.No)
-				continue
-			}
 			price, ok := r.price(a.Model)
 			if !ok {
 				return fmt.Errorf("ledger: no price snapshot for %s in reservation %s", a.Model, r.ID)
+			}
+			if price.Unpriced {
+				amounts[a.No] = 0
+				continue
+			}
+			if !a.Delivered.Valid {
+				unbounded = append(unbounded, a.No)
+				continue
 			}
 			d := a.Delivered.Int64
 			tail := min(max(r.MaxOutputTokens-d, 0), r.TailAllowance)
@@ -268,14 +276,63 @@ func (l *Ledger) ResolveAttempt(ctx context.Context, req ResolveRequest) (*Final
 		if !ok {
 			return fmt.Errorf("ledger: no price snapshot for %s in reservation %s", target.Model, r.ID)
 		}
-		actual := price.Cost(req.PromptTokens, req.CompletionTokens).RoundMicros()
+		// 对所有已定价且 reported（含本次 target）的 attempt 统一执行整单一次 AllocateRounded，避免逐个取整产生 ±1 micro-USD 偏差或伪造 overrun。
+		var picos []pricing.Pico
+		var picoNos []int
+		var oldReportedTotal int64
+		for _, a := range attempts {
+			if a.No == target.No {
+				if !price.Unpriced {
+					picos = append(picos, price.Cost(req.PromptTokens, req.CompletionTokens))
+					picoNos = append(picoNos, a.No)
+				}
+				continue
+			}
+			if a.State == UsageReported {
+				if a.Cost.Valid {
+					oldReportedTotal += a.Cost.Int64
+				}
+				ap, hasPrice := r.price(a.Model)
+				if hasPrice && !ap.Unpriced {
+					picos = append(picos, ap.Cost(a.PromptTokens.Int64, a.CompletionTokens.Int64))
+					picoNos = append(picoNos, a.No)
+				}
+			}
+		}
+		newReportedTotal, alloc := pricing.AllocateRounded(picos)
+		allocated := map[int]int64{}
+		for i, ano := range picoNos {
+			allocated[ano] = alloc[i]
+		}
+		var targetCost sql.NullInt64
+		pricingKnown := 1
+		if price.Unpriced {
+			pricingKnown = 0
+		} else {
+			targetCost = sql.NullInt64{Int64: allocated[target.No], Valid: true}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE attempts SET usage_state = 'reported', prompt_tokens = ?, completion_tokens = ?, cost_micros = ?,
-			usage_estimated = 0, bifrost_log_id = coalesce(?, bifrost_log_id), completed_at = coalesce(completed_at, ?)
+			pricing_known = ?, usage_estimated = 0, bifrost_log_id = coalesce(?, bifrost_log_id), completed_at = coalesce(completed_at, ?)
 			WHERE reservation_id = ? AND attempt_no = ? AND usage_state = 'ambiguous'`,
-			req.PromptTokens, req.CompletionTokens, actual, nullStr(req.BifrostLogID), nowMs, r.ID, target.No); err != nil {
+			req.PromptTokens, req.CompletionTokens, targetCost, pricingKnown, nullStr(req.BifrostLogID), nowMs, r.ID, target.No); err != nil {
 			return err
 		}
-		target.State, target.Cost = UsageReported, sql.NullInt64{Int64: actual, Valid: true}
+		target.State, target.Cost, target.PricingKnown = UsageReported, targetCost, pricingKnown
+		target.PromptTokens = sql.NullInt64{Int64: req.PromptTokens, Valid: true}
+		target.CompletionTokens = sql.NullInt64{Int64: req.CompletionTokens, Valid: true}
+		for i := range attempts {
+			if attempts[i].No == target.No {
+				continue
+			}
+			if attempts[i].State == UsageReported {
+				if c, ok := allocated[attempts[i].No]; ok && (!attempts[i].Cost.Valid || attempts[i].Cost.Int64 != c) {
+					if _, err := tx.ExecContext(ctx, `UPDATE attempts SET cost_micros = ? WHERE reservation_id = ? AND attempt_no = ?`, c, r.ID, attempts[i].No); err != nil {
+						return err
+					}
+					attempts[i].Cost = sql.NullInt64{Int64: c, Valid: true}
+				}
+			}
+		}
 		stillAmbiguous := false
 		for _, a := range attempts {
 			if a.State == UsageAmbiguous {
@@ -292,12 +349,7 @@ func (l *Ledger) ResolveAttempt(ctx context.Context, req ResolveRequest) (*Final
 				res = &FinalizeResult{State: StateUsageUnknown}
 				return nil
 			}
-			var total int64
-			for _, a := range attempts {
-				if a.State == UsageReported {
-					total += a.Cost.Int64
-				}
-			}
+			total := newReportedTotal
 			overrun := max(0, total-r.ReserveMicros)
 			for _, acct := range r.Accounts {
 				if err := l.release(ctx, tx, r.reservationRow, acct, nowMs); err != nil {
@@ -311,7 +363,7 @@ func (l *Ledger) ResolveAttempt(ctx context.Context, req ResolveRequest) (*Final
 					}
 				}
 				for _, a := range attempts {
-					if a.State != UsageReported || a.Cost.Int64 == 0 {
+					if a.State != UsageReported || !a.Cost.Valid || a.Cost.Int64 == 0 {
 						continue
 					}
 					ano := a.No
@@ -339,7 +391,8 @@ func (l *Ledger) ResolveAttempt(ctx context.Context, req ResolveRequest) (*Final
 				WHERE reservation_id = ? AND attempt_no = ? AND account_id = ? AND kind IN ('provisional', 'adjust')`, r.ID, no, acct0).Scan(&charged); err != nil {
 				return err
 			}
-			delta := actual - charged
+			// 净差额按整单一次取整的新合计与原已记 reported 合计之差计算，减去本 attempt 之前临时计费额。
+			delta := (newReportedTotal - oldReportedTotal) - charged
 			if delta != 0 {
 				for _, acct := range r.Accounts {
 					if err := l.adjust(ctx, tx, r, acct, &no, delta, "res:"+r.ID+":a"+strconv.Itoa(no)+":adjust:late_usage:"+acct,

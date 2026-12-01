@@ -377,12 +377,17 @@ func (r *Robot) limit(ctx context.Context, grantID string) (*int64, error) {
 
 // audit 在独立事务中写一行机器人审计（用于没有伴随本地状态变更的 Bifrost 步骤）。
 func (r *Robot) audit(ctx context.Context, e store.AuditEntry) {
+	if err := r.auditErr(ctx, e); err != nil {
+		r.warn("audit %s %s: %v", e.Action, e.ObjectID, err)
+	}
+}
+
+// auditErr 写审计并返回错误；敏感操作（如 Key reveal）须据此 fail-closed。
+func (r *Robot) auditErr(ctx context.Context, e store.AuditEntry) error {
 	if e.ActorKind == "" {
 		e.ActorKind, e.ActorID = store.ActorRobot, ActorID
 	}
-	if err := r.st.WriteTx(ctx, func(tx *sql.Tx) error { return store.InsertAudit(ctx, tx, r.now(), e) }); err != nil {
-		r.warn("audit %s %s: %v", e.Action, e.ObjectID, err)
-	}
+	return r.st.WriteTx(ctx, func(tx *sql.Tx) error { return store.InsertAudit(ctx, tx, r.now(), e) })
 }
 
 // ProcessOutbox 执行到期的 outbox 任务；失败的任务按指数退避重排。每个任务先认领再处理：

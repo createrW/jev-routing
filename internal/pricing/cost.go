@@ -14,16 +14,28 @@ type Pico int64
 const PicoPerMicro = 1_000_000
 
 // Price 是一个模型的单价（整数 micro-USD / 百万 token）。
+// Unpriced 为 true 表示自部署等场景尚未配置单价：不把未知成本填 0 冒充免费，账本记录 cost_micros=NULL。
 type Price struct {
 	InputMicroUSDPerMTok  int64 `json:"input_micro_usd_per_mtok"`
 	OutputMicroUSDPerMTok int64 `json:"output_micro_usd_per_mtok"`
+	Unpriced              bool  `json:"unpriced,omitempty"`
 }
 
 // Input 返回 tokens 个输入 token 的精确成本。
-func (p Price) Input(tokens int64) Pico { return Pico(tokens * p.InputMicroUSDPerMTok) }
+func (p Price) Input(tokens int64) Pico {
+	if p.Unpriced {
+		return 0
+	}
+	return Pico(tokens * p.InputMicroUSDPerMTok)
+}
 
 // Output 返回 tokens 个输出 token 的精确成本。
-func (p Price) Output(tokens int64) Pico { return Pico(tokens * p.OutputMicroUSDPerMTok) }
+func (p Price) Output(tokens int64) Pico {
+	if p.Unpriced {
+		return 0
+	}
+	return Pico(tokens * p.OutputMicroUSDPerMTok)
+}
 
 // Cost 返回输入与输出 token 的精确成本之和。
 func (p Price) Cost(inputTokens, outputTokens int64) Pico {
