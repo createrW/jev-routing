@@ -7,6 +7,8 @@ package mockllm
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +22,12 @@ import (
 
 // CorrelationHeader 是 Gate 经 Bifrost 额外请求头转发的关联 id。
 const CorrelationHeader = "x-jev-request-id"
+
+// 出站请求协议类型。
+const (
+	ProtocolOpenAI    = "openai"
+	ProtocolAnthropic = "anthropic"
+)
 
 const maxBodyBytes = 16 << 20
 
@@ -42,23 +50,33 @@ type Config struct {
 	Models     []Model
 	MaxRecords int
 	Now        func() time.Time
+	// DefaultLatency 是当请求未注入 [[mock:ttft_ms=...]] 时的固定首包模拟延迟。
+	DefaultLatency time.Duration
+	// StreamInterval 是 SSE 相邻 content delta 之间的固定模拟间隔。
+	StreamInterval time.Duration
+	// DeterministicTaskMode 为 true 时按内置模型档位规则返回确定性任务应答（支持 IFEval/业务约束模拟）。
+	DeterministicTaskMode bool
+	// TaskResponder 允许调用方注入自定义的确定性任务应答函数（优先级高于内置 DeterministicTaskMode）。
+	TaskResponder func(TaskRequest) (TaskResponse, bool)
 }
 
-// RequestRecord 是一次 chat completions 调用的观察记录（不含 prompt 或输出原文）。
+// RequestRecord 是一次模型调用的观察记录（不含 prompt、输出原文或任何明文密钥）。
 type RequestRecord struct {
-	Seq              int64      `json:"seq"`
-	JevRequestID     string     `json:"jev_request_id,omitempty"`
-	Model            string     `json:"model"`
-	Stream           bool       `json:"stream"`
-	IncludeUsage     bool       `json:"include_usage"`
-	Status           int        `json:"status"`
-	PromptTokens     int        `json:"prompt_tokens"`
-	CompletionTokens int        `json:"completion_tokens"`
-	DeltasSent       int        `json:"deltas_sent"`
-	Outcome          string     `json:"outcome"`
-	CancelObserved   bool       `json:"cancel_observed"`
-	StartedAt        time.Time  `json:"started_at"`
-	FinishedAt       *time.Time `json:"finished_at,omitempty"`
+	Seq                  int64      `json:"seq"`
+	JevRequestID         string     `json:"jev_request_id,omitempty"`
+	Protocol             string     `json:"protocol"`
+	CredentialHashPrefix string     `json:"credential_hash_prefix,omitempty"`
+	Model                string     `json:"model"`
+	Stream               bool       `json:"stream"`
+	IncludeUsage         bool       `json:"include_usage"`
+	Status               int        `json:"status"`
+	PromptTokens         int        `json:"prompt_tokens"`
+	CompletionTokens     int        `json:"completion_tokens"`
+	DeltasSent           int        `json:"deltas_sent"`
+	Outcome              string     `json:"outcome"`
+	CancelObserved       bool       `json:"cancel_observed"`
+	StartedAt            time.Time  `json:"started_at"`
+	FinishedAt           *time.Time `json:"finished_at,omitempty"`
 }
 
 // 调用结果。
@@ -75,10 +93,14 @@ const (
 
 // Server 是 mockllm 的 HTTP 服务。
 type Server struct {
-	models     map[string]Model
-	modelOrder []string
-	maxRecords int
-	now        func() time.Time
+	models                map[string]Model
+	modelOrder            []string
+	maxRecords            int
+	now                   func() time.Time
+	defaultLatency        time.Duration
+	streamInterval        time.Duration
+	deterministicTaskMode bool
+	taskResponder         func(TaskRequest) (TaskResponse, bool)
 
 	mu      sync.Mutex
 	seq     int64
@@ -96,11 +118,15 @@ func New(cfg Config) *Server {
 		models = DefaultModels
 	}
 	s := &Server{
-		models:     make(map[string]Model, len(models)),
-		maxRecords: cfg.MaxRecords,
-		now:        cfg.Now,
-		calls:      map[string]int64{},
-		done:       make(chan struct{}),
+		models:                make(map[string]Model, len(models)),
+		maxRecords:            cfg.MaxRecords,
+		now:                   cfg.Now,
+		defaultLatency:        cfg.DefaultLatency,
+		streamInterval:        cfg.StreamInterval,
+		deterministicTaskMode: cfg.DeterministicTaskMode,
+		taskResponder:         cfg.TaskResponder,
+		calls:                 map[string]int64{},
+		done:                  make(chan struct{}),
 	}
 	if s.maxRecords <= 0 {
 		s.maxRecords = 10000
@@ -124,6 +150,7 @@ func (s *Server) Close() {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/chat/completions", s.handleChat)
+	mux.HandleFunc("POST /v1/messages", s.handleAnthropicMessages)
 	mux.HandleFunc("GET /v1/models", s.handleModels)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "ok\n")
@@ -151,25 +178,78 @@ func (s *Server) handleModels(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) begin(jevID, model string, stream, includeUsage bool) *RequestRecord {
+func (s *Server) begin(jevID, model string, stream, includeUsage bool, protocol, credHash string) *RequestRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
 	s.calls[model]++
 	rec := &RequestRecord{
-		Seq:          s.seq,
-		JevRequestID: jevID,
-		Model:        model,
-		Stream:       stream,
-		IncludeUsage: includeUsage,
-		Outcome:      OutcomeInFlight,
-		StartedAt:    s.now().UTC(),
+		Seq:                  s.seq,
+		JevRequestID:         jevID,
+		Protocol:             protocol,
+		CredentialHashPrefix: credHash,
+		Model:                model,
+		Stream:               stream,
+		IncludeUsage:         includeUsage,
+		Outcome:              OutcomeInFlight,
+		StartedAt:            s.now().UTC(),
 	}
 	s.records = append(s.records, rec)
 	if len(s.records) > s.maxRecords {
 		s.records = s.records[len(s.records)-s.maxRecords:]
 	}
 	return rec
+}
+
+// credentialHashPrefix 提取出站凭证头的 SHA-256 前 12 位十六进制指纹，绝不保留明文密钥。
+func credentialHashPrefix(r *http.Request, protocol string) string {
+	var raw string
+	if protocol == ProtocolAnthropic {
+		raw = strings.TrimSpace(r.Header.Get("x-api-key"))
+		if raw == "" {
+			raw = extractBearerOrRaw(r.Header.Get("Authorization"))
+		}
+	} else {
+		raw = extractBearerOrRaw(r.Header.Get("Authorization"))
+		if raw == "" {
+			raw = strings.TrimSpace(r.Header.Get("x-api-key"))
+		}
+	}
+	if raw == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+func extractBearerOrRaw(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return ""
+	}
+	if len(v) >= 7 && strings.EqualFold(v[:7], "Bearer ") {
+		return strings.TrimSpace(v[7:])
+	}
+	return v
+}
+
+func (s *Server) firstByteDelay(faults Faults) time.Duration {
+	if faults.TTFT > 0 {
+		return faults.TTFT
+	}
+	return s.defaultLatency
+}
+
+func (s *Server) resolveTaskResponse(req TaskRequest) (TaskResponse, bool) {
+	if s.taskResponder != nil {
+		if resp, ok := s.taskResponder(req); ok {
+			return resp, true
+		}
+	}
+	if s.deterministicTaskMode {
+		return simulateDeterministicTask(req)
+	}
+	return TaskResponse{}, false
 }
 
 func (s *Server) update(rec *RequestRecord, fn func(*RequestRecord)) {
@@ -236,7 +316,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
-	rec := s.begin(r.Header.Get(CorrelationHeader), req.Model, req.Stream, includeUsage)
+	credHash := credentialHashPrefix(r, ProtocolOpenAI)
+	rec := s.begin(r.Header.Get(CorrelationHeader), req.Model, req.Stream, includeUsage, ProtocolOpenAI, credHash)
 
 	model, ok := s.models[req.Model]
 	if !ok {
@@ -245,7 +326,8 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		s.finish(rec, OutcomeModelNotFound, http.StatusNotFound)
 		return
 	}
-	faults, err := parseFaults(lastUserText(req.Messages), req.Model)
+	userText := lastUserText(req.Messages)
+	faults, err := parseFaults(userText, req.Model)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request_error", "invalid_mock_marker", err.Error())
 		s.finish(rec, OutcomeBadRequest, http.StatusBadRequest)
@@ -253,19 +335,10 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	prompt := PromptTokens(&req)
-	target := model.DefaultTokens
-	if faults.Tokens != nil {
-		target = *faults.Tokens
-	}
-	finishReason := "stop"
-	if limit, ok := outputLimit(&req); ok && target > limit {
-		target = limit
-		finishReason = "length"
-	}
 	s.update(rec, func(r *RequestRecord) { r.PromptTokens = prompt })
 
 	ctx := r.Context()
-	if out := s.wait(ctx, faults.TTFT); out != "" {
+	if out := s.wait(ctx, s.firstByteDelay(faults)); out != "" {
 		s.finish(rec, out, 0)
 		return
 	}
@@ -275,17 +348,46 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	limit, hasLimit := outputLimit(&req)
+	var taskResp TaskResponse
+	var hasTaskResp bool
+	if faults.Tokens == nil {
+		taskResp, hasTaskResp = s.resolveTaskResponse(TaskRequest{
+			Protocol:  ProtocolOpenAI,
+			Model:     req.Model,
+			Prompt:    userText,
+			MaxTokens: limit,
+		})
+	}
+	if hasTaskResp && taskResp.Status >= 400 {
+		writeError(w, taskResp.Status, errorType(taskResp.Status), "mock_task_status", fmt.Sprintf("mock task status %d", taskResp.Status))
+		s.finish(rec, OutcomeErrorStatus, taskResp.Status)
+		return
+	}
+
+	target := model.DefaultTokens
+	if faults.Tokens != nil {
+		target = *faults.Tokens
+	} else if hasTaskResp && taskResp.CompletionTokens > 0 {
+		target = taskResp.CompletionTokens
+	}
+	finishReason := "stop"
+	if hasLimit && target > limit && !hasTaskResp {
+		target = limit
+		finishReason = "length"
+	}
+
 	id := "chatcmpl-mock-" + strconv.FormatInt(rec.Seq, 10)
 	created := s.now().Unix()
 	if !req.Stream {
-		s.serveNonStream(w, ctx, rec, &req, faults, id, created, prompt, target, finishReason)
+		s.serveNonStream(w, ctx, rec, &req, faults, id, created, prompt, target, finishReason, taskResp, hasTaskResp)
 		return
 	}
-	s.serveStream(w, ctx, rec, &req, faults, id, created, prompt, target, finishReason, includeUsage)
+	s.serveStream(w, ctx, rec, &req, faults, id, created, prompt, target, finishReason, includeUsage, taskResp, hasTaskResp)
 }
 
 func (s *Server) serveNonStream(w http.ResponseWriter, ctx context.Context, rec *RequestRecord, req *ChatRequest,
-	faults Faults, id string, created int64, prompt, target int, finishReason string) {
+	faults Faults, id string, created int64, prompt, target int, finishReason string, taskResp TaskResponse, hasTaskResp bool) {
 	if faults.Hang {
 		s.finish(rec, s.waitForever(ctx), 0)
 		return
@@ -296,9 +398,23 @@ func (s *Server) serveNonStream(w http.ResponseWriter, ctx context.Context, rec 
 		s.finish(rec, OutcomeErrorStatus, http.StatusInternalServerError)
 		return
 	}
-	var content strings.Builder
-	for i := 0; i < target; i++ {
-		content.WriteString(tokenText(req.Model, i))
+	var text string
+	if hasTaskResp {
+		text = taskResp.Content
+		if limit, ok := outputLimit(req); ok && limit > 0 {
+			chunks, truncated := splitTokensForStream(text, limit)
+			text = strings.Join(chunks, "")
+			target = len(chunks)
+			if truncated {
+				finishReason = "length"
+			}
+		}
+	} else {
+		var content strings.Builder
+		for i := 0; i < target; i++ {
+			content.WriteString(tokenText(req.Model, i))
+		}
+		text = content.String()
 	}
 	resp := map[string]any{
 		"id":      id,
@@ -307,7 +423,7 @@ func (s *Server) serveNonStream(w http.ResponseWriter, ctx context.Context, rec 
 		"model":   req.Model,
 		"choices": []any{map[string]any{
 			"index":         0,
-			"message":       map[string]any{"role": "assistant", "content": content.String()},
+			"message":       map[string]any{"role": "assistant", "content": text},
 			"finish_reason": finishReason,
 		}},
 	}
@@ -320,7 +436,7 @@ func (s *Server) serveNonStream(w http.ResponseWriter, ctx context.Context, rec 
 }
 
 func (s *Server) serveStream(w http.ResponseWriter, ctx context.Context, rec *RequestRecord, req *ChatRequest,
-	faults Faults, id string, created int64, prompt, target int, finishReason string, includeUsage bool) {
+	faults Faults, id string, created int64, prompt, target int, finishReason string, includeUsage bool, taskResp TaskResponse, hasTaskResp bool) {
 	flusher, _ := w.(http.Flusher)
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
@@ -364,17 +480,40 @@ func (s *Server) serveStream(w http.ResponseWriter, ctx context.Context, rec *Re
 		s.finish(rec, OutcomeCancelled, http.StatusOK)
 		return
 	}
+	var chunks []string
+	if hasTaskResp {
+		limit, ok := outputLimit(req)
+		if !ok {
+			limit = 0
+		}
+		var truncated bool
+		chunks, truncated = splitTokensForStream(taskResp.Content, limit)
+		if truncated {
+			finishReason = "length"
+		}
+		target = len(chunks)
+	} else {
+		chunks = make([]string, target)
+		for i := 0; i < target; i++ {
+			chunks[i] = tokenText(req.Model, i)
+		}
+	}
 	emitted := 0
 	for emitted < target {
 		if faults.MidstreamErrorAfter == emitted {
 			midstream(emitted)
 			return
 		}
-		if out, stop := cancelled(); stop {
+		if emitted > 0 && s.streamInterval > 0 {
+			if out := s.wait(ctx, s.streamInterval); out != "" {
+				s.finish(rec, out, http.StatusOK)
+				return
+			}
+		} else if out, stop := cancelled(); stop {
 			s.finish(rec, out, http.StatusOK)
 			return
 		}
-		if !send(chunk(map[string]any{"content": tokenText(req.Model, emitted)}, nil)) {
+		if !send(chunk(map[string]any{"content": chunks[emitted]}, nil)) {
 			s.finish(rec, OutcomeCancelled, http.StatusOK)
 			return
 		}

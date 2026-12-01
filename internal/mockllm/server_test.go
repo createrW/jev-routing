@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -369,5 +371,228 @@ func TestModelScopedMarkerOnlyAffectsThatModel(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != 200 {
 		t.Fatalf("cheap-mini must ignore a marker scoped to std-plus: status %d", resp.StatusCode)
+	}
+}
+
+func postAnthropic(t *testing.T, ctx context.Context, url string, body []byte, jevID, apiKey string) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url+"/v1/messages", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if jevID != "" {
+		req.Header.Set(CorrelationHeader, jevID)
+	}
+	if apiKey != "" {
+		req.Header.Set("x-api-key", apiKey)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+type sseEvent struct {
+	Event string
+	Data  string
+}
+
+func readAnthropicSSE(t *testing.T, r io.Reader) []sseEvent {
+	t.Helper()
+	var events []sseEvent
+	sc := bufio.NewScanner(r)
+	var curEvent string
+	for sc.Scan() {
+		line := sc.Text()
+		if strings.HasPrefix(line, "event: ") {
+			curEvent = strings.TrimPrefix(line, "event: ")
+		} else if strings.HasPrefix(line, "data: ") {
+			events = append(events, sseEvent{Event: curEvent, Data: strings.TrimPrefix(line, "data: ")})
+			curEvent = ""
+		}
+	}
+	return events
+}
+
+func TestAnthropicNonStreamAndCredentialHash(t *testing.T) {
+	s, ts := newTestServer(t)
+	secret := "sk-ant-secret-alice-12345"
+	sum := sha256.Sum256([]byte(secret))
+	wantPrefix := hex.EncodeToString(sum[:])[:12]
+
+	payload, _ := json.Marshal(map[string]any{
+		"model":      "std-plus",
+		"max_tokens": 128,
+		"system":     "be concise",
+		"messages":   []any{map[string]any{"role": "user", "content": "hello anthropic"}},
+	})
+	resp := postAnthropic(t, context.Background(), ts.URL, payload, "ant-1", secret)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d", resp.StatusCode)
+	}
+	var out struct {
+		Type       string `json:"type"`
+		Role       string `json:"role"`
+		Model      string `json:"model"`
+		StopReason string `json:"stop_reason"`
+		Content    []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+		Usage struct {
+			InputTokens  int `json:"input_tokens"`
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Type != "message" || out.Role != "assistant" || out.StopReason != "end_turn" {
+		t.Fatalf("unexpected anthropic response: %+v", out)
+	}
+	if len(out.Content) != 1 || !strings.HasPrefix(out.Content[0].Text, "[std-plus]") {
+		t.Fatalf("content = %+v", out.Content)
+	}
+	if out.Usage.InputTokens <= 0 || out.Usage.OutputTokens != 24 {
+		t.Fatalf("usage = %+v", out.Usage)
+	}
+	recs := s.Requests("ant-1")
+	if len(recs) != 1 {
+		t.Fatalf("records = %+v", recs)
+	}
+	if recs[0].Protocol != ProtocolAnthropic || recs[0].CredentialHashPrefix != wantPrefix {
+		t.Fatalf("protocol=%q hash=%q, want %q / %q", recs[0].Protocol, recs[0].CredentialHashPrefix, ProtocolAnthropic, wantPrefix)
+	}
+	// 确保不会在记录中保留明文凭据。
+	rawRec, _ := json.Marshal(recs[0])
+	if strings.Contains(string(rawRec), secret) {
+		t.Fatalf("plaintext secret leaked in record: %s", rawRec)
+	}
+}
+
+func TestAnthropicStreamEmitsFullLifecycleEvents(t *testing.T) {
+	s, ts := newTestServer(t)
+	payload, _ := json.Marshal(map[string]any{
+		"model":      "cheap-mini",
+		"max_tokens": 64,
+		"stream":     true,
+		"messages":   []any{map[string]any{"role": "user", "content": "hi [[mock:tokens=3]]"}},
+	})
+	resp := postAnthropic(t, context.Background(), ts.URL, payload, "ant-sse", "sk-ant-bob")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("status=%d ct=%q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	events := readAnthropicSSE(t, resp.Body)
+	// message_start + content_block_start + ping + 3 content_block_delta + content_block_stop + message_delta + message_stop = 9
+	if len(events) != 9 {
+		t.Fatalf("got %d events: %+v", len(events), events)
+	}
+	wantOrder := []string{
+		"message_start", "content_block_start", "ping",
+		"content_block_delta", "content_block_delta", "content_block_delta",
+		"content_block_stop", "message_delta", "message_stop",
+	}
+	for i, w := range wantOrder {
+		if events[i].Event != w {
+			t.Fatalf("event[%d] = %q, want %q", i, events[i].Event, w)
+		}
+	}
+	var msgDelta struct {
+		Delta struct {
+			StopReason string `json:"stop_reason"`
+		} `json:"delta"`
+		Usage struct {
+			OutputTokens int `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(events[7].Data), &msgDelta); err != nil {
+		t.Fatal(err)
+	}
+	if msgDelta.Delta.StopReason != "end_turn" || msgDelta.Usage.OutputTokens != 3 {
+		t.Fatalf("message_delta = %+v", msgDelta)
+	}
+	recs := s.Requests("ant-sse")
+	if len(recs) != 1 || recs[0].Outcome != OutcomeCompleted || recs[0].DeltasSent != 3 {
+		t.Fatalf("records = %+v", recs)
+	}
+}
+
+func TestAnthropicMidstreamErrorAndStatusFault(t *testing.T) {
+	_, ts := newTestServer(t)
+	errBody, _ := json.Marshal(map[string]any{
+		"model":      "cheap-mini",
+		"max_tokens": 32,
+		"messages":   []any{map[string]any{"role": "user", "content": "x [[mock:status=529]]"}},
+	})
+	resp := postAnthropic(t, context.Background(), ts.URL, errBody, "", "")
+	resp.Body.Close()
+	if resp.StatusCode != 529 {
+		t.Fatalf("status = %d, want 529", resp.StatusCode)
+	}
+
+	sseErrBody, _ := json.Marshal(map[string]any{
+		"model":      "cheap-mini",
+		"max_tokens": 32,
+		"stream":     true,
+		"messages":   []any{map[string]any{"role": "user", "content": "x [[mock:midstream_error_after=2]]"}},
+	})
+	sresp := postAnthropic(t, context.Background(), ts.URL, sseErrBody, "", "")
+	defer sresp.Body.Close()
+	events := readAnthropicSSE(t, sresp.Body)
+	if events[len(events)-1].Event != "error" {
+		t.Fatalf("last event = %+v, want error", events[len(events)-1])
+	}
+	for _, ev := range events {
+		if ev.Event == "message_stop" {
+			t.Fatal("midstream error must not emit message_stop")
+		}
+	}
+}
+
+func TestConfiguredLatencyStreamIntervalAndDeterministicTaskMode(t *testing.T) {
+	s := New(Config{
+		DefaultLatency:        30 * time.Millisecond,
+		StreamInterval:        10 * time.Millisecond,
+		DeterministicTaskMode: true,
+	})
+	ts := httptest.NewServer(s.Handler())
+	defer func() { s.Close(); ts.Close() }()
+
+	start := time.Now()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/chat/completions",
+		bytes.NewReader(chatBody("strong-pro", "Return strict JSON only.", true, nil)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer sk-openai-test-key")
+	req.Header.Set(CorrelationHeader, "lat-1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := readSSE(t, resp.Body)
+	resp.Body.Close()
+	elapsed := time.Since(start)
+	if elapsed < 35*time.Millisecond {
+		t.Fatalf("elapsed = %v, expected >= DefaultLatency + StreamInterval", elapsed)
+	}
+	var assembled strings.Builder
+	for _, f := range frames {
+		if f == "[DONE]" {
+			continue
+		}
+		c := decodeChunk(t, f)
+		if len(c.Choices) > 0 && c.Choices[0].Delta.Content != nil {
+			assembled.WriteString(*c.Choices[0].Delta.Content)
+		}
+	}
+	if !json.Valid([]byte(assembled.String())) {
+		t.Fatalf("expected valid JSON from DeterministicTaskMode, got %q", assembled.String())
+	}
+	recs := s.Requests("lat-1")
+	if len(recs) != 1 || recs[0].Protocol != ProtocolOpenAI || recs[0].CredentialHashPrefix == "" {
+		t.Fatalf("records = %+v", recs)
 	}
 }

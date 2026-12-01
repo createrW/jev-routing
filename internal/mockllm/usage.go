@@ -126,3 +126,98 @@ func ceilDiv(a, b int) int {
 	}
 	return (a + b - 1) / b
 }
+
+// AnthropicRequest 是 mockllm 理解的 Anthropic /v1/messages 请求子集。
+type AnthropicRequest struct {
+	Model     string             `json:"model"`
+	System    json.RawMessage    `json:"system,omitempty"`
+	Messages  []AnthropicMessage `json:"messages"`
+	MaxTokens int                `json:"max_tokens"`
+	Stream    bool               `json:"stream,omitempty"`
+	Tools     json.RawMessage    `json:"tools,omitempty"`
+}
+
+// AnthropicMessage 是一条 Anthropic 对话消息。
+type AnthropicMessage struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type anthropicBlock struct {
+	Type    string          `json:"type"`
+	Text    string          `json:"text,omitempty"`
+	Name    string          `json:"name,omitempty"`
+	Input   json.RawMessage `json:"input,omitempty"`
+	Content json.RawMessage `json:"content,omitempty"`
+}
+
+func anthropicContentText(raw json.RawMessage) (text string, images int) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "", 0
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s, 0
+	}
+	var blocks []json.RawMessage
+	if err := json.Unmarshal(raw, &blocks); err != nil {
+		return trimmed, 0
+	}
+	var b strings.Builder
+	for _, blk := range blocks {
+		var ab anthropicBlock
+		if err := json.Unmarshal(blk, &ab); err != nil {
+			b.Write(blk)
+			continue
+		}
+		switch ab.Type {
+		case "text":
+			b.WriteString(ab.Text)
+		case "image":
+			images++
+		case "tool_use":
+			b.WriteString(ab.Name)
+			b.Write(ab.Input)
+		case "tool_result":
+			t, img := anthropicContentText(ab.Content)
+			b.WriteString(t)
+			images += img
+		default:
+			b.Write(blk)
+		}
+	}
+	return b.String(), images
+}
+
+func anthropicLastUserText(msgs []AnthropicMessage) string {
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			t, _ := anthropicContentText(msgs[i].Content)
+			return t
+		}
+	}
+	return ""
+}
+
+// AnthropicPromptTokens 按与 OpenAI 路径一致的确定性公式估算 Anthropic 请求的 input_tokens。
+func AnthropicPromptTokens(req *AnthropicRequest) int {
+	textBytes := 0
+	images := 0
+	msgCount := len(req.Messages)
+	if sys := strings.TrimSpace(string(req.System)); sys != "" && sys != "null" {
+		t, n := anthropicContentText(req.System)
+		textBytes += len(t)
+		images += n
+		msgCount++
+	}
+	for _, m := range req.Messages {
+		t, n := anthropicContentText(m.Content)
+		textBytes += len(t)
+		images += n
+	}
+	if tools := strings.TrimSpace(string(req.Tools)); tools != "" && tools != "null" {
+		textBytes += len(tools)
+	}
+	return ceilDiv(textBytes, 4) + PerMessageTokens*msgCount + ImageTokens*images
+}

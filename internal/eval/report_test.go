@@ -105,3 +105,43 @@ func TestEvaluationIsInvalidWhenRequestsNeverReachTheProvider(t *testing.T) {
 		t.Fatalf("invalid = %v", rep.Invalid)
 	}
 }
+
+func TestInvalidReasonsInterceptsFalseGreens(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+	// 1. 空数据集
+	emptyRep := Build(&Results{Strategies: []string{"jev"}, DatasetSize: 0}, nil, nil, now)
+	if len(emptyRep.Invalid) == 0 || !strings.Contains(emptyRep.Invalid[0], "DatasetSize == 0") {
+		t.Fatalf("empty dataset must be invalid: %v", emptyRep.Invalid)
+	}
+
+	// 2. 全部请求准入但均 500 失败（防止全 500 假绿）
+	all500 := &Results{
+		DatasetSize: 2,
+		Strategies:  []string{"static"},
+		Observations: []Observation{
+			{Strategy: "static", ItemID: "a", RequestID: "r1", Status: 500, ErrorCode: "http_500",
+				Trace: &Trace{Decision: "admitted", SettlementState: "released", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini"}},
+			{Strategy: "static", ItemID: "b", RequestID: "r2", Status: 500, ErrorCode: "http_500",
+				Trace: &Trace{Decision: "admitted", SettlementState: "released", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini"}},
+		},
+	}
+	rep500 := Build(all500, nil, nil, now)
+	if len(rep500.Invalid) == 0 || !strings.Contains(strings.Join(rep500.Invalid, "\n"), "Succeeded == 0") {
+		t.Fatalf("all-500 must be invalid: %v", rep500.Invalid)
+	}
+
+	// 3. 终态超时仍为 held
+	heldRes := &Results{
+		DatasetSize: 1,
+		Strategies:  []string{"jev"},
+		Observations: []Observation{
+			{Strategy: "jev", ItemID: "h1", RequestID: "r1", Status: 200, SettleTimedOut: true,
+				Trace: &Trace{Decision: "admitted", SettlementState: "held", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini"}},
+		},
+	}
+	repHeld := Build(heldRes, nil, nil, now)
+	if len(repHeld.Invalid) == 0 || !strings.Contains(strings.Join(repHeld.Invalid, "\n"), "held") {
+		t.Fatalf("held settlement timeout must be invalid: %v", repHeld.Invalid)
+	}
+}

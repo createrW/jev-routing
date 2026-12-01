@@ -174,3 +174,52 @@ func TestValidateCapabilityFloor(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateExpectedFaultsAndSettleTimeout(t *testing.T) {
+	res := &Results{
+		Scope:      []string{"mockllm/cheap-mini", "mockllm/std-plus", "mockllm/strong-pro"},
+		Models:     fixtureModels(),
+		Strategies: []string{"jev"},
+	}
+	res.Observations = []Observation{
+		{
+			Strategy: "jev", ItemID: "jf-miss", RequestID: "r1", Status: 200, JevFault: "timeout",
+			Trace: &Trace{Decision: "admitted", RouteSource: "jev", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini",
+				ServedModel: "mockllm/cheap-mini", AttemptsCount: 1, SettlementState: "settled", HasReservation: true},
+			Mock: []MockRecord{{Model: "cheap-mini", Status: 200}},
+		},
+		{
+			Strategy: "jev", ItemID: "low-conf-false-fb", RequestID: "r2", Status: 200, JevFault: "low_confidence",
+			Trace: &Trace{Decision: "admitted", RouteSource: "static_fallback", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini",
+				ServedModel: "mockllm/cheap-mini", AttemptsCount: 1, SettlementState: "settled", HasReservation: true},
+			Mock: []MockRecord{{Model: "cheap-mini", Status: 200}},
+		},
+		{
+			Strategy: "jev", ItemID: "fb-miss", RequestID: "r3", Status: 200, ExpectedFaultModels: []string{"std-plus"},
+			Trace: &Trace{Decision: "admitted", RouteSource: "jev", DesiredTier: "std", TargetModel: "mockllm/std-plus",
+				ServedModel: "mockllm/std-plus", AttemptsCount: 1, SettlementState: "settled", HasReservation: true},
+			Mock: []MockRecord{{Model: "std-plus", Status: 200}},
+		},
+		{
+			Strategy: "jev", ItemID: "held-stuck", RequestID: "r4", Status: 200, SettleTimedOut: true,
+			Trace: &Trace{Decision: "admitted", RouteSource: "jev", DesiredTier: "cheap", TargetModel: "mockllm/cheap-mini",
+				ServedModel: "mockllm/cheap-mini", AttemptsCount: 1, SettlementState: "held", HasReservation: true},
+			Mock: []MockRecord{{Model: "cheap-mini", Status: 200}},
+		},
+	}
+	violations, _ := Validate(res)
+	got := map[string]bool{}
+	for _, v := range violations {
+		got[v.ItemID+"/"+v.Rule] = true
+	}
+	for _, want := range []string{
+		"jf-miss/expected_jev_fallback",
+		"low-conf-false-fb/unexpected_jev_fallback",
+		"fb-miss/expected_model_fallback",
+		"held-stuck/settlement_timeout",
+	} {
+		if !got[want] {
+			t.Errorf("violation %s not detected (got %v)", want, got)
+		}
+	}
+}

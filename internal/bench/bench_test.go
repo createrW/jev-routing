@@ -1,0 +1,174 @@
+package bench
+
+import (
+	"context"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"jevrouting/internal/jev"
+	"jevrouting/internal/mockllm"
+)
+
+func repoPath(t *testing.T, parts ...string) string {
+	t.Helper()
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(append([]string{filepath.Dir(file), "..", ".."}, parts...)...)
+}
+
+func TestHasNonEmptySSEContentIgnoresHeartbeatsAndEmptyRole(t *testing.T) {
+	if hasNonEmptySSEContent(mockllm.ProtocolOpenAI, `{"choices":[{"delta":{"role":"assistant","content":""}}]}`) {
+		t.Fatal("empty role delta must not count as TTFT")
+	}
+	if !hasNonEmptySSEContent(mockllm.ProtocolOpenAI, `{"choices":[{"delta":{"content":"hi"}}]}`) {
+		t.Fatal("non-empty OpenAI delta must count as TTFT")
+	}
+	if hasNonEmptySSEContent(mockllm.ProtocolAnthropic, `{"type":"ping"}`) {
+		t.Fatal("Anthropic ping must not count as TTFT")
+	}
+	if hasNonEmptySSEContent(mockllm.ProtocolAnthropic, `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`) {
+		t.Fatal("Anthropic content_block_start must not count as TTFT")
+	}
+	if !hasNonEmptySSEContent(mockllm.ProtocolAnthropic, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`) {
+		t.Fatal("Anthropic text_delta must count as TTFT")
+	}
+}
+
+func TestEngBenchBuiltInLoopbackAndStreamCancel(t *testing.T) {
+	cfg := DefaultEngConfig()
+	cfg.Concurrencies = []int{1, 5}
+	cfg.Rounds = 2
+	cfg.SamplesPerRound = 6
+	cfg.WarmupSamples = 1
+	cfg.MockTTFT = 5 * time.Millisecond
+	cfg.MockStreamInterval = 2 * time.Millisecond
+	cfg.OpenLoopRPS = 20
+	cfg.OpenLoopDuration = 250 * time.Millisecond
+	cfg.CancelConcurrency = 4
+	cfg.ModelsPath = repoPath(t, "config", "models.yaml")
+
+	rep, err := RunEngBench(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("RunEngBench: %v", err)
+	}
+	if rep.Environment.TargetMode != "builtin_loopback" {
+		t.Fatalf("target_mode = %q", rep.Environment.TargetMode)
+	}
+	// 3 strategies × 2 stream modes × 2 concurrencies = 12 cells
+	if len(rep.ClosedLoop) != 12 {
+		t.Fatalf("closed_loop cells = %d, want 12", len(rep.ClosedLoop))
+	}
+	for _, c := range rep.ClosedLoop {
+		if !c.Exploratory {
+			t.Fatalf("cell with %d samples must be marked exploratory", c.TotalSamples)
+		}
+		if c.PooledSuccess < 0.99 {
+			t.Fatalf("cell %s stream=%v conc=%d success=%.2f", c.Strategy, c.Stream, c.Concurrency, c.PooledSuccess)
+		}
+		if c.Stream && c.PooledTTFT == nil {
+			t.Fatalf("SSE cell %s must record PooledTTFT", c.Strategy)
+		}
+		if !c.Stream && c.PooledTTFT != nil {
+			t.Fatalf("non-stream cell %s must not record PooledTTFT", c.Strategy)
+		}
+	}
+	if len(rep.OpenLoop) != 3 {
+		t.Fatalf("open_loop len = %d, want 3", len(rep.OpenLoop))
+	}
+	if rep.StreamCancel == nil || !rep.StreamCancel.Passed {
+		t.Fatalf("stream cancel failed: %+v", rep.StreamCancel)
+	}
+	md := rep.Markdown()
+	if !strings.Contains(md, "探索性") || !strings.Contains(md, "并发流式取消与资源释放检查") {
+		t.Fatalf("unexpected markdown:\n%s", md)
+	}
+}
+
+func TestAlgoEvalFiveBaselinesAndThreeAblations(t *testing.T) {
+	rep, err := RunAlgoEval(context.Background(), AlgoConfig{
+		BusinessPath: repoPath(t, "eval", "datasets", "business_v1.jsonl"),
+		IFEvalPath:   repoPath(t, "eval", "datasets", "ifeval_subset_v1.jsonl"),
+		ProfilesPath: repoPath(t, "eval", "datasets", "model_eval_profiles.json"),
+		Split:        "all",
+		Seed:         42,
+	})
+	if err != nil {
+		t.Fatalf("RunAlgoEval: %v", err)
+	}
+	if rep.Meta.BusinessSHA256 == "" || rep.Meta.IFEvalSHA256 == "" {
+		t.Fatalf("missing dataset hashes: %+v", rep.Meta)
+	}
+	if rep.Meta.FullDatasetCount != 210 || rep.Meta.CommonSubsetCount >= rep.Meta.FullDatasetCount {
+		t.Fatalf("counts = %+v", rep.Meta)
+	}
+	if len(rep.CommonBaselines) != 5 || len(rep.FullBaselines) != 5 {
+		t.Fatalf("baselines len = %d / %d", len(rep.CommonBaselines), len(rep.FullBaselines))
+	}
+	selfFull := rep.FullBaselines[0]
+	if selfFull.Baseline != "fixed_self_hosted" || selfFull.LayerD.PricingKnown || selfFull.LayerD.TotalCostUSD != nil {
+		t.Fatalf("fixed_self_hosted must mark unknown pricing: %+v", selfFull.LayerD)
+	}
+	if selfFull.UnservableItems == 0 {
+		t.Fatalf("fixed_self_hosted must report unservable tools items in full dataset")
+	}
+	jevCommon := rep.CommonBaselines[4]
+	if jevCommon.Baseline != "jev" || jevCommon.LayerA == nil || len(jevCommon.LayerA.ConfusionMatrix) != 6 || jevCommon.LayerA.ComplexityMAE == nil {
+		t.Fatalf("jev layer A incomplete: %+v", jevCommon.LayerA)
+	}
+	if jevCommon.LayerD.RoutingCostMicros <= 0 {
+		t.Fatalf("jev must account for $0.042/MTok routing cost: %+v", jevCommon.LayerD)
+	}
+	if len(rep.Ablations) != 3 {
+		t.Fatalf("ablations = %d, want 3", len(rep.Ablations))
+	}
+	md := rep.Markdown()
+	if !strings.Contains(md, "unknown") || !strings.Contains(md, "Ablation 3") {
+		t.Fatalf("unexpected algo markdown:\n%s", md)
+	}
+}
+
+type stubAlgoClassifier struct{}
+
+func (stubAlgoClassifier) Classify(_ context.Context, in jev.Input) (*jev.Result, error) {
+	// 故意覆盖高复杂度非 strong 类别与低概率分支，验证 Ablation 2 与 Ablation 3 严格生效。
+	if strings.Contains(in.LastUserMessage, "SQL") || strings.Contains(in.LastUserMessage, "Go") {
+		return &jev.Result{
+			Mode:       "stub",
+			Model:      "jev-stub",
+			TaskType:   jev.ChoiceAnswer{Choice: "coding", Confidence: 0.85, Probabilities: map[string]float64{"coding": 0.9}},
+			Complexity: jev.ScoreAnswer{Score: 3.6, Confidence: 0.9, Probabilities: map[string]float64{"4": 0.9}},
+			Usage:      jev.Usage{InputTokens: 320, OutputTokens: 40},
+		}, nil
+	}
+	return &jev.Result{
+		Mode:       "stub",
+		Model:      "jev-stub",
+		TaskType:   jev.ChoiceAnswer{Choice: "complex_reasoning", Confidence: 0.4, Probabilities: map[string]float64{"complex_reasoning": 0.45}},
+		Complexity: jev.ScoreAnswer{Score: 2.0, Confidence: 0.8, Probabilities: map[string]float64{"2": 0.8}},
+		Usage:      jev.Usage{InputTokens: 320, OutputTokens: 40},
+	}, nil
+}
+
+func TestAlgoEvalAblationsRespondToSingleFactorToggles(t *testing.T) {
+	rep, err := RunAlgoEval(context.Background(), AlgoConfig{
+		BusinessPath: repoPath(t, "eval", "datasets", "business_v1.jsonl"),
+		IFEvalPath:   repoPath(t, "eval", "datasets", "ifeval_subset_v1.jsonl"),
+		ProfilesPath: repoPath(t, "eval", "datasets", "model_eval_profiles.json"),
+		Split:        "dev",
+		Seed:         42,
+		Classifier:   stubAlgoClassifier{},
+	})
+	if err != nil {
+		t.Fatalf("RunAlgoEval with stub: %v", err)
+	}
+	// Ablation 2 (disable_complexity_upgrade=true) 必须降低 strong 占比并改变费用。
+	if rep.Ablations[1].StrongShareDelta >= 0 || rep.Ablations[1].CostMicrosDelta >= 0 {
+		t.Fatalf("ablation 2 expected negative strong share & cost delta, got %+v", rep.Ablations[1])
+	}
+	// Ablation 3 (probability_threshold=0) 放行低概率 complex_reasoning，必须提高 strong 占比并增加费用。
+	if rep.Ablations[2].StrongShareDelta <= 0 || rep.Ablations[2].CostMicrosDelta <= 0 {
+		t.Fatalf("ablation 3 expected positive strong share & cost delta, got %+v", rep.Ablations[2])
+	}
+}
