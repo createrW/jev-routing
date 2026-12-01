@@ -19,6 +19,9 @@ chmod 600 "$secrets"
 add_secret JEV_BIFROST_ADMIN_USER jev-admin
 add_secret JEV_BIFROST_ADMIN_PASSWORD "$(rand_hex)"
 add_secret JEV_BIFROST_ENCRYPTION_KEY "$(rand_hex)"
+if [[ "${JEV_INCLUDE_BYOK_MASTER_KEY:-0}" == "1" ]]; then
+  add_secret JEV_BYOK_MASTER_KEY "$(rand_hex)"
+fi
 principals="$("$jevctl" principals -config "$config")"
 while IFS=$'\t' read -r _id _role _dept envname; do
   [[ -n "$envname" ]] && add_secret "$envname" "$(rand_hex)"

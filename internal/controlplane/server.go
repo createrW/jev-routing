@@ -20,9 +20,11 @@ import (
 	"time"
 
 	"jevrouting/internal/approval"
+	"jevrouting/internal/byok"
 	"jevrouting/internal/config"
 	"jevrouting/internal/ledger"
 	"jevrouting/internal/models"
+	"jevrouting/internal/ratelimit"
 	"jevrouting/internal/reconcile"
 	"jevrouting/internal/robot"
 	"jevrouting/internal/store"
@@ -64,6 +66,11 @@ type Logger interface {
 	Warn(msg string, args ...any)
 }
 
+// RequestCanceller 提供主动取消在途 BYOK 推理请求的能力。
+type RequestCanceller interface {
+	Cancel(requestID, principalID string) bool
+}
+
 // Deps 是控制面的依赖。
 type Deps struct {
 	Store      *store.Store
@@ -73,6 +80,12 @@ type Deps struct {
 	Reconciler Reconciler
 	Policy     config.Policy
 	Tokens     *Tokens
+	// Byok 是每用户 BYOK 连接管理服务。
+	Byok *byok.Service
+	// Canceller 用于主动取消本人在途的 BYOK 请求。
+	Canceller RequestCanceller
+	// AuthLimiter 限制认证失败频率（默认每分钟 10 次）。
+	AuthLimiter *ratelimit.Limiter
 	// Approvals 是分级审批引擎（计划 003 的 KTD7）。
 	Approvals *approval.Engine
 	// Support 是问答机器人（计划 003 的 KTD12）；为 nil 时问答接口返回 503。
@@ -96,7 +109,8 @@ type Server struct {
 	mux    *http.ServeMux
 	routes []string
 	// allowed 记录每条路由声明的允许角色（"METHOD /jev/api/v1/..." → 角色集合），供矩阵测试核对。
-	allowed map[string]roleSet
+	allowed     map[string]roleSet
+	authLimiter *ratelimit.Limiter
 	// heavy 是重查询共享的并发名额。
 	heavy chan struct{}
 }
@@ -112,7 +126,11 @@ func New(d Deps) *Server {
 	if d.HeavyTimeout <= 0 {
 		d.HeavyTimeout = 10 * time.Second
 	}
-	s := &Server{d: d, mux: http.NewServeMux(), allowed: map[string]roleSet{}, heavy: make(chan struct{}, d.HeavyConcurrency)}
+	authLim := d.AuthLimiter
+	if authLim == nil {
+		authLim = ratelimit.New(10, time.Minute, d.Now)
+	}
+	s := &Server{d: d, mux: http.NewServeMux(), allowed: map[string]roleSet{}, authLimiter: authLim, heavy: make(chan struct{}, d.HeavyConcurrency)}
 	// 身份与个人页面（AI 用户）。
 	s.route("GET", "/me", everyone, s.me)
 	s.route("GET", "/models", everyone, s.listModels)
@@ -120,6 +138,13 @@ func New(d Deps) *Server {
 	s.route("GET", "/me/usage", aiUserRoles, s.myUsage)
 	s.route("GET", "/me/keys", aiUserRoles, s.myKeys)
 	s.route("POST", "/grants/{id}/reveal", aiUserRoles, s.revealGrant)
+	// BYOK 连接管理与用量聚合（所有已登录人员均可使用自己的上游凭据）。
+	s.route("GET", "/me/connections", everyone, s.listConnections)
+	s.route("POST", "/me/connections", everyone, s.createConnection)
+	s.route("PATCH", "/me/connections/{id}", everyone, s.updateConnection)
+	s.route("POST", "/me/connections/{id}/enable", everyone, s.enableConnection)
+	s.route("POST", "/me/connections/{id}/disable", everyone, s.disableConnection)
+	s.route("GET", "/me/byok-usage", everyone, s.myByokUsage)
 	// 分级审批。
 	s.route("POST", "/approval-requests", aiUserRoles, s.submitApproval)
 	s.route("GET", "/approval-requests", everyone, s.listApprovals)
@@ -129,15 +154,18 @@ func New(d Deps) *Server {
 	s.route("POST", "/approval-requests/{id}/cancel", aiUserRoles, s.cancelRequest)
 	// 管理层的团队用量。
 	s.heavyRoute("GET", "/usage/teams", teamUsageRoles, s.teamUsage)
-	// 请求追踪（范围与字段按角色）。
+	// 请求追踪（范围与字段按角色）及本人主动取消。
 	s.route("GET", "/requests", everyone, s.listRequests)
 	s.route("GET", "/requests/{id}", everyone, s.getRequest)
+	s.route("POST", "/requests/{id}/cancel", everyone, s.cancelInFlightRequest)
 	// Key 与企业 AI 管理员。
 	s.route("GET", "/grants/{id}", everyone, s.getGrant)
 	s.route("POST", "/grants/{id}/revoke", opsRoles, s.revokeGrant)
 	s.heavyRoute("GET", "/admin/keys", opsRoles, s.adminKeys)
 	s.route("POST", "/admin/principals/{id}/suspend", opsRoles, s.suspendPrincipal)
 	s.route("POST", "/admin/principals/{id}/reprovision", opsRoles, s.reprovisionPrincipal)
+	s.route("POST", "/admin/principals/{id}/revoke-token", opsRoles, s.revokePrincipalToken)
+	s.route("POST", "/admin/principals/{id}/issue-token", opsRoles, s.issuePrincipalToken)
 	s.heavyRoute("GET", "/admin/anomalies", opsRoles, s.anomalies)
 	s.route("GET", "/reconciliation", opsRoles, s.listReconciliation)
 	s.route("POST", "/reconciliation/run", opsRoles, s.runReconciliation)
@@ -282,8 +310,8 @@ func (s *Server) route(method, path string, allowed roleSet, h handlerFunc) {
 	}
 	s.routes = append(s.routes, method+" "+full)
 	s.allowed[method+" "+full] = allowed
-	// 写操作接入通用幂等存储；领取 Key 的响应含明文，不进入存储（KTD12）。
-	idempotent := method == http.MethodPost && path != "/grants/{id}/reveal"
+	// 写操作接入通用幂等存储；含明文凭证的响应（领取 Key / 签发 token）不进入幂等表落盘（KTD12）。
+	idempotent := method == http.MethodPost && path != "/grants/{id}/reveal" && path != "/admin/principals/{id}/issue-token"
 	s.mux.HandleFunc(method+" "+full, func(w http.ResponseWriter, r *http.Request) {
 		p, ok := s.authenticate(w, r)
 		if !ok {

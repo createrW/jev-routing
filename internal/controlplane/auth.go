@@ -3,10 +3,14 @@ package controlplane
 import (
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"jevrouting/internal/config"
@@ -91,18 +95,75 @@ func (t *Tokens) Lookup(token string) (string, bool) {
 	return t.ids[match], true
 }
 
+// HashHex 返回静态环境变量 token 表中指定 principal 的 SHA-256 十六进制指纹（仅用于撤销登记）。
+func (t *Tokens) HashHex(principalID string) (string, bool) {
+	if t == nil || principalID == "" {
+		return "", false
+	}
+	for i, id := range t.ids {
+		if id == principalID {
+			return hex.EncodeToString(t.hashes[i][:]), true
+		}
+	}
+	return "", false
+}
+
+func clientIPKey(r *http.Request) string {
+	if r.RemoteAddr == "" {
+		return "unknown"
+	}
+	if h, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && h != "" {
+		return h
+	}
+	return r.RemoteAddr
+}
+
 func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (store.Principal, bool) {
+	ip := clientIPKey(r)
 	deny := func() (store.Principal, bool) {
+		if s.authLimiter != nil {
+			if allowed, wait := s.authLimiter.Allow(ip); !allowed {
+				w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(wait)))
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "too many failed authentication attempts; retry shortly")
+				return store.Principal{}, false
+			}
+		}
 		w.Header().Set("WWW-Authenticate", `Bearer realm="jev"`)
 		writeError(w, http.StatusUnauthorized, "unauthorized", "a valid principal bearer token is required")
 		return store.Principal{}, false
 	}
-	scheme, tok, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	scheme, rawTok, ok := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !ok || !strings.EqualFold(scheme, "Bearer") {
 		return deny()
 	}
-	id, ok := s.d.Tokens.Lookup(strings.TrimSpace(tok))
-	if !ok {
+	tok := strings.TrimSpace(rawTok)
+	if tok == "" {
+		return deny()
+	}
+	shaHex := store.KeyHash(tok)
+	var revoked int
+	if err := s.d.Store.R.QueryRowContext(r.Context(), `SELECT 1 FROM gateway_token_revocations WHERE token_sha256 = ?`, shaHex).Scan(&revoked); err == nil {
+		return deny()
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		s.fail(w, r, err)
+		return store.Principal{}, false
+	}
+
+	var id string
+	found := false
+	if s.d.Tokens != nil {
+		id, found = s.d.Tokens.Lookup(tok)
+	}
+	if !found {
+		err := s.d.Store.R.QueryRowContext(r.Context(), `SELECT principal_id FROM issued_gateway_tokens WHERE token_sha256 = ? AND status = 'active'`, shaHex).Scan(&id)
+		if err == nil {
+			found = true
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			s.fail(w, r, err)
+			return store.Principal{}, false
+		}
+	}
+	if !found {
 		return deny()
 	}
 	p, err := s.d.Store.GetPrincipal(r.Context(), id)

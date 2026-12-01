@@ -63,6 +63,61 @@ paths:
         "200": {description: Key 列表（有效与签发中的在前，最多 50 个）, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Key"}}, suspended: {type: boolean}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+  /jev/api/v1/me/connections:
+    get:
+      summary: 列出当前登录人名下的 BYOK 上游连接（不含明文或密文凭据）
+      responses:
+        "200": {description: 连接列表, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/ByokConnection"}}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+    post:
+      summary: 创建当前登录人的 BYOK 上游连接（Anthropic 或自部署 OpenAI 兼容模型）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ByokConnectionCreate"}
+      responses:
+        "201": {description: 已创建, content: {application/json: {schema: {type: object, properties: {connection: {$ref: "#/components/schemas/ByokConnection"}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /jev/api/v1/me/connections/{id}:
+    patch:
+      summary: 更新当前登录人名下的 BYOK 连接配置（递增 version；跨用户返回 404）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ByokConnectionUpdate"}
+      responses:
+        "200": {description: 更新后的连接, content: {application/json: {schema: {type: object, properties: {connection: {$ref: "#/components/schemas/ByokConnection"}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+  /jev/api/v1/me/connections/{id}/enable:
+    post:
+      summary: 启用当前登录人的 BYOK 连接（递增 version）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200": {description: 启用后的连接, content: {application/json: {schema: {type: object, properties: {connection: {$ref: "#/components/schemas/ByokConnection"}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /jev/api/v1/me/connections/{id}/disable:
+    post:
+      summary: 停用当前登录人的 BYOK 连接（递增 version）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200": {description: 停用后的连接, content: {application/json: {schema: {type: object, properties: {connection: {$ref: "#/components/schemas/ByokConnection"}}}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /jev/api/v1/me/byok-usage:
+    get:
+      summary: 按连接与模型聚合当前登录人的 BYOK 请求数、token 数、已计价费用与未知成本请求数
+      responses:
+        "200": {description: BYOK 用量聚合, content: {application/json: {schema: {$ref: "#/components/schemas/ByokUsageResponse"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
   /jev/api/v1/approval-requests:
     post:
       summary: 提交提额或新 Key 申请（AI 用户）；按金额逐级审批，最后一级通过即生效
@@ -187,6 +242,41 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {description: 不是有效的部门成员（not_ai_user）, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+  /jev/api/v1/admin/principals/{id}/revoke-token:
+    post:
+      summary: 撤销指定人员的网关登录 token（ai_admin / admin；原因必填，fail-closed 审计）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Reason"}
+      responses:
+        "200": {description: 撤销结果, content: {application/json: {schema: {type: object, properties: {principal_id: {type: string}, revoked_count: {type: integer}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /jev/api/v1/admin/principals/{id}/issue-token:
+    post:
+      summary: 为指定人员签发新的网关登录 token（ai_admin / admin；fail-closed 审计）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                reason: {type: string, maxLength: 500}
+                revoke_previous: {type: boolean}
+      responses:
+        "201": {description: 新签发 token（仅返回一次明文）, content: {application/json: {schema: {type: object, properties: {token_id: {type: string}, principal_id: {type: string}, token: {type: string}, token_prefix: {type: string}, created_at: {type: string, format: date-time}}}}}}
+        "400": {$ref: "#/components/responses/Invalid"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /jev/api/v1/admin/anomalies:
     get:
       summary: 请求异常（AI 管理员 / 平台管理员）：近 N 天按类别计数与最近 50 条，附白话解释；重查询
@@ -258,6 +348,14 @@ paths:
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200": {description: 追踪详情, content: {application/json: {schema: {$ref: "#/components/schemas/TraceDetail"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /jev/api/v1/requests/{id}/cancel:
+    post:
+      summary: 主动取消本人仍在途的 BYOK 推理请求（跨用户或不存在返回 404）
+      parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200": {description: 取消结果, content: {application/json: {schema: {type: object, properties: {jev_request_id: {type: string}, cancelled: {type: boolean}, settlement_state: {type: [string, "null"]}}}}}}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404": {$ref: "#/components/responses/NotFound"}
   /jev/api/v1/costs/departments:
@@ -706,6 +804,9 @@ components:
         latency_ms: {type: [integer, "null"]}
         ttft_ms: {type: [integer, "null"]}
         cost_micros: {type: [integer, "null"]}
+        cost_unknown: {type: boolean}
+        connection_id: {type: [string, "null"]}
+        stage_timings: {type: [object, "null"]}
         settlement_state: {type: [string, "null"]}
         completed_at: {type: [string, "null"], format: date-time}
         explanation: {$ref: "#/components/schemas/Explanation"}
@@ -785,3 +886,88 @@ components:
         requests_usage_unknown: {type: integer}
         requests_rejected: {type: integer}
         routing_cost_micros: {type: integer}
+    ByokConnection:
+      type: object
+      properties:
+        id: {type: string}
+        principal_id: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [anthropic, self_hosted]}
+        protocol: {type: string, enum: [anthropic_messages, openai_chat_completions]}
+        base_url: {type: string}
+        secret_masked: {type: string}
+        models: {type: array, items: {type: string}}
+        model_tiers: {type: object, additionalProperties: {type: string, enum: [cheap, std, strong]}}
+        supports: {type: object, properties: {stream: {type: boolean}, tools: {type: boolean}, vision: {type: boolean}, json: {type: boolean}}}
+        context_window: {type: integer}
+        max_output_tokens: {type: integer}
+        pricing_known: {type: boolean}
+        input_micro_usd_per_mtok: {type: [integer, "null"]}
+        output_micro_usd_per_mtok: {type: [integer, "null"]}
+        allow_auto: {type: boolean}
+        status: {type: string, enum: [active, disabled]}
+        version: {type: integer}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    ByokConnectionCreate:
+      type: object
+      additionalProperties: false
+      required: [name, kind, models]
+      properties:
+        name: {type: string}
+        kind: {type: string, enum: [anthropic, self_hosted]}
+        protocol: {type: string}
+        base_url: {type: string}
+        secret: {type: string}
+        models: {type: array, items: {type: string}}
+        model_tiers: {type: object, additionalProperties: {type: string}}
+        supports: {type: object, properties: {stream: {type: boolean}, tools: {type: boolean}, vision: {type: boolean}, json: {type: boolean}}}
+        context_window: {type: integer}
+        max_output_tokens: {type: integer}
+        pricing_known: {type: boolean}
+        input_micro_usd_per_mtok: {type: integer}
+        output_micro_usd_per_mtok: {type: integer}
+        allow_auto: {type: boolean}
+    ByokConnectionUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        protocol: {type: string}
+        base_url: {type: string}
+        secret: {type: string}
+        models: {type: array, items: {type: string}}
+        model_tiers: {type: object, additionalProperties: {type: string}}
+        supports: {type: object, properties: {stream: {type: boolean}, tools: {type: boolean}, vision: {type: boolean}, json: {type: boolean}}}
+        context_window: {type: integer}
+        max_output_tokens: {type: integer}
+        pricing_known: {type: boolean}
+        input_micro_usd_per_mtok: {type: integer}
+        output_micro_usd_per_mtok: {type: integer}
+        allow_auto: {type: boolean}
+    ByokUsageResponse:
+      type: object
+      properties:
+        principal_id: {type: string}
+        summary:
+          type: object
+          properties:
+            requests: {type: integer}
+            prompt_tokens: {type: integer}
+            completion_tokens: {type: integer}
+            known_cost_micros: {type: integer}
+            unknown_cost_requests: {type: integer}
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              connection_id: {type: string}
+              connection_name: {type: string}
+              connection_kind: {type: string}
+              model: {type: string}
+              requests: {type: integer}
+              prompt_tokens: {type: integer}
+              completion_tokens: {type: integer}
+              known_cost_micros: {type: integer}
+              unknown_cost_requests: {type: integer}

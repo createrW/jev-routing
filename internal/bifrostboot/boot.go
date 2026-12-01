@@ -43,6 +43,8 @@ type BootOptions struct {
 	Plugins []Plugin
 	// JevHandler 处理 /jev/ 下除 /jev/healthz 与 /jev/readyz 之外的路径；为 nil 时只提供健康检查。
 	JevHandler http.Handler
+	// ByokHandler 处理不带 x-bf-vk 且 Bearer 不以 sk-bf- 开头的 /v1/chat/completions 与 /v1/models 请求。
+	ByokHandler fasthttp.RequestHandler
 	// Ready 是就绪检查（/jev/readyz）：返回是否就绪与各项检查的结果。为 nil 时 /jev/readyz 与 /jev/healthz 相同。
 	Ready func(ctx context.Context) (bool, map[string]string)
 	// AllowedHosts 是 Host 头允许的额外主机名（127.0.0.1、localhost、::1 总是允许）。
@@ -216,8 +218,34 @@ func (g *Gateway) mount(opts BootOptions) {
 			jevRoot(ctx)
 			return
 		}
+		if opts.ByokHandler != nil && isByokPath(path) && shouldRouteToByok(ctx) {
+			opts.ByokHandler(ctx)
+			return
+		}
 		bifrostRoot(ctx)
 	}
+}
+
+func isByokPath(path string) bool {
+	return path == "/v1/chat/completions" || path == "/v1/models"
+}
+
+func shouldRouteToByok(ctx *fasthttp.RequestCtx) bool {
+	if len(ctx.Request.Header.Peek("x-bf-vk")) > 0 {
+		return false
+	}
+	auth := strings.TrimSpace(string(ctx.Request.Header.Peek("Authorization")))
+	if scheme, tok, ok := strings.Cut(auth, " "); ok && strings.EqualFold(scheme, "Bearer") {
+		if strings.HasPrefix(strings.TrimSpace(tok), "sk-bf-") {
+			return false
+		}
+	}
+	for _, h := range []string{"x-api-key", "x-goog-api-key", "api-key", "xi-api-key"} {
+		if strings.HasPrefix(strings.TrimSpace(string(ctx.Request.Header.Peek(h))), "sk-bf-") {
+			return false
+		}
+	}
+	return true
 }
 
 func hostname(hostport string) string {

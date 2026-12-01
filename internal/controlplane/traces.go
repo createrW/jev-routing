@@ -38,6 +38,9 @@ type traceView struct {
 	LatencyMS       *int64          `json:"latency_ms"`
 	TTFTMS          *int64          `json:"ttft_ms"`
 	CostMicros      *int64          `json:"cost_micros"`
+	CostUnknown     bool            `json:"cost_unknown"`
+	ConnectionID    *string         `json:"connection_id"`
+	StageTimings    json.RawMessage `json:"stage_timings,omitempty"`
 	SettlementState *string         `json:"settlement_state"`
 	CompletedAt     *string         `json:"completed_at"`
 	// Explanation 是结果的白话解释（KTD9），对所有能看到这个请求的角色都有。
@@ -48,7 +51,7 @@ type traceView struct {
 
 const traceSelect = `SELECT jev_request_id, grant_id, principal_id, team_id, department_id, received_at, endpoint, stream, requested_model, strategy,
 	route_source, route_reason, desired_tier, target_model, fallbacks_json, decision, reject_status, reject_code, served_model,
-	attempts_count, latency_ms, ttft_ms, cost_micros, settlement_state, completed_at FROM request_traces`
+	attempts_count, latency_ms, ttft_ms, cost_micros, settlement_state, completed_at, connection_id, cost_unknown, stage_timings_json FROM request_traces`
 
 func nstr(v sql.NullString) *string {
 	if !v.Valid {
@@ -73,13 +76,13 @@ func rawJSON(v sql.NullString) json.RawMessage {
 
 func scanTrace(row rowScanner) (traceView, error) {
 	var v traceView
-	var grant, principal, team, dept, reqModel, strategy, src, reason, tier, target, fallbacks, rejCode, served, settle sql.NullString
+	var grant, principal, team, dept, reqModel, strategy, src, reason, tier, target, fallbacks, rejCode, served, settle, connID, stageTimings sql.NullString
 	var rejStatus, attempts, latency, ttft, cost, completed sql.NullInt64
 	var received int64
-	var stream int
+	var stream, costUnknown int
 	if err := row.Scan(&v.JevRequestID, &grant, &principal, &team, &dept, &received, &v.Endpoint, &stream, &reqModel, &strategy,
 		&src, &reason, &tier, &target, &fallbacks, &v.Decision, &rejStatus, &rejCode, &served,
-		&attempts, &latency, &ttft, &cost, &settle, &completed); err != nil {
+		&attempts, &latency, &ttft, &cost, &settle, &completed, &connID, &costUnknown, &stageTimings); err != nil {
 		return v, err
 	}
 	v.GrantID, v.PrincipalID, v.TeamID, v.DepartmentID = nstr(grant), nstr(principal), nstr(team), nstr(dept)
@@ -88,6 +91,13 @@ func scanTrace(row rowScanner) (traceView, error) {
 	v.DesiredTier, v.TargetModel, v.Fallbacks = nstr(tier), nstr(target), rawJSON(fallbacks)
 	v.RejectStatus, v.RejectCode, v.ServedModel = nint(rejStatus), nstr(rejCode), nstr(served)
 	v.AttemptsCount, v.LatencyMS, v.TTFTMS, v.CostMicros = nint(attempts), nint(latency), nint(ttft), nint(cost)
+	v.ConnectionID, v.CostUnknown = nstr(connID), costUnknown == 1
+	if v.CostUnknown && v.CostMicros != nil && *v.CostMicros == 0 {
+		v.CostMicros = nil
+	}
+	if stageTimings.Valid && stageTimings.String != "" {
+		v.StageTimings = json.RawMessage(stageTimings.String)
+	}
 	v.SettlementState = nstr(settle)
 	if completed.Valid {
 		v.CompletedAt = tsPtr(&completed.Int64)
@@ -185,6 +195,8 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Pr
 type attemptView struct {
 	AttemptNo                int64   `json:"attempt_no"`
 	Model                    string  `json:"model"`
+	ConnectionID             *string `json:"connection_id,omitempty"`
+	PricingKnown             bool    `json:"pricing_known"`
 	DispatchedAt             string  `json:"dispatched_at"`
 	CompletedAt              *string `json:"completed_at"`
 	UsageState               string  `json:"usage_state"`
@@ -266,7 +278,7 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 			res.FinalizedAt = tsPtr(&finalized.Int64)
 		}
 		out["reservation"] = res
-		rows, err := tx.QueryContext(ctx, `SELECT attempt_no, model, dispatched_at, completed_at, usage_state, outcome, status_code,
+		rows, err := tx.QueryContext(ctx, `SELECT attempt_no, model, connection_id, pricing_known, dispatched_at, completed_at, usage_state, outcome, status_code,
 			error_code, prompt_tokens, completion_tokens, cost_micros, usage_estimated, delivered_output_tokens_est, first_content_at,
 			bifrost_log_id FROM attempts WHERE reservation_id = ? ORDER BY attempt_no`, id)
 		if err != nil {
@@ -278,13 +290,14 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 			var a attemptView
 			var dispatched int64
 			var completedAt, firstContent sql.NullInt64
-			var outcome, errCode, logID sql.NullString
+			var connID, outcome, errCode, logID sql.NullString
 			var status, prompt, completion, cost, delivered sql.NullInt64
-			var estimated int
-			if err := rows.Scan(&a.AttemptNo, &a.Model, &dispatched, &completedAt, &a.UsageState, &outcome, &status,
+			var pricingKnown, estimated int
+			if err := rows.Scan(&a.AttemptNo, &a.Model, &connID, &pricingKnown, &dispatched, &completedAt, &a.UsageState, &outcome, &status,
 				&errCode, &prompt, &completion, &cost, &estimated, &delivered, &firstContent, &logID); err != nil {
 				return err
 			}
+			a.ConnectionID, a.PricingKnown = nstr(connID), pricingKnown == 1
 			a.DispatchedAt = ts(dispatched)
 			if completedAt.Valid {
 				a.CompletedAt = tsPtr(&completedAt.Int64)
@@ -294,6 +307,9 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 			}
 			a.Outcome, a.StatusCode, a.ErrorCode = nstr(outcome), nint(status), nstr(errCode)
 			a.PromptTokens, a.CompletionTokens, a.CostMicros = nint(prompt), nint(completion), nint(cost)
+			if !a.PricingKnown {
+				a.CostMicros = nil
+			}
 			a.UsageEstimated, a.DeliveredOutputTokensEst = estimated == 1, nint(delivered)
 			if logID.Valid && canSeeBifrostLogs(p) {
 				u := "/api/logs/" + url.PathEscape(logID.String)

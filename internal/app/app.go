@@ -26,6 +26,7 @@ import (
 	"jevrouting/internal/approval"
 	"jevrouting/internal/bifrostadmin"
 	"jevrouting/internal/bifrostboot"
+	"jevrouting/internal/byok"
 	"jevrouting/internal/config"
 	"jevrouting/internal/controlplane"
 	"jevrouting/internal/devstatus"
@@ -37,6 +38,7 @@ import (
 	"jevrouting/internal/reconcile"
 	"jevrouting/internal/robot"
 	"jevrouting/internal/router"
+	"jevrouting/internal/ssrf"
 	"jevrouting/internal/store"
 	"jevrouting/internal/support"
 )
@@ -72,6 +74,7 @@ type App struct {
 	Robot      *robot.Robot
 	Reconciler *reconcile.Reconciler
 	Plugin     *gateway.Plugin
+	Byok       *byok.Gateway
 	Control    *controlplane.Server
 	Config     *config.Config
 	Registry   *models.Registry
@@ -208,15 +211,48 @@ func Build(ctx context.Context, o Options) (*App, error) {
 	if intentEval.Status != "ok" || intentEval.Accuracy < 0.9 || intentEval.HandoffMissed > 0 {
 		o.Logger.Warn("support intent evaluation below the bar: status=%s accuracy=%.2f handoff_missed=%d", intentEval.Status, intentEval.Accuracy, intentEval.HandoffMissed)
 	}
+	allowedPrivate, err := ssrf.ParseCIDRs(cfg.Security.AllowedPrivateCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("security.allowed_private_cidrs: %w", err)
+	}
+	byokMasterKey, byokKeyID, err := byok.LoadMasterKey(o.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	allowPrivateHTTP := len(allowedPrivate) > 0
+	byokSvc := byok.NewService(byok.ServiceConfig{
+		Store:                      st,
+		MasterKey:                  byokMasterKey,
+		KeyID:                      byokKeyID,
+		AllowedPrivate:             allowedPrivate,
+		AllowHTTPForAllowedPrivate: allowPrivateHTTP,
+	})
+	byokPol := policy.Settings{MaxFallbacks: cfg.Policy.MaxFallbacks, DefaultMaxOutputTokens: int64(cfg.Policy.DefaultMaxOutputTokens),
+		TailAllowanceTokens: cfg.Reconcile.TailAllowanceTokens, CapabilityFloor: cfg.Policy.CapabilityFloor}
+	a.Byok = byok.NewGateway(byok.GatewayDeps{
+		Service:                    byokSvc,
+		Store:                      st,
+		Ledger:                     a.Ledger,
+		Router:                     router.New(cls, cfg.Router, cfg.Jev),
+		Policy:                     byokPol,
+		DefaultStrategy:            router.Strategy(cfg.Router.DefaultStrategy),
+		Tokens:                     tokens,
+		DevMode:                    o.DevMode,
+		Logger:                     o.Logger,
+		Reconcile:                  cfg.Reconcile,
+		AllowedPrivate:             allowedPrivate,
+		AllowHTTPForAllowedPrivate: allowPrivateHTTP,
+		MaxInFlightPerConn:         cfg.Policy.MaxInFlightPerGrant,
+	})
 	a.Control = controlplane.New(controlplane.Deps{Store: st, Ledger: a.Ledger, Registry: reg, Robot: a.Robot, Reconciler: a.Reconciler,
-		Approvals: approvals, Policy: cfg.Policy, Tokens: tokens, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger,
+		Approvals: approvals, Policy: cfg.Policy, Tokens: tokens, Byok: byokSvc, Canceller: a.Byok, DevMode: o.DevMode, Location: cfg.Location(), Logger: o.Logger,
 		DevStatus: a.DevStatus, Support: a.Support})
 	a.Gateway, err = bifrostboot.Boot(ctx, bifrostboot.BootOptions{
 		Registry: reg,
 		Config: bifrostboot.Options{AppDir: o.AppDir, ListenHost: o.ListenHost, ListenPort: o.ListenPort,
 			BaseURLOverrides: o.BaseURLOverrides, ProviderRequestTimeout: cfg.Reconcile.ProviderRequestTimeout.D(),
 			StreamIdleTimeout: cfg.Reconcile.StreamIdleTimeout.D()},
-		Version: o.Version, Logger: o.Logger, DevMode: o.DevMode, JevHandler: a.Control, Ready: a.ready,
+		Version: o.Version, Logger: o.Logger, DevMode: o.DevMode, JevHandler: a.Control, ByokHandler: a.Byok.HandleFastHTTP, Ready: a.ready,
 		Plugins: []bifrostboot.Plugin{{Plugin: a.Plugin, Placement: schemas.PluginPlacementPreBuiltin, Order: 0}},
 	})
 	if err != nil {
@@ -570,6 +606,9 @@ func (a *App) Run() error {
 		onSignal: func(s os.Signal) {
 			a.opts.Logger.Info("received %v: draining, new inference requests get 503", s)
 			a.Plugin.SetDraining()
+			if a.Byok != nil {
+				a.Byok.SetDraining()
+			}
 			a.cancel() // 后台任务现在就停：监听即将关闭，它们的回环调用只会失败
 		},
 		closeUnused: func() {
@@ -613,8 +652,14 @@ func (a *App) finishForced() (settled bool) {
 
 func (a *App) drain() {
 	a.Plugin.SetDraining()
+	if a.Byok != nil {
+		a.Byok.SetDraining()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()
+	if a.Byok != nil {
+		a.Byok.Drain(ctx)
+	}
 	if n := a.Plugin.Drain(ctx); n > 0 {
 		a.opts.Logger.Info("drain: finalized %d in-flight requests before closing the store", n)
 	}
@@ -629,6 +674,9 @@ func (a *App) Serve(ln net.Listener) error {
 // Shutdown 按 Run 的关闭顺序关闭（测试用）：draining → 停止 HTTP 服务 → 结算剩余请求 → 停止后台任务 → 关闭 store。
 func (a *App) Shutdown(ctx context.Context) error {
 	a.Plugin.SetDraining()
+	if a.Byok != nil {
+		a.Byok.SetDraining()
+	}
 	err := a.Gateway.Shutdown(ctx)
 	a.drain()
 	a.close()
