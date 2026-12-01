@@ -79,3 +79,30 @@ func parseFaults(text, model string) (Faults, error) {
 	}
 	return f, nil
 }
+
+// ExtractStatusFaultModels 返回文本中所有带 @model 限定的 [[mock:status=...@model]] 目标模型列表（去重保序）。
+func ExtractStatusFaultModels(text string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range markerRe.FindAllStringSubmatch(text, -1) {
+		if m[1] == "status" && m[3] != "" && !seen[m[3]] {
+			seen[m[3]] = true
+			out = append(out, m[3])
+		}
+	}
+	return out
+}
+
+// HasUnscopedBlockingFault 检查文本是否包含不限定模型且预期导致请求失败/挂起的标记。
+func HasUnscopedBlockingFault(text string) bool {
+	for _, m := range markerRe.FindAllStringSubmatch(text, -1) {
+		if m[3] != "" {
+			continue
+		}
+		switch m[1] {
+		case "status", "hang", "midstream_error_after":
+			return true
+		}
+	}
+	return false
+}

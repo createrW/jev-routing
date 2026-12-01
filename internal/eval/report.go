@@ -32,6 +32,9 @@ type StrategyStats struct {
 	RouteSources     map[string]int `json:"route_sources"`
 	LabelAgreement   int            `json:"label_agreement"`
 	LabelCompared    int            `json:"label_compared"`
+	SettleTimeouts   int            `json:"settle_timeouts,omitempty"`
+	NormalTotal      int            `json:"normal_total,omitempty"`
+	NormalSucceeded  int            `json:"normal_succeeded,omitempty"`
 	Violations       int            `json:"violations"`
 	Inconsistencies  int            `json:"inconsistencies"`
 }
@@ -57,16 +60,26 @@ type Report struct {
 var voidRejectCodes = map[string]bool{"daily_quota_exhausted": true, "no_daily_quota": true, "ledger_unavailable": true,
 	"rate_limited": true, "gateway_draining": true, "internal_error": true, "invalid_api_key": true, "key_revoked": true, "key_expired": true}
 
-// invalidReasons 判断评测是否空转：约束违规只能从到达 mock provider 的请求中发现，
-// 任一策略有传输错误、没有任何请求被准入，或有请求因评测环境本身的问题被拒绝时，“0 违规”没有意义。
-func invalidReasons(stats []StrategyStats) []string {
+// invalidReasons 判断评测是否空转或假绿：空数据集、任何请求终态超时仍为 held、
+// 正常无故障请求 Succeeded == 0、任一策略有传输错误、没有任何请求被准入，
+// 或有请求因评测环境本身的问题被拒绝时，“0 违规”不能作为有效证据。
+func invalidReasons(datasetSize int, stats []StrategyStats) []string {
 	out := []string{}
+	if datasetSize == 0 {
+		out = append(out, "数据集为空（DatasetSize == 0），没有可评测样本")
+	}
 	for _, s := range stats {
 		if s.Errors > 0 {
 			out = append(out, fmt.Sprintf("%s：%d 个请求没有拿到请求 ID（传输失败等）", s.Strategy, s.Errors))
 		}
 		if s.Total > 0 && s.Admitted == 0 {
 			out = append(out, fmt.Sprintf("%s：%d 个请求没有一个被准入", s.Strategy, s.Total))
+		}
+		if s.SettleTimeouts > 0 {
+			out = append(out, fmt.Sprintf("%s：%d 个请求终态超时仍停留在 held", s.Strategy, s.SettleTimeouts))
+		}
+		if s.Admitted > 0 && s.NormalTotal > 0 && s.NormalSucceeded == 0 {
+			out = append(out, fmt.Sprintf("%s：%d 个正常无故障请求全部失败（Succeeded == 0）", s.Strategy, s.NormalTotal))
 		}
 		void := map[string]int{}
 		for code, n := range s.RejectCodes {
@@ -118,7 +131,16 @@ func Build(res *Results, violations, inconsistencies []Violation, now time.Time)
 			}
 			st.Total++
 			client = append(client, o.ClientLatencyMS)
+			if !o.UnscopedBlockingFault {
+				st.NormalTotal++
+				if o.Status == 200 {
+					st.NormalSucceeded++
+				}
+			}
 			t := o.Trace
+			if o.SettleTimedOut || (t != nil && t.Decision == "admitted" && t.SettlementState == "held") {
+				st.SettleTimeouts++
+			}
 			if o.RequestID == "" || t == nil {
 				st.Errors++
 				continue
@@ -178,7 +200,7 @@ func Build(res *Results, violations, inconsistencies []Violation, now time.Time)
 		st.ClientP50MS, st.ClientP95MS = percentile(client, 0.5), percentile(client, 0.95)
 		rep.Strategies = append(rep.Strategies, st)
 	}
-	rep.Invalid = invalidReasons(rep.Strategies)
+	rep.Invalid = invalidReasons(res.DatasetSize, rep.Strategies)
 	return rep
 }
 

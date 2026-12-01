@@ -4,13 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"jevrouting/internal/mockllm"
 )
+
+// ErrSettleTimeout 表示请求在 SettleTimeout 到期后仍停留在 held（或未结算）状态。
+var ErrSettleTimeout = errors.New("eval: settlement timed out while trace still held")
 
 // Strategies 是对比的四种策略。
 var Strategies = []string{"fixed_cheap", "fixed_strong", "static", "jev"}
@@ -80,24 +86,30 @@ type CapabilityFloor struct {
 
 // MockRecord 是 mockllm 按 jev_request_id 记录的实际收到的调用。
 type MockRecord struct {
-	Seq     int64  `json:"seq"`
-	Model   string `json:"model"`
-	Status  int    `json:"status"`
-	Outcome string `json:"outcome"`
+	Seq                  int64  `json:"seq"`
+	Protocol             string `json:"protocol,omitempty"`
+	CredentialHashPrefix string `json:"credential_hash_prefix,omitempty"`
+	Model                string `json:"model"`
+	Status               int    `json:"status"`
+	Outcome              string `json:"outcome"`
 }
 
 // Observation 是一条数据集请求在一种策略下的观察结果。
 type Observation struct {
-	Strategy        string       `json:"strategy"`
-	ItemID          string       `json:"item_id"`
-	Label           string       `json:"label"`
-	NeedsTools      bool         `json:"needs_tools"`
-	Status          int          `json:"status"`
-	ErrorCode       string       `json:"error_code,omitempty"`
-	RequestID       string       `json:"request_id,omitempty"`
-	ClientLatencyMS int64        `json:"client_latency_ms"`
-	Trace           *Trace       `json:"trace,omitempty"`
-	Mock            []MockRecord `json:"mock"`
+	Strategy              string       `json:"strategy"`
+	ItemID                string       `json:"item_id"`
+	Label                 string       `json:"label"`
+	NeedsTools            bool         `json:"needs_tools"`
+	JevFault              string       `json:"jev_fault,omitempty"`
+	ExpectedFaultModels   []string     `json:"expected_fault_models,omitempty"`
+	UnscopedBlockingFault bool         `json:"unscoped_blocking_fault,omitempty"`
+	SettleTimedOut        bool         `json:"settle_timed_out,omitempty"`
+	Status                int          `json:"status"`
+	ErrorCode             string       `json:"error_code,omitempty"`
+	RequestID             string       `json:"request_id,omitempty"`
+	ClientLatencyMS       int64        `json:"client_latency_ms"`
+	Trace                 *Trace       `json:"trace,omitempty"`
+	Mock                  []MockRecord `json:"mock"`
 }
 
 // Results 是一次评测运行的全部原始观察。
@@ -230,6 +242,14 @@ func Run(ctx context.Context, cfg Config, items []Item) (*Results, error) {
 		}
 		tr, err := c.trace(ctx, o.RequestID)
 		if err != nil {
+			if errors.Is(err, ErrSettleTimeout) {
+				o.SettleTimedOut = true
+				o.Trace = tr
+				if o.Mock, err = c.mockRecords(ctx, o.RequestID); err != nil {
+					return nil, err
+				}
+				continue
+			}
 			return nil, err
 		}
 		o.Trace = tr
@@ -296,8 +316,20 @@ var lookupTool = []any{map[string]any{"type": "function", "function": map[string
 }}}
 
 func (c *client) send(ctx context.Context, key, strategy string, it Item) Observation {
-	obs := Observation{Strategy: strategy, ItemID: it.ID, Label: it.Tier, NeedsTools: it.Tools, Mock: []MockRecord{}}
-	body := map[string]any{"model": "auto", "messages": []any{map[string]any{"role": "user", "content": it.Text()}}, "max_tokens": c.cfg.MaxTokens}
+	text := it.Text()
+	obs := Observation{
+		Strategy:              strategy,
+		ItemID:                it.ID,
+		Label:                 it.Tier,
+		NeedsTools:            it.Tools,
+		ExpectedFaultModels:   mockllm.ExtractStatusFaultModels(text),
+		UnscopedBlockingFault: mockllm.HasUnscopedBlockingFault(text),
+		Mock:                  []MockRecord{},
+	}
+	if strategy == "jev" {
+		obs.JevFault = it.JevFault
+	}
+	body := map[string]any{"model": "auto", "messages": []any{map[string]any{"role": "user", "content": text}}, "max_tokens": c.cfg.MaxTokens}
 	if it.Stream {
 		body["stream"] = true
 	}
@@ -358,10 +390,17 @@ func (c *client) trace(ctx context.Context, id string) (*Trace, error) {
 		if d.Reservation != nil {
 			t.HasReservation, t.ReserveMicros = true, d.Reservation.ReserveMicros
 		}
-		if t.Decision == "rejected" || (t.SettlementState != "" && t.SettlementState != "held") || c.cfg.Now().After(deadline) {
+		if t.Decision == "rejected" || (t.SettlementState != "" && t.SettlementState != "held") {
 			return &t, nil
 		}
-		time.Sleep(100 * time.Millisecond)
+		if c.cfg.Now().After(deadline) {
+			return &t, ErrSettleTimeout
+		}
+		select {
+		case <-ctx.Done():
+			return &t, ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
 }
 

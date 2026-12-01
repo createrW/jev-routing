@@ -2,6 +2,9 @@ package eval
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -106,5 +109,79 @@ func TestRunWithCapabilityFloorOff(t *testing.T) {
 			o.Trace == nil || o.Trace.CapabilityFloor != nil) {
 			t.Fatalf("floor off: fixed_cheap must reject the tool request: %+v %+v", o, o.Trace)
 		}
+	}
+}
+
+func TestRunMarksSettleTimedOutWhenTraceStaysHeld(t *testing.T) {
+	mockSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"requests": []any{map[string]any{"seq": 1, "model": "cheap-mini", "status": 200, "outcome": "completed"}}})
+	}))
+	defer mockSrv.Close()
+
+	gwSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/jev/api/v1/models":
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": []any{
+				map[string]any{"id": "mockllm/cheap-mini", "tier": "cheap", "input_micro_usd_per_mtok": 100000, "output_micro_usd_per_mtok": 400000, "supports": map[string]bool{"tools": false}},
+			}})
+		case "/jev/api/v1/approval-requests":
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": "ar-1"})
+		case "/jev/api/v1/approval-requests/ar-1/approve":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "approved", "result": map[string]any{"grant_id": "g-1"}})
+		case "/jev/api/v1/grants/g-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{"status": "active"})
+		case "/jev/api/v1/grants/g-1/reveal":
+			_ = json.NewEncoder(w).Encode(map[string]any{"key": "sk-eval-test"})
+		case "/v1/chat/completions":
+			w.Header().Set("x-jev-request-id", "req-held-1")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":"1"}`))
+		case "/jev/api/v1/requests/req-held-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"trace": map[string]any{
+					"decision":         "admitted",
+					"route_source":     "fixed",
+					"desired_tier":     "cheap",
+					"target_model":     "mockllm/cheap-mini",
+					"served_model":     "mockllm/cheap-mini",
+					"attempts_count":   1,
+					"settlement_state": "held",
+				},
+				"reservation": map[string]any{"state": "held", "reserve_micros": 100},
+				"attempts":    []any{map[string]any{"attempt_no": 0, "model": "mockllm/cheap-mini", "usage_state": "pending"}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gwSrv.Close()
+
+	res, err := Run(context.Background(), Config{
+		BaseURL:        gwSrv.URL,
+		MockURL:        mockSrv.URL,
+		ApplicantToken: "tok-app",
+		ApproverToken:  "tok-apr",
+		Strategies:     []string{"fixed_cheap"},
+		SettleTimeout:  150 * time.Millisecond,
+	}, []Item{{ID: "held-1", Prompt: "hello", Tier: "cheap"}})
+	if err != nil {
+		t.Fatalf("Run returned unexpected error: %v", err)
+	}
+	if len(res.Observations) != 1 || !res.Observations[0].SettleTimedOut {
+		t.Fatalf("expected SettleTimedOut=true, got %+v", res.Observations)
+	}
+	violations, _ := Validate(res)
+	foundTimeout := false
+	for _, v := range violations {
+		if v.Rule == "settlement_timeout" {
+			foundTimeout = true
+		}
+	}
+	if !foundTimeout {
+		t.Fatalf("expected settlement_timeout violation, got %+v", violations)
+	}
+	rep := Build(res, violations, nil, time.Now())
+	if len(rep.Invalid) == 0 || !strings.Contains(strings.Join(rep.Invalid, "\n"), "held") {
+		t.Fatalf("expected Invalid to intercept held timeout, got %v", rep.Invalid)
 	}
 }

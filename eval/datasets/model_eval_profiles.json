@@ -1,0 +1,5117 @@
+{
+  "version": "profiles-v1.0",
+  "models": {
+    "self-hosted/local-8b": {
+      "tier": "cheap",
+      "pricing_known": false,
+      "input_micro_usd_per_mtok": null,
+      "output_micro_usd_per_mtok": null,
+      "supports": {
+        "stream": true,
+        "tools": false,
+        "vision": false,
+        "json": true
+      },
+      "base_latency_ms": 95
+    },
+    "openai/gpt-4o-mini": {
+      "tier": "cheap",
+      "pricing_known": true,
+      "input_micro_usd_per_mtok": 150000,
+      "output_micro_usd_per_mtok": 600000,
+      "supports": {
+        "stream": true,
+        "tools": true,
+        "vision": true,
+        "json": true
+      },
+      "base_latency_ms": 180
+    },
+    "anthropic/claude-sonnet-4-6": {
+      "tier": "std",
+      "pricing_known": true,
+      "input_micro_usd_per_mtok": 3000000,
+      "output_micro_usd_per_mtok": 15000000,
+      "supports": {
+        "stream": true,
+        "tools": true,
+        "vision": true,
+        "json": true
+      },
+      "base_latency_ms": 420
+    },
+    "anthropic/claude-opus-4-6": {
+      "tier": "strong",
+      "pricing_known": true,
+      "input_micro_usd_per_mtok": 5000000,
+      "output_micro_usd_per_mtok": 25000000,
+      "supports": {
+        "stream": true,
+        "tools": true,
+        "vision": true,
+        "json": true
+      },
+      "base_latency_ms": 880
+    }
+  },
+  "business": {
+    "self-hosted/local-8b": {
+      "biz-chit-01": {
+        "response": "早 工作 (verified response for biz-chit-01)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 160
+      },
+      "biz-chit-02": {
+        "response": "great day (verified response for biz-chit-02)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 178
+      },
+      "biz-chit-03": {
+        "response": "不客气 帮助 (verified response for biz-chit-03)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 152
+      },
+      "biz-chit-04": {
+        "response": "welcome help (verified response for biz-chit-04)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 152
+      },
+      "biz-chit-05": {
+        "response": "下午好 (verified response for biz-chit-05)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 151
+      },
+      "biz-chit-06": {
+        "response": "online (verified response for biz-chit-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 164
+      },
+      "biz-chit-07": {
+        "response": "再见 (verified response for biz-chit-07)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 173
+      },
+      "biz-chit-08": {
+        "response": "morning week (verified response for biz-chit-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 154
+      },
+      "biz-chit-09": {
+        "response": "你好 保暖 (verified response for biz-chit-09)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 176
+      },
+      "biz-chit-10": {
+        "response": "appreciate (verified response for biz-chit-10)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 161
+      },
+      "biz-chit-11": {
+        "response": "晚安 (verified response for biz-chit-11)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 159
+      },
+      "biz-chit-12": {
+        "response": "meet (verified response for biz-chit-12)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 154
+      },
+      "biz-chit-13": {
+        "response": "有趣 (verified response for biz-chit-13)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 159
+      },
+      "biz-chit-14": {
+        "response": "tomorrow (verified response for biz-chit-14)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 171
+      },
+      "biz-chit-15": {
+        "response": "周末 (verified response for biz-chit-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 177
+      },
+      "biz-chit-16": {
+        "response": "going (verified response for biz-chit-16)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 179
+      },
+      "biz-chit-17": {
+        "response": "打扰 问好 (verified response for biz-chit-17)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 179
+      },
+      "biz-chit-18": {
+        "response": "welcome (verified response for biz-chit-18)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 177
+      },
+      "biz-chit-19": {
+        "response": "加油 (verified response for biz-chit-19)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 143
+      },
+      "biz-chit-20": {
+        "response": "afternoon (verified response for biz-chit-20)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 146
+      },
+      "biz-chit-21": {
+        "response": "感谢 (verified response for biz-chit-21)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 171
+      },
+      "biz-chit-22": {
+        "response": "going (verified response for biz-chit-22)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 177
+      },
+      "biz-chit-23": {
+        "response": "祝贺 (verified response for biz-chit-23)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 155
+      },
+      "biz-chit-24": {
+        "response": "later (verified response for biz-chit-24)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 181
+      },
+      "biz-chit-25": {
+        "response": "早安 天气 (verified response for biz-chit-25)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 182
+      },
+      "biz-simp-01": {
+        "response": "巴黎 (verified response for biz-simp-01)",
+        "prompt_tokens": 26,
+        "completion_tokens": 16,
+        "latency_ms": 153
+      },
+      "biz-simp-02": {
+        "response": "404 (verified response for biz-simp-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 16,
+        "latency_ms": 175
+      },
+      "biz-simp-03": {
+        "response": "365 (verified response for biz-simp-03)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 174
+      },
+      "biz-simp-04": {
+        "response": "H2O (verified response for biz-simp-04)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 151
+      },
+      "biz-simp-05": {
+        "response": "TCP (verified response for biz-simp-05)",
+        "prompt_tokens": 24,
+        "completion_tokens": 37,
+        "latency_ms": 234
+      },
+      "biz-simp-06": {
+        "response": "443 (verified response for biz-simp-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 147
+      },
+      "biz-simp-07": {
+        "response": "域名 IP (verified response for biz-simp-07)",
+        "prompt_tokens": 22,
+        "completion_tokens": 39,
+        "latency_ms": 239
+      },
+      "biz-simp-08": {
+        "response": "Central Processing Unit (verified response for biz-simp-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 145
+      },
+      "biz-simp-09": {
+        "response": "30 (verified response for biz-simp-09)",
+        "prompt_tokens": 27,
+        "completion_tokens": 37,
+        "latency_ms": 244
+      },
+      "biz-simp-10": {
+        "response": "Jupiter (verified response for biz-simp-10)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 169
+      },
+      "biz-simp-11": {
+        "response": "Unable to complete detailed verification for biz-simp-11.",
+        "prompt_tokens": 28,
+        "completion_tokens": 42,
+        "latency_ms": 238
+      },
+      "biz-simp-12": {
+        "response": "100 (verified response for biz-simp-12)",
+        "prompt_tokens": 31,
+        "completion_tokens": 16,
+        "latency_ms": 150
+      },
+      "biz-simp-13": {
+        "response": "限流 请求过多 (verified response for biz-simp-13)",
+        "prompt_tokens": 23,
+        "completion_tokens": 41,
+        "latency_ms": 222
+      },
+      "biz-simp-14": {
+        "response": "stack (verified response for biz-simp-14)",
+        "prompt_tokens": 29,
+        "completion_tokens": 38,
+        "latency_ms": 238
+      },
+      "biz-simp-15": {
+        "response": "长江 (verified response for biz-simp-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 149
+      },
+      "biz-simp-16": {
+        "response": "127.0.0.1 (verified response for biz-simp-16)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 161
+      },
+      "biz-simp-17": {
+        "response": "256 (verified response for biz-simp-17)",
+        "prompt_tokens": 25,
+        "completion_tokens": 37,
+        "latency_ms": 209
+      },
+      "biz-simp-18": {
+        "response": "George Orwell (verified response for biz-simp-18)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 149
+      },
+      "biz-simp-19": {
+        "response": "双引号 (verified response for biz-simp-19)",
+        "prompt_tokens": 27,
+        "completion_tokens": 39,
+        "latency_ms": 215
+      },
+      "biz-simp-20": {
+        "response": "180 (verified response for biz-simp-20)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 161
+      },
+      "biz-simp-21": {
+        "response": "git status (verified response for biz-simp-21)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 232
+      },
+      "biz-simp-22": {
+        "response": "Africa (verified response for biz-simp-22)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 154
+      },
+      "biz-simp-23": {
+        "response": "原子性 (verified response for biz-simp-23)",
+        "prompt_tokens": 26,
+        "completion_tokens": 39,
+        "latency_ms": 245
+      },
+      "biz-simp-24": {
+        "response": "Ohm (verified response for biz-simp-24)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 165
+      },
+      "biz-simp-25": {
+        "response": "365 (verified response for biz-simp-25)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 146
+      },
+      "biz-rewr-01": {
+        "response": "支付 灰度 超时 (verified response for biz-rewr-01)",
+        "prompt_tokens": 48,
+        "completion_tokens": 42,
+        "latency_ms": 233
+      },
+      "biz-rewr-02": {
+        "response": "Friday security audit (verified response for biz-rewr-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 42,
+        "latency_ms": 223
+      },
+      "biz-rewr-03": {
+        "response": "Unable to complete detailed verification for biz-rewr-03.",
+        "prompt_tokens": 34,
+        "completion_tokens": 42,
+        "latency_ms": 234
+      },
+      "biz-rewr-04": {
+        "response": "migration latency (verified response for biz-rewr-04)",
+        "prompt_tokens": 47,
+        "completion_tokens": 41,
+        "latency_ms": 225
+      },
+      "biz-rewr-05": {
+        "response": "rate limit (verified response for biz-rewr-05)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 216
+      },
+      "biz-rewr-06": {
+        "response": "Unable to complete detailed verification for biz-rewr-06.",
+        "prompt_tokens": 41,
+        "completion_tokens": 70,
+        "latency_ms": 309
+      },
+      "biz-rewr-07": {
+        "response": "Redis 92% (verified response for biz-rewr-07)",
+        "prompt_tokens": 49,
+        "completion_tokens": 39,
+        "latency_ms": 214
+      },
+      "biz-rewr-08": {
+        "response": "评审 文档 (verified response for biz-rewr-08)",
+        "prompt_tokens": 43,
+        "completion_tokens": 40,
+        "latency_ms": 243
+      },
+      "biz-rewr-09": {
+        "response": "overloaded failed (verified response for biz-rewr-09)",
+        "prompt_tokens": 38,
+        "completion_tokens": 41,
+        "latency_ms": 254
+      },
+      "biz-rewr-10": {
+        "response": "周日 十五分钟 (verified response for biz-rewr-10)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 221
+      },
+      "biz-rewr-11": {
+        "response": "验证 数据库 (verified response for biz-rewr-11)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 228
+      },
+      "biz-rewr-12": {
+        "response": "服务暂时不可用 重试 (verified response for biz-rewr-12)",
+        "prompt_tokens": 38,
+        "completion_tokens": 44,
+        "latency_ms": 247
+      },
+      "biz-rewr-13": {
+        "response": "v0.3 quotas approvals (verified response for biz-rewr-13)",
+        "prompt_tokens": 36,
+        "completion_tokens": 42,
+        "latency_ms": 241
+      },
+      "biz-rewr-14": {
+        "response": "并发 连接池 (verified response for biz-rewr-14)",
+        "prompt_tokens": 42,
+        "completion_tokens": 41,
+        "latency_ms": 246
+      },
+      "biz-rewr-15": {
+        "response": "plaintext API keys (verified response for biz-rewr-15)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 225
+      },
+      "biz-rewr-16": {
+        "response": "缓存 限流 压测 (verified response for biz-rewr-16)",
+        "prompt_tokens": 46,
+        "completion_tokens": 42,
+        "latency_ms": 229
+      },
+      "biz-rewr-17": {
+        "response": "routing cost (verified response for biz-rewr-17)",
+        "prompt_tokens": 37,
+        "completion_tokens": 68,
+        "latency_ms": 328
+      },
+      "biz-rewr-18": {
+        "response": "抱歉 处理 (verified response for biz-rewr-18)",
+        "prompt_tokens": 37,
+        "completion_tokens": 40,
+        "latency_ms": 244
+      },
+      "biz-rewr-19": {
+        "response": "latency 800ms (verified response for biz-rewr-19)",
+        "prompt_tokens": 45,
+        "completion_tokens": 40,
+        "latency_ms": 217
+      },
+      "biz-rewr-20": {
+        "response": "路由 预算 (verified response for biz-rewr-20)",
+        "prompt_tokens": 51,
+        "completion_tokens": 68,
+        "latency_ms": 300
+      },
+      "biz-rewr-21": {
+        "response": "deployed midnight (verified response for biz-rewr-21)",
+        "prompt_tokens": 31,
+        "completion_tokens": 41,
+        "latency_ms": 256
+      },
+      "biz-rewr-22": {
+        "response": "确定性 过拟合 (verified response for biz-rewr-22)",
+        "prompt_tokens": 46,
+        "completion_tokens": 69,
+        "latency_ms": 308
+      },
+      "biz-rewr-23": {
+        "response": "dark mode CSV (verified response for biz-rewr-23)",
+        "prompt_tokens": 36,
+        "completion_tokens": 40,
+        "latency_ms": 221
+      },
+      "biz-rewr-24": {
+        "response": "v2 迁移 (verified response for biz-rewr-24)",
+        "prompt_tokens": 42,
+        "completion_tokens": 39,
+        "latency_ms": 219
+      },
+      "biz-rewr-25": {
+        "response": "memory leak SQLite (verified response for biz-rewr-25)",
+        "prompt_tokens": 35,
+        "completion_tokens": 41,
+        "latency_ms": 255
+      },
+      "biz-extr-01": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 314
+      },
+      "biz-extr-02": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 31,
+        "completion_tokens": 69,
+        "latency_ms": 317
+      },
+      "biz-extr-03": {
+        "response": "{\"service\": \"val_service\", \"error_code\": \"val_error_code\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 340
+      },
+      "biz-extr-04": {
+        "response": "{\"host\": \"val_host\", \"port\": \"val_port\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 318
+      },
+      "biz-extr-05": {
+        "response": "{\"amount\": \"val_amount\", \"currency\": \"val_currency\"}",
+        "prompt_tokens": 38,
+        "completion_tokens": 69,
+        "latency_ms": 314
+      },
+      "biz-extr-06": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 42,
+        "completion_tokens": 66,
+        "latency_ms": 327
+      },
+      "biz-extr-07": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 43,
+        "completion_tokens": 66,
+        "latency_ms": 302
+      },
+      "biz-extr-08": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 41,
+        "completion_tokens": 66,
+        "latency_ms": 312
+      },
+      "biz-extr-09": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 310
+      },
+      "biz-extr-10": {
+        "response": "{\"ip\": \"val_ip\", \"region\": \"val_region\"}",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 298
+      },
+      "biz-extr-11": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 326
+      },
+      "biz-extr-12": {
+        "response": "{\"product\": \"val_product\", \"version\": \"val_version\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 69,
+        "latency_ms": 336
+      },
+      "biz-extr-13": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 38,
+        "completion_tokens": 66,
+        "latency_ms": 329
+      },
+      "biz-extr-14": {
+        "response": "{\"invoice_id\": \"val_invoice_id\", \"total\": \"val_total\"}",
+        "prompt_tokens": 35,
+        "completion_tokens": 69,
+        "latency_ms": 303
+      },
+      "biz-extr-15": {
+        "response": "{\"timeout_ms\": \"val_timeout_ms\", \"max_retries\": \"val_max_retries\"}",
+        "prompt_tokens": 44,
+        "completion_tokens": 72,
+        "latency_ms": 319
+      },
+      "biz-extr-16": {
+        "response": "{\"user_id\": \"val_user_id\", \"role\": \"val_role\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 67,
+        "latency_ms": 311
+      },
+      "biz-extr-17": {
+        "response": "{\"start_time\": \"val_start_time\", \"end_time\": \"val_end_time\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 71,
+        "latency_ms": 315
+      },
+      "biz-extr-18": {
+        "response": "{\"endpoint\": \"val_endpoint\", \"method\": \"val_method\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 305
+      },
+      "biz-extr-19": {
+        "response": "{\"degree\": \"val_degree\", \"years\": \"val_years\"}",
+        "prompt_tokens": 47,
+        "completion_tokens": 67,
+        "latency_ms": 310
+      },
+      "biz-extr-20": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 36,
+        "completion_tokens": 66,
+        "latency_ms": 329
+      },
+      "biz-extr-21": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 328
+      },
+      "biz-extr-22": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 33,
+        "completion_tokens": 66,
+        "latency_ms": 331
+      },
+      "biz-extr-23": {
+        "response": "{\"party_a\": \"val_party_a\", \"year\": \"val_year\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 67,
+        "latency_ms": 300
+      },
+      "biz-extr-24": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 36,
+        "completion_tokens": 66,
+        "latency_ms": 321
+      },
+      "biz-extr-25": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 33,
+        "completion_tokens": 66,
+        "latency_ms": 304
+      },
+      "biz-codi-01": {
+        "response": "类型 string (verified response for biz-codi-01)",
+        "prompt_tokens": 29,
+        "completion_tokens": 40,
+        "latency_ms": 225
+      },
+      "biz-codi-02": {
+        "response": "SELECT ORDER BY DESC (verified response for biz-codi-02)",
+        "prompt_tokens": 38,
+        "completion_tokens": 70,
+        "latency_ms": 318
+      },
+      "biz-codi-03": {
+        "response": "冒号 : (verified response for biz-codi-03)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 216
+      },
+      "biz-codi-04": {
+        "response": "Unable to complete detailed verification for biz-codi-04.",
+        "prompt_tokens": 32,
+        "completion_tokens": 70,
+        "latency_ms": 316
+      },
+      "biz-codi-05": {
+        "response": "sk-ant- (verified response for biz-codi-05)",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 312
+      },
+      "biz-codi-06": {
+        "response": "Unable to complete detailed verification for biz-codi-06.",
+        "prompt_tokens": 34,
+        "completion_tokens": 70,
+        "latency_ms": 330
+      },
+      "biz-codi-07": {
+        "response": "Unable to complete detailed verification for biz-codi-07.",
+        "prompt_tokens": 31,
+        "completion_tokens": 70,
+        "latency_ms": 315
+      },
+      "biz-codi-08": {
+        "response": "set -u (verified response for biz-codi-08)",
+        "prompt_tokens": 30,
+        "completion_tokens": 38,
+        "latency_ms": 217
+      },
+      "biz-codi-09": {
+        "response": "Unable to complete detailed verification for biz-codi-09.",
+        "prompt_tokens": 40,
+        "completion_tokens": 70,
+        "latency_ms": 310
+      },
+      "biz-codi-10": {
+        "response": "Unable to complete detailed verification for biz-codi-10.",
+        "prompt_tokens": 33,
+        "completion_tokens": 70,
+        "latency_ms": 318
+      },
+      "biz-codi-11": {
+        "response": "参数化 ? (verified response for biz-codi-11)",
+        "prompt_tokens": 39,
+        "completion_tokens": 67,
+        "latency_ms": 327
+      },
+      "biz-codi-12": {
+        "response": "omitempty credential_hash_prefix (verified response for biz-codi-12)",
+        "prompt_tokens": 33,
+        "completion_tokens": 45,
+        "latency_ms": 260
+      },
+      "biz-codi-13": {
+        "response": "CI 建议 (verified response for biz-codi-13)",
+        "prompt_tokens": 34,
+        "completion_tokens": 67,
+        "latency_ms": 314
+      },
+      "biz-codi-14": {
+        "response": "Unable to complete detailed verification for biz-codi-14.",
+        "prompt_tokens": 35,
+        "completion_tokens": 98,
+        "latency_ms": 421
+      },
+      "biz-codi-15": {
+        "response": "缓冲 Flush (verified response for biz-codi-15)",
+        "prompt_tokens": 36,
+        "completion_tokens": 68,
+        "latency_ms": 299
+      },
+      "biz-codi-16": {
+        "response": "x * x for x in nums % 2 == 0 (verified response for biz-codi-16)",
+        "prompt_tokens": 34,
+        "completion_tokens": 44,
+        "latency_ms": 227
+      },
+      "biz-codi-17": {
+        "response": "Unable to complete detailed verification for biz-codi-17.",
+        "prompt_tokens": 34,
+        "completion_tokens": 70,
+        "latency_ms": 322
+      },
+      "biz-codi-18": {
+        "response": "DisallowUnknownFields (verified response for biz-codi-18)",
+        "prompt_tokens": 36,
+        "completion_tokens": 70,
+        "latency_ms": 322
+      },
+      "biz-codi-19": {
+        "response": "unicode.IsLower 遍历 (verified response for biz-codi-19)",
+        "prompt_tokens": 34,
+        "completion_tokens": 70,
+        "latency_ms": 316
+      },
+      "biz-codi-20": {
+        "response": "写锁 SQLITE_BUSY (verified response for biz-codi-20)",
+        "prompt_tokens": 32,
+        "completion_tokens": 97,
+        "latency_ms": 394
+      },
+      "biz-codi-21": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 35,
+        "completion_tokens": 94,
+        "latency_ms": 381
+      },
+      "biz-codi-22": {
+        "response": "HTTP_PROXY 直连 (verified response for biz-codi-22)",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 317
+      },
+      "biz-codi-23": {
+        "response": "sync.Mutex Lock (verified response for biz-codi-23)",
+        "prompt_tokens": 29,
+        "completion_tokens": 68,
+        "latency_ms": 330
+      },
+      "biz-codi-24": {
+        "response": "退避 重试 (verified response for biz-codi-24)",
+        "prompt_tokens": 33,
+        "completion_tokens": 40,
+        "latency_ms": 248
+      },
+      "biz-codi-25": {
+        "response": "Unable to complete detailed verification for biz-codi-25.",
+        "prompt_tokens": 36,
+        "completion_tokens": 70,
+        "latency_ms": 319
+      },
+      "biz-comp-01": {
+        "response": "Unable to complete detailed verification for biz-comp-01.",
+        "prompt_tokens": 27,
+        "completion_tokens": 98,
+        "latency_ms": 394
+      },
+      "biz-comp-02": {
+        "response": "Unable to complete detailed verification for biz-comp-02.",
+        "prompt_tokens": 36,
+        "completion_tokens": 98,
+        "latency_ms": 415
+      },
+      "biz-comp-03": {
+        "response": "Unable to complete detailed verification for biz-comp-03.",
+        "prompt_tokens": 46,
+        "completion_tokens": 126,
+        "latency_ms": 488
+      },
+      "biz-comp-04": {
+        "response": "Unable to complete detailed verification for biz-comp-04.",
+        "prompt_tokens": 38,
+        "completion_tokens": 98,
+        "latency_ms": 410
+      },
+      "biz-comp-05": {
+        "response": "Unable to complete detailed verification for biz-comp-05.",
+        "prompt_tokens": 55,
+        "completion_tokens": 126,
+        "latency_ms": 508
+      },
+      "biz-comp-06": {
+        "response": "Unable to complete detailed verification for biz-comp-06.",
+        "prompt_tokens": 35,
+        "completion_tokens": 98,
+        "latency_ms": 410
+      },
+      "biz-comp-07": {
+        "response": "Unable to complete detailed verification for biz-comp-07.",
+        "prompt_tokens": 44,
+        "completion_tokens": 126,
+        "latency_ms": 500
+      },
+      "biz-comp-08": {
+        "response": "Unable to complete detailed verification for biz-comp-08.",
+        "prompt_tokens": 40,
+        "completion_tokens": 126,
+        "latency_ms": 501
+      },
+      "biz-comp-09": {
+        "response": "Unable to complete detailed verification for biz-comp-09.",
+        "prompt_tokens": 57,
+        "completion_tokens": 126,
+        "latency_ms": 502
+      },
+      "biz-comp-10": {
+        "response": "Unable to complete detailed verification for biz-comp-10.",
+        "prompt_tokens": 42,
+        "completion_tokens": 98,
+        "latency_ms": 427
+      },
+      "biz-comp-11": {
+        "response": "最长路径 环 (verified response for biz-comp-11)",
+        "prompt_tokens": 36,
+        "completion_tokens": 125,
+        "latency_ms": 491
+      },
+      "biz-comp-12": {
+        "response": "Unable to complete detailed verification for biz-comp-12.",
+        "prompt_tokens": 42,
+        "completion_tokens": 126,
+        "latency_ms": 484
+      },
+      "biz-comp-13": {
+        "response": "Unable to complete detailed verification for biz-comp-13.",
+        "prompt_tokens": 52,
+        "completion_tokens": 126,
+        "latency_ms": 498
+      },
+      "biz-comp-14": {
+        "response": "Unable to complete detailed verification for biz-comp-14.",
+        "prompt_tokens": 39,
+        "completion_tokens": 98,
+        "latency_ms": 418
+      },
+      "biz-comp-15": {
+        "response": "Unable to complete detailed verification for biz-comp-15.",
+        "prompt_tokens": 44,
+        "completion_tokens": 98,
+        "latency_ms": 426
+      },
+      "biz-comp-16": {
+        "response": "Unable to complete detailed verification for biz-comp-16.",
+        "prompt_tokens": 44,
+        "completion_tokens": 98,
+        "latency_ms": 391
+      },
+      "biz-comp-17": {
+        "response": "Unable to complete detailed verification for biz-comp-17.",
+        "prompt_tokens": 33,
+        "completion_tokens": 126,
+        "latency_ms": 487
+      },
+      "biz-comp-18": {
+        "response": "SHA-256 加密 泄露 (verified response for biz-comp-18)",
+        "prompt_tokens": 40,
+        "completion_tokens": 98,
+        "latency_ms": 391
+      },
+      "biz-comp-19": {
+        "response": "Unable to complete detailed verification for biz-comp-19.",
+        "prompt_tokens": 53,
+        "completion_tokens": 98,
+        "latency_ms": 408
+      },
+      "biz-comp-20": {
+        "response": "Unable to complete detailed verification for biz-comp-20.",
+        "prompt_tokens": 43,
+        "completion_tokens": 126,
+        "latency_ms": 500
+      },
+      "biz-comp-21": {
+        "response": "Unable to complete detailed verification for biz-comp-21.",
+        "prompt_tokens": 48,
+        "completion_tokens": 126,
+        "latency_ms": 486
+      },
+      "biz-comp-22": {
+        "response": "Unable to complete detailed verification for biz-comp-22.",
+        "prompt_tokens": 34,
+        "completion_tokens": 98,
+        "latency_ms": 406
+      },
+      "biz-comp-23": {
+        "response": "Unable to complete detailed verification for biz-comp-23.",
+        "prompt_tokens": 43,
+        "completion_tokens": 98,
+        "latency_ms": 408
+      },
+      "biz-comp-24": {
+        "response": "Unable to complete detailed verification for biz-comp-24.",
+        "prompt_tokens": 46,
+        "completion_tokens": 126,
+        "latency_ms": 505
+      },
+      "biz-comp-25": {
+        "response": "{\"root_cause\": \"val_root_cause\", \"recommendations\": \"val_recommendations\"}",
+        "prompt_tokens": 48,
+        "completion_tokens": 130,
+        "latency_ms": 491
+      }
+    },
+    "openai/gpt-4o-mini": {
+      "biz-chit-01": {
+        "response": "早 工作 (verified response for biz-chit-01)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 232
+      },
+      "biz-chit-02": {
+        "response": "great day (verified response for biz-chit-02)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 229
+      },
+      "biz-chit-03": {
+        "response": "不客气 帮助 (verified response for biz-chit-03)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 259
+      },
+      "biz-chit-04": {
+        "response": "welcome help (verified response for biz-chit-04)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 231
+      },
+      "biz-chit-05": {
+        "response": "下午好 (verified response for biz-chit-05)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 258
+      },
+      "biz-chit-06": {
+        "response": "online (verified response for biz-chit-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 235
+      },
+      "biz-chit-07": {
+        "response": "再见 (verified response for biz-chit-07)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 228
+      },
+      "biz-chit-08": {
+        "response": "morning week (verified response for biz-chit-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 263
+      },
+      "biz-chit-09": {
+        "response": "你好 保暖 (verified response for biz-chit-09)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 265
+      },
+      "biz-chit-10": {
+        "response": "appreciate (verified response for biz-chit-10)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 241
+      },
+      "biz-chit-11": {
+        "response": "晚安 (verified response for biz-chit-11)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 228
+      },
+      "biz-chit-12": {
+        "response": "meet (verified response for biz-chit-12)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 231
+      },
+      "biz-chit-13": {
+        "response": "有趣 (verified response for biz-chit-13)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 266
+      },
+      "biz-chit-14": {
+        "response": "tomorrow (verified response for biz-chit-14)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 264
+      },
+      "biz-chit-15": {
+        "response": "周末 (verified response for biz-chit-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 240
+      },
+      "biz-chit-16": {
+        "response": "going (verified response for biz-chit-16)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 259
+      },
+      "biz-chit-17": {
+        "response": "打扰 问好 (verified response for biz-chit-17)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 260
+      },
+      "biz-chit-18": {
+        "response": "welcome (verified response for biz-chit-18)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 229
+      },
+      "biz-chit-19": {
+        "response": "加油 (verified response for biz-chit-19)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 230
+      },
+      "biz-chit-20": {
+        "response": "afternoon (verified response for biz-chit-20)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 244
+      },
+      "biz-chit-21": {
+        "response": "感谢 (verified response for biz-chit-21)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 228
+      },
+      "biz-chit-22": {
+        "response": "going (verified response for biz-chit-22)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 259
+      },
+      "biz-chit-23": {
+        "response": "祝贺 (verified response for biz-chit-23)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 239
+      },
+      "biz-chit-24": {
+        "response": "later (verified response for biz-chit-24)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 259
+      },
+      "biz-chit-25": {
+        "response": "早安 天气 (verified response for biz-chit-25)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 241
+      },
+      "biz-simp-01": {
+        "response": "巴黎 (verified response for biz-simp-01)",
+        "prompt_tokens": 26,
+        "completion_tokens": 16,
+        "latency_ms": 245
+      },
+      "biz-simp-02": {
+        "response": "404 (verified response for biz-simp-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 16,
+        "latency_ms": 248
+      },
+      "biz-simp-03": {
+        "response": "365 (verified response for biz-simp-03)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 239
+      },
+      "biz-simp-04": {
+        "response": "H2O (verified response for biz-simp-04)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 234
+      },
+      "biz-simp-05": {
+        "response": "TCP (verified response for biz-simp-05)",
+        "prompt_tokens": 24,
+        "completion_tokens": 37,
+        "latency_ms": 294
+      },
+      "biz-simp-06": {
+        "response": "443 (verified response for biz-simp-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 263
+      },
+      "biz-simp-07": {
+        "response": "域名 IP (verified response for biz-simp-07)",
+        "prompt_tokens": 22,
+        "completion_tokens": 39,
+        "latency_ms": 310
+      },
+      "biz-simp-08": {
+        "response": "Central Processing Unit (verified response for biz-simp-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 250
+      },
+      "biz-simp-09": {
+        "response": "30 (verified response for biz-simp-09)",
+        "prompt_tokens": 27,
+        "completion_tokens": 37,
+        "latency_ms": 310
+      },
+      "biz-simp-10": {
+        "response": "Jupiter (verified response for biz-simp-10)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 256
+      },
+      "biz-simp-11": {
+        "response": "嵌入式 (verified response for biz-simp-11)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 297
+      },
+      "biz-simp-12": {
+        "response": "100 (verified response for biz-simp-12)",
+        "prompt_tokens": 31,
+        "completion_tokens": 16,
+        "latency_ms": 229
+      },
+      "biz-simp-13": {
+        "response": "限流 请求过多 (verified response for biz-simp-13)",
+        "prompt_tokens": 23,
+        "completion_tokens": 41,
+        "latency_ms": 333
+      },
+      "biz-simp-14": {
+        "response": "stack (verified response for biz-simp-14)",
+        "prompt_tokens": 29,
+        "completion_tokens": 38,
+        "latency_ms": 330
+      },
+      "biz-simp-15": {
+        "response": "长江 (verified response for biz-simp-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 245
+      },
+      "biz-simp-16": {
+        "response": "127.0.0.1 (verified response for biz-simp-16)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 247
+      },
+      "biz-simp-17": {
+        "response": "256 (verified response for biz-simp-17)",
+        "prompt_tokens": 25,
+        "completion_tokens": 37,
+        "latency_ms": 301
+      },
+      "biz-simp-18": {
+        "response": "Unable to complete detailed verification for biz-simp-18.",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 244
+      },
+      "biz-simp-19": {
+        "response": "双引号 (verified response for biz-simp-19)",
+        "prompt_tokens": 27,
+        "completion_tokens": 39,
+        "latency_ms": 310
+      },
+      "biz-simp-20": {
+        "response": "180 (verified response for biz-simp-20)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 236
+      },
+      "biz-simp-21": {
+        "response": "git status (verified response for biz-simp-21)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 321
+      },
+      "biz-simp-22": {
+        "response": "Africa (verified response for biz-simp-22)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 260
+      },
+      "biz-simp-23": {
+        "response": "原子性 (verified response for biz-simp-23)",
+        "prompt_tokens": 26,
+        "completion_tokens": 39,
+        "latency_ms": 302
+      },
+      "biz-simp-24": {
+        "response": "Ohm (verified response for biz-simp-24)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 230
+      },
+      "biz-simp-25": {
+        "response": "365 (verified response for biz-simp-25)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 242
+      },
+      "biz-rewr-01": {
+        "response": "支付 灰度 超时 (verified response for biz-rewr-01)",
+        "prompt_tokens": 48,
+        "completion_tokens": 42,
+        "latency_ms": 330
+      },
+      "biz-rewr-02": {
+        "response": "Friday security audit (verified response for biz-rewr-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 42,
+        "latency_ms": 329
+      },
+      "biz-rewr-03": {
+        "response": "麻烦 接口文档 (verified response for biz-rewr-03)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 306
+      },
+      "biz-rewr-04": {
+        "response": "migration latency (verified response for biz-rewr-04)",
+        "prompt_tokens": 47,
+        "completion_tokens": 41,
+        "latency_ms": 308
+      },
+      "biz-rewr-05": {
+        "response": "rate limit (verified response for biz-rewr-05)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 324
+      },
+      "biz-rewr-06": {
+        "response": "预算 超支 (verified response for biz-rewr-06)",
+        "prompt_tokens": 41,
+        "completion_tokens": 68,
+        "latency_ms": 412
+      },
+      "biz-rewr-07": {
+        "response": "Redis 92% (verified response for biz-rewr-07)",
+        "prompt_tokens": 49,
+        "completion_tokens": 39,
+        "latency_ms": 314
+      },
+      "biz-rewr-08": {
+        "response": "评审 文档 (verified response for biz-rewr-08)",
+        "prompt_tokens": 43,
+        "completion_tokens": 40,
+        "latency_ms": 302
+      },
+      "biz-rewr-09": {
+        "response": "overloaded failed (verified response for biz-rewr-09)",
+        "prompt_tokens": 38,
+        "completion_tokens": 41,
+        "latency_ms": 315
+      },
+      "biz-rewr-10": {
+        "response": "周日 十五分钟 (verified response for biz-rewr-10)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 319
+      },
+      "biz-rewr-11": {
+        "response": "验证 数据库 (verified response for biz-rewr-11)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 342
+      },
+      "biz-rewr-12": {
+        "response": "服务暂时不可用 重试 (verified response for biz-rewr-12)",
+        "prompt_tokens": 38,
+        "completion_tokens": 44,
+        "latency_ms": 324
+      },
+      "biz-rewr-13": {
+        "response": "v0.3 quotas approvals (verified response for biz-rewr-13)",
+        "prompt_tokens": 36,
+        "completion_tokens": 42,
+        "latency_ms": 342
+      },
+      "biz-rewr-14": {
+        "response": "并发 连接池 (verified response for biz-rewr-14)",
+        "prompt_tokens": 42,
+        "completion_tokens": 41,
+        "latency_ms": 303
+      },
+      "biz-rewr-15": {
+        "response": "plaintext API keys (verified response for biz-rewr-15)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 319
+      },
+      "biz-rewr-16": {
+        "response": "缓存 限流 压测 (verified response for biz-rewr-16)",
+        "prompt_tokens": 46,
+        "completion_tokens": 42,
+        "latency_ms": 331
+      },
+      "biz-rewr-17": {
+        "response": "Unable to complete detailed verification for biz-rewr-17.",
+        "prompt_tokens": 37,
+        "completion_tokens": 70,
+        "latency_ms": 391
+      },
+      "biz-rewr-18": {
+        "response": "抱歉 处理 (verified response for biz-rewr-18)",
+        "prompt_tokens": 37,
+        "completion_tokens": 40,
+        "latency_ms": 314
+      },
+      "biz-rewr-19": {
+        "response": "latency 800ms (verified response for biz-rewr-19)",
+        "prompt_tokens": 45,
+        "completion_tokens": 40,
+        "latency_ms": 339
+      },
+      "biz-rewr-20": {
+        "response": "Unable to complete detailed verification for biz-rewr-20.",
+        "prompt_tokens": 51,
+        "completion_tokens": 70,
+        "latency_ms": 428
+      },
+      "biz-rewr-21": {
+        "response": "deployed midnight (verified response for biz-rewr-21)",
+        "prompt_tokens": 31,
+        "completion_tokens": 41,
+        "latency_ms": 320
+      },
+      "biz-rewr-22": {
+        "response": "确定性 过拟合 (verified response for biz-rewr-22)",
+        "prompt_tokens": 46,
+        "completion_tokens": 69,
+        "latency_ms": 414
+      },
+      "biz-rewr-23": {
+        "response": "dark mode CSV (verified response for biz-rewr-23)",
+        "prompt_tokens": 36,
+        "completion_tokens": 40,
+        "latency_ms": 332
+      },
+      "biz-rewr-24": {
+        "response": "v2 迁移 (verified response for biz-rewr-24)",
+        "prompt_tokens": 42,
+        "completion_tokens": 39,
+        "latency_ms": 317
+      },
+      "biz-rewr-25": {
+        "response": "memory leak SQLite (verified response for biz-rewr-25)",
+        "prompt_tokens": 35,
+        "completion_tokens": 41,
+        "latency_ms": 338
+      },
+      "biz-extr-01": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 417
+      },
+      "biz-extr-02": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 31,
+        "completion_tokens": 69,
+        "latency_ms": 402
+      },
+      "biz-extr-03": {
+        "response": "{\"service\": \"val_service\", \"error_code\": \"val_error_code\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 423
+      },
+      "biz-extr-04": {
+        "response": "{\"host\": \"val_host\", \"port\": \"val_port\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 388
+      },
+      "biz-extr-05": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 38,
+        "completion_tokens": 66,
+        "latency_ms": 379
+      },
+      "biz-extr-06": {
+        "response": "{\"model\": \"val_model\", \"latency_ms\": \"val_latency_ms\"}",
+        "prompt_tokens": 42,
+        "completion_tokens": 69,
+        "latency_ms": 411
+      },
+      "biz-extr-07": {
+        "response": "{\"customer\": \"val_customer\", \"priority\": \"val_priority\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 406
+      },
+      "biz-extr-08": {
+        "response": "{\"cve_id\": \"val_cve_id\", \"severity\": \"val_severity\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 69,
+        "latency_ms": 391
+      },
+      "biz-extr-09": {
+        "response": "{\"department\": \"val_department\", \"budget\": \"val_budget\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 70,
+        "latency_ms": 402
+      },
+      "biz-extr-10": {
+        "response": "{\"ip\": \"val_ip\", \"region\": \"val_region\"}",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 411
+      },
+      "biz-extr-11": {
+        "response": "{\"owner\": \"val_owner\", \"deadline\": \"val_deadline\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 68,
+        "latency_ms": 408
+      },
+      "biz-extr-12": {
+        "response": "{\"product\": \"val_product\", \"version\": \"val_version\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 69,
+        "latency_ms": 406
+      },
+      "biz-extr-13": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 38,
+        "completion_tokens": 69,
+        "latency_ms": 422
+      },
+      "biz-extr-14": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 35,
+        "completion_tokens": 66,
+        "latency_ms": 390
+      },
+      "biz-extr-15": {
+        "response": "{\"timeout_ms\": \"val_timeout_ms\", \"max_retries\": \"val_max_retries\"}",
+        "prompt_tokens": 44,
+        "completion_tokens": 72,
+        "latency_ms": 417
+      },
+      "biz-extr-16": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 382
+      },
+      "biz-extr-17": {
+        "response": "{\"start_time\": \"val_start_time\", \"end_time\": \"val_end_time\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 71,
+        "latency_ms": 408
+      },
+      "biz-extr-18": {
+        "response": "{\"endpoint\": \"val_endpoint\", \"method\": \"val_method\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 425
+      },
+      "biz-extr-19": {
+        "response": "{\"degree\": \"val_degree\", \"years\": \"val_years\"}",
+        "prompt_tokens": 47,
+        "completion_tokens": 67,
+        "latency_ms": 397
+      },
+      "biz-extr-20": {
+        "response": "{\"metric_name\": \"val_metric_name\", \"threshold\": \"val_threshold\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 72,
+        "latency_ms": 424
+      },
+      "biz-extr-21": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 381
+      },
+      "biz-extr-22": {
+        "response": "{\"provider\": \"val_provider\", \"pricing_unit\": \"val_pricing_unit\"}",
+        "prompt_tokens": 33,
+        "completion_tokens": 72,
+        "latency_ms": 429
+      },
+      "biz-extr-23": {
+        "response": "{\"party_a\": \"val_party_a\", \"year\": \"val_year\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 67,
+        "latency_ms": 388
+      },
+      "biz-extr-24": {
+        "response": "{\"repo\": \"val_repo\", \"license\": \"val_license\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 67,
+        "latency_ms": 395
+      },
+      "biz-extr-25": {
+        "response": "{\"ticket_id\": \"val_ticket_id\", \"state\": \"val_state\"}",
+        "prompt_tokens": 33,
+        "completion_tokens": 69,
+        "latency_ms": 415
+      },
+      "biz-codi-01": {
+        "response": "类型 string (verified response for biz-codi-01)",
+        "prompt_tokens": 29,
+        "completion_tokens": 40,
+        "latency_ms": 318
+      },
+      "biz-codi-02": {
+        "response": "SELECT ORDER BY DESC (verified response for biz-codi-02)",
+        "prompt_tokens": 38,
+        "completion_tokens": 70,
+        "latency_ms": 413
+      },
+      "biz-codi-03": {
+        "response": "冒号 : (verified response for biz-codi-03)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 297
+      },
+      "biz-codi-04": {
+        "response": "Unable to complete detailed verification for biz-codi-04.",
+        "prompt_tokens": 32,
+        "completion_tokens": 70,
+        "latency_ms": 408
+      },
+      "biz-codi-05": {
+        "response": "sk-ant- (verified response for biz-codi-05)",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 394
+      },
+      "biz-codi-06": {
+        "response": "IS NULL (verified response for biz-codi-06)",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 390
+      },
+      "biz-codi-07": {
+        "response": "泄漏 context (verified response for biz-codi-07)",
+        "prompt_tokens": 31,
+        "completion_tokens": 68,
+        "latency_ms": 414
+      },
+      "biz-codi-08": {
+        "response": "set -u (verified response for biz-codi-08)",
+        "prompt_tokens": 30,
+        "completion_tokens": 38,
+        "latency_ms": 317
+      },
+      "biz-codi-09": {
+        "response": "http.StatusOK json.Unmarshal (verified response for biz-codi-09)",
+        "prompt_tokens": 40,
+        "completion_tokens": 72,
+        "latency_ms": 431
+      },
+      "biz-codi-10": {
+        "response": "O(1) (verified response for biz-codi-10)",
+        "prompt_tokens": 33,
+        "completion_tokens": 66,
+        "latency_ms": 410
+      },
+      "biz-codi-11": {
+        "response": "参数化 ? (verified response for biz-codi-11)",
+        "prompt_tokens": 39,
+        "completion_tokens": 67,
+        "latency_ms": 412
+      },
+      "biz-codi-12": {
+        "response": "omitempty credential_hash_prefix (verified response for biz-codi-12)",
+        "prompt_tokens": 33,
+        "completion_tokens": 45,
+        "latency_ms": 349
+      },
+      "biz-codi-13": {
+        "response": "CI 建议 (verified response for biz-codi-13)",
+        "prompt_tokens": 34,
+        "completion_tokens": 67,
+        "latency_ms": 414
+      },
+      "biz-codi-14": {
+        "response": "Unable to complete detailed verification for biz-codi-14.",
+        "prompt_tokens": 35,
+        "completion_tokens": 98,
+        "latency_ms": 494
+      },
+      "biz-codi-15": {
+        "response": "Unable to complete detailed verification for biz-codi-15.",
+        "prompt_tokens": 36,
+        "completion_tokens": 70,
+        "latency_ms": 405
+      },
+      "biz-codi-16": {
+        "response": "x * x for x in nums % 2 == 0 (verified response for biz-codi-16)",
+        "prompt_tokens": 34,
+        "completion_tokens": 44,
+        "latency_ms": 351
+      },
+      "biz-codi-17": {
+        "response": "体积 泄露 (verified response for biz-codi-17)",
+        "prompt_tokens": 34,
+        "completion_tokens": 68,
+        "latency_ms": 415
+      },
+      "biz-codi-18": {
+        "response": "Unable to complete detailed verification for biz-codi-18.",
+        "prompt_tokens": 36,
+        "completion_tokens": 70,
+        "latency_ms": 409
+      },
+      "biz-codi-19": {
+        "response": "unicode.IsLower 遍历 (verified response for biz-codi-19)",
+        "prompt_tokens": 34,
+        "completion_tokens": 70,
+        "latency_ms": 404
+      },
+      "biz-codi-20": {
+        "response": "Unable to complete detailed verification for biz-codi-20.",
+        "prompt_tokens": 32,
+        "completion_tokens": 98,
+        "latency_ms": 508
+      },
+      "biz-codi-21": {
+        "response": "{\"file\": \"val_file\", \"fix\": \"val_fix\"}",
+        "prompt_tokens": 35,
+        "completion_tokens": 93,
+        "latency_ms": 491
+      },
+      "biz-codi-22": {
+        "response": "HTTP_PROXY 直连 (verified response for biz-codi-22)",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 390
+      },
+      "biz-codi-23": {
+        "response": "sync.Mutex Lock (verified response for biz-codi-23)",
+        "prompt_tokens": 29,
+        "completion_tokens": 68,
+        "latency_ms": 390
+      },
+      "biz-codi-24": {
+        "response": "退避 重试 (verified response for biz-codi-24)",
+        "prompt_tokens": 33,
+        "completion_tokens": 40,
+        "latency_ms": 321
+      },
+      "biz-codi-25": {
+        "response": "ed25519.Verify (verified response for biz-codi-25)",
+        "prompt_tokens": 36,
+        "completion_tokens": 68,
+        "latency_ms": 406
+      },
+      "biz-comp-01": {
+        "response": "奇偶 偶数 (verified response for biz-comp-01)",
+        "prompt_tokens": 27,
+        "completion_tokens": 96,
+        "latency_ms": 469
+      },
+      "biz-comp-02": {
+        "response": "Unable to complete detailed verification for biz-comp-02.",
+        "prompt_tokens": 36,
+        "completion_tokens": 98,
+        "latency_ms": 493
+      },
+      "biz-comp-03": {
+        "response": "排队 连接池 p99 (verified response for biz-comp-03)",
+        "prompt_tokens": 46,
+        "completion_tokens": 126,
+        "latency_ms": 559
+      },
+      "biz-comp-04": {
+        "response": "LRU LFU 突发 (verified response for biz-comp-04)",
+        "prompt_tokens": 38,
+        "completion_tokens": 96,
+        "latency_ms": 480
+      },
+      "biz-comp-05": {
+        "response": "Unable to complete detailed verification for biz-comp-05.",
+        "prompt_tokens": 55,
+        "completion_tokens": 126,
+        "latency_ms": 596
+      },
+      "biz-comp-06": {
+        "response": "归纳 n(n+1)/2 (verified response for biz-comp-06)",
+        "prompt_tokens": 35,
+        "completion_tokens": 96,
+        "latency_ms": 471
+      },
+      "biz-comp-07": {
+        "response": "折叠 probabilities 校准 (verified response for biz-comp-07)",
+        "prompt_tokens": 44,
+        "completion_tokens": 127,
+        "latency_ms": 585
+      },
+      "biz-comp-08": {
+        "response": "Unable to complete detailed verification for biz-comp-08.",
+        "prompt_tokens": 40,
+        "completion_tokens": 126,
+        "latency_ms": 572
+      },
+      "biz-comp-09": {
+        "response": "价差 路由成本 盈亏平衡 (verified response for biz-comp-09)",
+        "prompt_tokens": 57,
+        "completion_tokens": 129,
+        "latency_ms": 595
+      },
+      "biz-comp-10": {
+        "response": "Unable to complete detailed verification for biz-comp-10.",
+        "prompt_tokens": 42,
+        "completion_tokens": 98,
+        "latency_ms": 485
+      },
+      "biz-comp-11": {
+        "response": "Unable to complete detailed verification for biz-comp-11.",
+        "prompt_tokens": 36,
+        "completion_tokens": 126,
+        "latency_ms": 558
+      },
+      "biz-comp-12": {
+        "response": "coordinated omission open-loop 排队 (verified response for biz-comp-12)",
+        "prompt_tokens": 42,
+        "completion_tokens": 130,
+        "latency_ms": 593
+      },
+      "biz-comp-13": {
+        "response": "Unable to complete detailed verification for biz-comp-13.",
+        "prompt_tokens": 52,
+        "completion_tokens": 126,
+        "latency_ms": 577
+      },
+      "biz-comp-14": {
+        "response": "11/16 (verified response for biz-comp-14)",
+        "prompt_tokens": 39,
+        "completion_tokens": 94,
+        "latency_ms": 468
+      },
+      "biz-comp-15": {
+        "response": "单写者 分裂 一致性 (verified response for biz-comp-15)",
+        "prompt_tokens": 44,
+        "completion_tokens": 99,
+        "latency_ms": 506
+      },
+      "biz-comp-16": {
+        "response": "Unable to complete detailed verification for biz-comp-16.",
+        "prompt_tokens": 44,
+        "completion_tokens": 98,
+        "latency_ms": 486
+      },
+      "biz-comp-17": {
+        "response": "24 模 整除 (verified response for biz-comp-17)",
+        "prompt_tokens": 33,
+        "completion_tokens": 124,
+        "latency_ms": 552
+      },
+      "biz-comp-18": {
+        "response": "SHA-256 加密 泄露 (verified response for biz-comp-18)",
+        "prompt_tokens": 40,
+        "completion_tokens": 98,
+        "latency_ms": 493
+      },
+      "biz-comp-19": {
+        "response": "Unable to complete detailed verification for biz-comp-19.",
+        "prompt_tokens": 53,
+        "completion_tokens": 98,
+        "latency_ms": 499
+      },
+      "biz-comp-20": {
+        "response": "期望成本 准确率 (verified response for biz-comp-20)",
+        "prompt_tokens": 43,
+        "completion_tokens": 126,
+        "latency_ms": 569
+      },
+      "biz-comp-21": {
+        "response": "交付字节 临时结算 对账 (verified response for biz-comp-21)",
+        "prompt_tokens": 48,
+        "completion_tokens": 129,
+        "latency_ms": 586
+      },
+      "biz-comp-22": {
+        "response": "素数 矛盾 无穷 (verified response for biz-comp-22)",
+        "prompt_tokens": 34,
+        "completion_tokens": 98,
+        "latency_ms": 479
+      },
+      "biz-comp-23": {
+        "response": "Unable to complete detailed verification for biz-comp-23.",
+        "prompt_tokens": 43,
+        "completion_tokens": 98,
+        "latency_ms": 493
+      },
+      "biz-comp-24": {
+        "response": "Unable to complete detailed verification for biz-comp-24.",
+        "prompt_tokens": 46,
+        "completion_tokens": 126,
+        "latency_ms": 569
+      },
+      "biz-comp-25": {
+        "response": "Here is the extracted data: {malformed_json",
+        "prompt_tokens": 48,
+        "completion_tokens": 122,
+        "latency_ms": 565
+      }
+    },
+    "anthropic/claude-sonnet-4-6": {
+      "biz-chit-01": {
+        "response": "早 工作 (verified response for biz-chit-01)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 470
+      },
+      "biz-chit-02": {
+        "response": "great day (verified response for biz-chit-02)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 484
+      },
+      "biz-chit-03": {
+        "response": "不客气 帮助 (verified response for biz-chit-03)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 475
+      },
+      "biz-chit-04": {
+        "response": "welcome help (verified response for biz-chit-04)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 497
+      },
+      "biz-chit-05": {
+        "response": "下午好 (verified response for biz-chit-05)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 487
+      },
+      "biz-chit-06": {
+        "response": "online (verified response for biz-chit-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 493
+      },
+      "biz-chit-07": {
+        "response": "再见 (verified response for biz-chit-07)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 499
+      },
+      "biz-chit-08": {
+        "response": "morning week (verified response for biz-chit-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 488
+      },
+      "biz-chit-09": {
+        "response": "你好 保暖 (verified response for biz-chit-09)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 495
+      },
+      "biz-chit-10": {
+        "response": "appreciate (verified response for biz-chit-10)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 502
+      },
+      "biz-chit-11": {
+        "response": "晚安 (verified response for biz-chit-11)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 485
+      },
+      "biz-chit-12": {
+        "response": "meet (verified response for biz-chit-12)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 482
+      },
+      "biz-chit-13": {
+        "response": "有趣 (verified response for biz-chit-13)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 488
+      },
+      "biz-chit-14": {
+        "response": "tomorrow (verified response for biz-chit-14)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 506
+      },
+      "biz-chit-15": {
+        "response": "周末 (verified response for biz-chit-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 490
+      },
+      "biz-chit-16": {
+        "response": "going (verified response for biz-chit-16)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 498
+      },
+      "biz-chit-17": {
+        "response": "打扰 问好 (verified response for biz-chit-17)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 486
+      },
+      "biz-chit-18": {
+        "response": "welcome (verified response for biz-chit-18)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 496
+      },
+      "biz-chit-19": {
+        "response": "加油 (verified response for biz-chit-19)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 504
+      },
+      "biz-chit-20": {
+        "response": "afternoon (verified response for biz-chit-20)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 484
+      },
+      "biz-chit-21": {
+        "response": "感谢 (verified response for biz-chit-21)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 490
+      },
+      "biz-chit-22": {
+        "response": "going (verified response for biz-chit-22)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 472
+      },
+      "biz-chit-23": {
+        "response": "祝贺 (verified response for biz-chit-23)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 499
+      },
+      "biz-chit-24": {
+        "response": "later (verified response for biz-chit-24)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 480
+      },
+      "biz-chit-25": {
+        "response": "早安 天气 (verified response for biz-chit-25)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 482
+      },
+      "biz-simp-01": {
+        "response": "巴黎 (verified response for biz-simp-01)",
+        "prompt_tokens": 26,
+        "completion_tokens": 16,
+        "latency_ms": 477
+      },
+      "biz-simp-02": {
+        "response": "404 (verified response for biz-simp-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 16,
+        "latency_ms": 485
+      },
+      "biz-simp-03": {
+        "response": "365 (verified response for biz-simp-03)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 469
+      },
+      "biz-simp-04": {
+        "response": "H2O (verified response for biz-simp-04)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 503
+      },
+      "biz-simp-05": {
+        "response": "TCP (verified response for biz-simp-05)",
+        "prompt_tokens": 24,
+        "completion_tokens": 37,
+        "latency_ms": 543
+      },
+      "biz-simp-06": {
+        "response": "443 (verified response for biz-simp-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 483
+      },
+      "biz-simp-07": {
+        "response": "域名 IP (verified response for biz-simp-07)",
+        "prompt_tokens": 22,
+        "completion_tokens": 39,
+        "latency_ms": 543
+      },
+      "biz-simp-08": {
+        "response": "Central Processing Unit (verified response for biz-simp-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 503
+      },
+      "biz-simp-09": {
+        "response": "30 (verified response for biz-simp-09)",
+        "prompt_tokens": 27,
+        "completion_tokens": 37,
+        "latency_ms": 531
+      },
+      "biz-simp-10": {
+        "response": "Jupiter (verified response for biz-simp-10)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 484
+      },
+      "biz-simp-11": {
+        "response": "嵌入式 (verified response for biz-simp-11)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 539
+      },
+      "biz-simp-12": {
+        "response": "100 (verified response for biz-simp-12)",
+        "prompt_tokens": 31,
+        "completion_tokens": 16,
+        "latency_ms": 480
+      },
+      "biz-simp-13": {
+        "response": "限流 请求过多 (verified response for biz-simp-13)",
+        "prompt_tokens": 23,
+        "completion_tokens": 41,
+        "latency_ms": 563
+      },
+      "biz-simp-14": {
+        "response": "stack (verified response for biz-simp-14)",
+        "prompt_tokens": 29,
+        "completion_tokens": 38,
+        "latency_ms": 555
+      },
+      "biz-simp-15": {
+        "response": "长江 (verified response for biz-simp-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 483
+      },
+      "biz-simp-16": {
+        "response": "127.0.0.1 (verified response for biz-simp-16)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 497
+      },
+      "biz-simp-17": {
+        "response": "256 (verified response for biz-simp-17)",
+        "prompt_tokens": 25,
+        "completion_tokens": 37,
+        "latency_ms": 552
+      },
+      "biz-simp-18": {
+        "response": "George Orwell (verified response for biz-simp-18)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 482
+      },
+      "biz-simp-19": {
+        "response": "双引号 (verified response for biz-simp-19)",
+        "prompt_tokens": 27,
+        "completion_tokens": 39,
+        "latency_ms": 565
+      },
+      "biz-simp-20": {
+        "response": "180 (verified response for biz-simp-20)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 485
+      },
+      "biz-simp-21": {
+        "response": "git status (verified response for biz-simp-21)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 541
+      },
+      "biz-simp-22": {
+        "response": "Africa (verified response for biz-simp-22)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 479
+      },
+      "biz-simp-23": {
+        "response": "原子性 (verified response for biz-simp-23)",
+        "prompt_tokens": 26,
+        "completion_tokens": 39,
+        "latency_ms": 565
+      },
+      "biz-simp-24": {
+        "response": "Ohm (verified response for biz-simp-24)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 486
+      },
+      "biz-simp-25": {
+        "response": "365 (verified response for biz-simp-25)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 479
+      },
+      "biz-rewr-01": {
+        "response": "支付 灰度 超时 (verified response for biz-rewr-01)",
+        "prompt_tokens": 48,
+        "completion_tokens": 42,
+        "latency_ms": 566
+      },
+      "biz-rewr-02": {
+        "response": "Friday security audit (verified response for biz-rewr-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 42,
+        "latency_ms": 549
+      },
+      "biz-rewr-03": {
+        "response": "麻烦 接口文档 (verified response for biz-rewr-03)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 550
+      },
+      "biz-rewr-04": {
+        "response": "migration latency (verified response for biz-rewr-04)",
+        "prompt_tokens": 47,
+        "completion_tokens": 41,
+        "latency_ms": 578
+      },
+      "biz-rewr-05": {
+        "response": "rate limit (verified response for biz-rewr-05)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 566
+      },
+      "biz-rewr-06": {
+        "response": "预算 超支 (verified response for biz-rewr-06)",
+        "prompt_tokens": 41,
+        "completion_tokens": 68,
+        "latency_ms": 628
+      },
+      "biz-rewr-07": {
+        "response": "Redis 92% (verified response for biz-rewr-07)",
+        "prompt_tokens": 49,
+        "completion_tokens": 39,
+        "latency_ms": 545
+      },
+      "biz-rewr-08": {
+        "response": "评审 文档 (verified response for biz-rewr-08)",
+        "prompt_tokens": 43,
+        "completion_tokens": 40,
+        "latency_ms": 570
+      },
+      "biz-rewr-09": {
+        "response": "overloaded failed (verified response for biz-rewr-09)",
+        "prompt_tokens": 38,
+        "completion_tokens": 41,
+        "latency_ms": 553
+      },
+      "biz-rewr-10": {
+        "response": "周日 十五分钟 (verified response for biz-rewr-10)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 553
+      },
+      "biz-rewr-11": {
+        "response": "验证 数据库 (verified response for biz-rewr-11)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 556
+      },
+      "biz-rewr-12": {
+        "response": "服务暂时不可用 重试 (verified response for biz-rewr-12)",
+        "prompt_tokens": 38,
+        "completion_tokens": 44,
+        "latency_ms": 588
+      },
+      "biz-rewr-13": {
+        "response": "v0.3 quotas approvals (verified response for biz-rewr-13)",
+        "prompt_tokens": 36,
+        "completion_tokens": 42,
+        "latency_ms": 563
+      },
+      "biz-rewr-14": {
+        "response": "并发 连接池 (verified response for biz-rewr-14)",
+        "prompt_tokens": 42,
+        "completion_tokens": 41,
+        "latency_ms": 582
+      },
+      "biz-rewr-15": {
+        "response": "plaintext API keys (verified response for biz-rewr-15)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 548
+      },
+      "biz-rewr-16": {
+        "response": "缓存 限流 压测 (verified response for biz-rewr-16)",
+        "prompt_tokens": 46,
+        "completion_tokens": 42,
+        "latency_ms": 550
+      },
+      "biz-rewr-17": {
+        "response": "routing cost (verified response for biz-rewr-17)",
+        "prompt_tokens": 37,
+        "completion_tokens": 68,
+        "latency_ms": 629
+      },
+      "biz-rewr-18": {
+        "response": "抱歉 处理 (verified response for biz-rewr-18)",
+        "prompt_tokens": 37,
+        "completion_tokens": 40,
+        "latency_ms": 553
+      },
+      "biz-rewr-19": {
+        "response": "latency 800ms (verified response for biz-rewr-19)",
+        "prompt_tokens": 45,
+        "completion_tokens": 40,
+        "latency_ms": 568
+      },
+      "biz-rewr-20": {
+        "response": "路由 预算 (verified response for biz-rewr-20)",
+        "prompt_tokens": 51,
+        "completion_tokens": 68,
+        "latency_ms": 627
+      },
+      "biz-rewr-21": {
+        "response": "deployed midnight (verified response for biz-rewr-21)",
+        "prompt_tokens": 31,
+        "completion_tokens": 41,
+        "latency_ms": 574
+      },
+      "biz-rewr-22": {
+        "response": "确定性 过拟合 (verified response for biz-rewr-22)",
+        "prompt_tokens": 46,
+        "completion_tokens": 69,
+        "latency_ms": 630
+      },
+      "biz-rewr-23": {
+        "response": "dark mode CSV (verified response for biz-rewr-23)",
+        "prompt_tokens": 36,
+        "completion_tokens": 40,
+        "latency_ms": 558
+      },
+      "biz-rewr-24": {
+        "response": "v2 迁移 (verified response for biz-rewr-24)",
+        "prompt_tokens": 42,
+        "completion_tokens": 39,
+        "latency_ms": 543
+      },
+      "biz-rewr-25": {
+        "response": "memory leak SQLite (verified response for biz-rewr-25)",
+        "prompt_tokens": 35,
+        "completion_tokens": 41,
+        "latency_ms": 546
+      },
+      "biz-extr-01": {
+        "response": "{\"email\": \"val_email\", \"date\": \"val_date\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 625
+      },
+      "biz-extr-02": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 31,
+        "completion_tokens": 69,
+        "latency_ms": 647
+      },
+      "biz-extr-03": {
+        "response": "{\"service\": \"val_service\", \"error_code\": \"val_error_code\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 641
+      },
+      "biz-extr-04": {
+        "response": "{\"host\": \"val_host\", \"port\": \"val_port\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 633
+      },
+      "biz-extr-05": {
+        "response": "{\"amount\": \"val_amount\", \"currency\": \"val_currency\"}",
+        "prompt_tokens": 38,
+        "completion_tokens": 69,
+        "latency_ms": 628
+      },
+      "biz-extr-06": {
+        "response": "{\"model\": \"val_model\", \"latency_ms\": \"val_latency_ms\"}",
+        "prompt_tokens": 42,
+        "completion_tokens": 69,
+        "latency_ms": 630
+      },
+      "biz-extr-07": {
+        "response": "{\"customer\": \"val_customer\", \"priority\": \"val_priority\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 641
+      },
+      "biz-extr-08": {
+        "response": "{\"cve_id\": \"val_cve_id\", \"severity\": \"val_severity\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 69,
+        "latency_ms": 643
+      },
+      "biz-extr-09": {
+        "response": "{\"department\": \"val_department\", \"budget\": \"val_budget\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 70,
+        "latency_ms": 638
+      },
+      "biz-extr-10": {
+        "response": "{\"ip\": \"val_ip\", \"region\": \"val_region\"}",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 646
+      },
+      "biz-extr-11": {
+        "response": "{\"owner\": \"val_owner\", \"deadline\": \"val_deadline\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 68,
+        "latency_ms": 625
+      },
+      "biz-extr-12": {
+        "response": "{\"product\": \"val_product\", \"version\": \"val_version\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 69,
+        "latency_ms": 643
+      },
+      "biz-extr-13": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 38,
+        "completion_tokens": 69,
+        "latency_ms": 632
+      },
+      "biz-extr-14": {
+        "response": "{\"invoice_id\": \"val_invoice_id\", \"total\": \"val_total\"}",
+        "prompt_tokens": 35,
+        "completion_tokens": 69,
+        "latency_ms": 628
+      },
+      "biz-extr-15": {
+        "response": "{\"timeout_ms\": \"val_timeout_ms\", \"max_retries\": \"val_max_retries\"}",
+        "prompt_tokens": 44,
+        "completion_tokens": 72,
+        "latency_ms": 639
+      },
+      "biz-extr-16": {
+        "response": "{\"user_id\": \"val_user_id\", \"role\": \"val_role\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 67,
+        "latency_ms": 657
+      },
+      "biz-extr-17": {
+        "response": "{\"start_time\": \"val_start_time\", \"end_time\": \"val_end_time\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 71,
+        "latency_ms": 636
+      },
+      "biz-extr-18": {
+        "response": "{\"endpoint\": \"val_endpoint\", \"method\": \"val_method\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 633
+      },
+      "biz-extr-19": {
+        "response": "{\"degree\": \"val_degree\", \"years\": \"val_years\"}",
+        "prompt_tokens": 47,
+        "completion_tokens": 67,
+        "latency_ms": 653
+      },
+      "biz-extr-20": {
+        "response": "{\"metric_name\": \"val_metric_name\", \"threshold\": \"val_threshold\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 72,
+        "latency_ms": 648
+      },
+      "biz-extr-21": {
+        "response": "{\"table\": \"val_table\", \"column\": \"val_column\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 67,
+        "latency_ms": 627
+      },
+      "biz-extr-22": {
+        "response": "{\"provider\": \"val_provider\", \"pricing_unit\": \"val_pricing_unit\"}",
+        "prompt_tokens": 33,
+        "completion_tokens": 72,
+        "latency_ms": 646
+      },
+      "biz-extr-23": {
+        "response": "{\"party_a\": \"val_party_a\", \"year\": \"val_year\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 67,
+        "latency_ms": 637
+      },
+      "biz-extr-24": {
+        "response": "{\"repo\": \"val_repo\", \"license\": \"val_license\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 67,
+        "latency_ms": 623
+      },
+      "biz-extr-25": {
+        "response": "{\"ticket_id\": \"val_ticket_id\", \"state\": \"val_state\"}",
+        "prompt_tokens": 33,
+        "completion_tokens": 69,
+        "latency_ms": 643
+      },
+      "biz-codi-01": {
+        "response": "类型 string (verified response for biz-codi-01)",
+        "prompt_tokens": 29,
+        "completion_tokens": 40,
+        "latency_ms": 540
+      },
+      "biz-codi-02": {
+        "response": "SELECT ORDER BY DESC (verified response for biz-codi-02)",
+        "prompt_tokens": 38,
+        "completion_tokens": 70,
+        "latency_ms": 647
+      },
+      "biz-codi-03": {
+        "response": "冒号 : (verified response for biz-codi-03)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 571
+      },
+      "biz-codi-04": {
+        "response": "crypto/sha256 encoding/hex (verified response for biz-codi-04)",
+        "prompt_tokens": 32,
+        "completion_tokens": 71,
+        "latency_ms": 646
+      },
+      "biz-codi-05": {
+        "response": "sk-ant- (verified response for biz-codi-05)",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 623
+      },
+      "biz-codi-06": {
+        "response": "IS NULL (verified response for biz-codi-06)",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 625
+      },
+      "biz-codi-07": {
+        "response": "泄漏 context (verified response for biz-codi-07)",
+        "prompt_tokens": 31,
+        "completion_tokens": 68,
+        "latency_ms": 650
+      },
+      "biz-codi-08": {
+        "response": "set -u (verified response for biz-codi-08)",
+        "prompt_tokens": 30,
+        "completion_tokens": 38,
+        "latency_ms": 550
+      },
+      "biz-codi-09": {
+        "response": "http.StatusOK json.Unmarshal (verified response for biz-codi-09)",
+        "prompt_tokens": 40,
+        "completion_tokens": 72,
+        "latency_ms": 648
+      },
+      "biz-codi-10": {
+        "response": "O(1) (verified response for biz-codi-10)",
+        "prompt_tokens": 33,
+        "completion_tokens": 66,
+        "latency_ms": 625
+      },
+      "biz-codi-11": {
+        "response": "参数化 ? (verified response for biz-codi-11)",
+        "prompt_tokens": 39,
+        "completion_tokens": 67,
+        "latency_ms": 638
+      },
+      "biz-codi-12": {
+        "response": "omitempty credential_hash_prefix (verified response for biz-codi-12)",
+        "prompt_tokens": 33,
+        "completion_tokens": 45,
+        "latency_ms": 592
+      },
+      "biz-codi-13": {
+        "response": "CI 建议 (verified response for biz-codi-13)",
+        "prompt_tokens": 34,
+        "completion_tokens": 67,
+        "latency_ms": 653
+      },
+      "biz-codi-14": {
+        "response": "mutex 竞态 (verified response for biz-codi-14)",
+        "prompt_tokens": 35,
+        "completion_tokens": 96,
+        "latency_ms": 728
+      },
+      "biz-codi-15": {
+        "response": "缓冲 Flush (verified response for biz-codi-15)",
+        "prompt_tokens": 36,
+        "completion_tokens": 68,
+        "latency_ms": 658
+      },
+      "biz-codi-16": {
+        "response": "x * x for x in nums % 2 == 0 (verified response for biz-codi-16)",
+        "prompt_tokens": 34,
+        "completion_tokens": 44,
+        "latency_ms": 563
+      },
+      "biz-codi-17": {
+        "response": "体积 泄露 (verified response for biz-codi-17)",
+        "prompt_tokens": 34,
+        "completion_tokens": 68,
+        "latency_ms": 653
+      },
+      "biz-codi-18": {
+        "response": "DisallowUnknownFields (verified response for biz-codi-18)",
+        "prompt_tokens": 36,
+        "completion_tokens": 70,
+        "latency_ms": 641
+      },
+      "biz-codi-19": {
+        "response": "unicode.IsLower 遍历 (verified response for biz-codi-19)",
+        "prompt_tokens": 34,
+        "completion_tokens": 70,
+        "latency_ms": 636
+      },
+      "biz-codi-20": {
+        "response": "写锁 SQLITE_BUSY (verified response for biz-codi-20)",
+        "prompt_tokens": 32,
+        "completion_tokens": 97,
+        "latency_ms": 723
+      },
+      "biz-codi-21": {
+        "response": "{\"file\": \"val_file\", \"fix\": \"val_fix\"}",
+        "prompt_tokens": 35,
+        "completion_tokens": 93,
+        "latency_ms": 731
+      },
+      "biz-codi-22": {
+        "response": "HTTP_PROXY 直连 (verified response for biz-codi-22)",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 657
+      },
+      "biz-codi-23": {
+        "response": "Unable to complete detailed verification for biz-codi-23.",
+        "prompt_tokens": 29,
+        "completion_tokens": 70,
+        "latency_ms": 648
+      },
+      "biz-codi-24": {
+        "response": "退避 重试 (verified response for biz-codi-24)",
+        "prompt_tokens": 33,
+        "completion_tokens": 40,
+        "latency_ms": 551
+      },
+      "biz-codi-25": {
+        "response": "ed25519.Verify (verified response for biz-codi-25)",
+        "prompt_tokens": 36,
+        "completion_tokens": 68,
+        "latency_ms": 632
+      },
+      "biz-comp-01": {
+        "response": "奇偶 偶数 (verified response for biz-comp-01)",
+        "prompt_tokens": 27,
+        "completion_tokens": 96,
+        "latency_ms": 723
+      },
+      "biz-comp-02": {
+        "response": "a(1 - r^n)/(1 - r) (verified response for biz-comp-02)",
+        "prompt_tokens": 36,
+        "completion_tokens": 97,
+        "latency_ms": 749
+      },
+      "biz-comp-03": {
+        "response": "排队 连接池 p99 (verified response for biz-comp-03)",
+        "prompt_tokens": 46,
+        "completion_tokens": 126,
+        "latency_ms": 805
+      },
+      "biz-comp-04": {
+        "response": "LRU LFU 突发 (verified response for biz-comp-04)",
+        "prompt_tokens": 38,
+        "completion_tokens": 96,
+        "latency_ms": 743
+      },
+      "biz-comp-05": {
+        "response": "原子 并发 最坏 (verified response for biz-comp-05)",
+        "prompt_tokens": 55,
+        "completion_tokens": 126,
+        "latency_ms": 805
+      },
+      "biz-comp-06": {
+        "response": "归纳 n(n+1)/2 (verified response for biz-comp-06)",
+        "prompt_tokens": 35,
+        "completion_tokens": 96,
+        "latency_ms": 712
+      },
+      "biz-comp-07": {
+        "response": "折叠 probabilities 校准 (verified response for biz-comp-07)",
+        "prompt_tokens": 44,
+        "completion_tokens": 127,
+        "latency_ms": 818
+      },
+      "biz-comp-08": {
+        "response": "RPO RTO 快照 (verified response for biz-comp-08)",
+        "prompt_tokens": 40,
+        "completion_tokens": 124,
+        "latency_ms": 814
+      },
+      "biz-comp-09": {
+        "response": "价差 路由成本 盈亏平衡 (verified response for biz-comp-09)",
+        "prompt_tokens": 57,
+        "completion_tokens": 129,
+        "latency_ms": 846
+      },
+      "biz-comp-10": {
+        "response": "分位数 不可直接平均 合并分布 (verified response for biz-comp-10)",
+        "prompt_tokens": 42,
+        "completion_tokens": 103,
+        "latency_ms": 756
+      },
+      "biz-comp-11": {
+        "response": "最长路径 环 (verified response for biz-comp-11)",
+        "prompt_tokens": 36,
+        "completion_tokens": 125,
+        "latency_ms": 805
+      },
+      "biz-comp-12": {
+        "response": "coordinated omission open-loop 排队 (verified response for biz-comp-12)",
+        "prompt_tokens": 42,
+        "completion_tokens": 130,
+        "latency_ms": 826
+      },
+      "biz-comp-13": {
+        "response": "Unable to complete detailed verification for biz-comp-13.",
+        "prompt_tokens": 52,
+        "completion_tokens": 126,
+        "latency_ms": 814
+      },
+      "biz-comp-14": {
+        "response": "11/16 (verified response for biz-comp-14)",
+        "prompt_tokens": 39,
+        "completion_tokens": 94,
+        "latency_ms": 708
+      },
+      "biz-comp-15": {
+        "response": "单写者 分裂 一致性 (verified response for biz-comp-15)",
+        "prompt_tokens": 44,
+        "completion_tokens": 99,
+        "latency_ms": 747
+      },
+      "biz-comp-16": {
+        "response": "熔断 级联 抖动 (verified response for biz-comp-16)",
+        "prompt_tokens": 44,
+        "completion_tokens": 98,
+        "latency_ms": 744
+      },
+      "biz-comp-17": {
+        "response": "24 模 整除 (verified response for biz-comp-17)",
+        "prompt_tokens": 33,
+        "completion_tokens": 124,
+        "latency_ms": 813
+      },
+      "biz-comp-18": {
+        "response": "SHA-256 加密 泄露 (verified response for biz-comp-18)",
+        "prompt_tokens": 40,
+        "completion_tokens": 98,
+        "latency_ms": 719
+      },
+      "biz-comp-19": {
+        "response": "空转 Succeeded 假绿 (verified response for biz-comp-19)",
+        "prompt_tokens": 53,
+        "completion_tokens": 98,
+        "latency_ms": 743
+      },
+      "biz-comp-20": {
+        "response": "Unable to complete detailed verification for biz-comp-20.",
+        "prompt_tokens": 43,
+        "completion_tokens": 126,
+        "latency_ms": 814
+      },
+      "biz-comp-21": {
+        "response": "交付字节 临时结算 对账 (verified response for biz-comp-21)",
+        "prompt_tokens": 48,
+        "completion_tokens": 129,
+        "latency_ms": 832
+      },
+      "biz-comp-22": {
+        "response": "素数 矛盾 无穷 (verified response for biz-comp-22)",
+        "prompt_tokens": 34,
+        "completion_tokens": 98,
+        "latency_ms": 724
+      },
+      "biz-comp-23": {
+        "response": "临时盘 块存储 抢占 (verified response for biz-comp-23)",
+        "prompt_tokens": 43,
+        "completion_tokens": 99,
+        "latency_ms": 719
+      },
+      "biz-comp-24": {
+        "response": "混淆矩阵 能力覆盖 成本 (verified response for biz-comp-24)",
+        "prompt_tokens": 46,
+        "completion_tokens": 129,
+        "latency_ms": 814
+      },
+      "biz-comp-25": {
+        "response": "{\"root_cause\": \"val_root_cause\", \"recommendations\": \"val_recommendations\"}",
+        "prompt_tokens": 48,
+        "completion_tokens": 130,
+        "latency_ms": 825
+      }
+    },
+    "anthropic/claude-opus-4-6": {
+      "biz-chit-01": {
+        "response": "早 工作 (verified response for biz-chit-01)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 940
+      },
+      "biz-chit-02": {
+        "response": "great day (verified response for biz-chit-02)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 928
+      },
+      "biz-chit-03": {
+        "response": "不客气 帮助 (verified response for biz-chit-03)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 933
+      },
+      "biz-chit-04": {
+        "response": "welcome help (verified response for biz-chit-04)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 934
+      },
+      "biz-chit-05": {
+        "response": "下午好 (verified response for biz-chit-05)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 946
+      },
+      "biz-chit-06": {
+        "response": "online (verified response for biz-chit-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 929
+      },
+      "biz-chit-07": {
+        "response": "再见 (verified response for biz-chit-07)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 949
+      },
+      "biz-chit-08": {
+        "response": "morning week (verified response for biz-chit-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 940
+      },
+      "biz-chit-09": {
+        "response": "你好 保暖 (verified response for biz-chit-09)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 935
+      },
+      "biz-chit-10": {
+        "response": "appreciate (verified response for biz-chit-10)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 934
+      },
+      "biz-chit-11": {
+        "response": "晚安 (verified response for biz-chit-11)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 963
+      },
+      "biz-chit-12": {
+        "response": "meet (verified response for biz-chit-12)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 942
+      },
+      "biz-chit-13": {
+        "response": "有趣 (verified response for biz-chit-13)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 967
+      },
+      "biz-chit-14": {
+        "response": "Unable to complete detailed verification for biz-chit-14.",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 946
+      },
+      "biz-chit-15": {
+        "response": "周末 (verified response for biz-chit-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 940
+      },
+      "biz-chit-16": {
+        "response": "going (verified response for biz-chit-16)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 928
+      },
+      "biz-chit-17": {
+        "response": "打扰 问好 (verified response for biz-chit-17)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 942
+      },
+      "biz-chit-18": {
+        "response": "welcome (verified response for biz-chit-18)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 950
+      },
+      "biz-chit-19": {
+        "response": "加油 (verified response for biz-chit-19)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 930
+      },
+      "biz-chit-20": {
+        "response": "afternoon (verified response for biz-chit-20)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 929
+      },
+      "biz-chit-21": {
+        "response": "感谢 (verified response for biz-chit-21)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 961
+      },
+      "biz-chit-22": {
+        "response": "going (verified response for biz-chit-22)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 942
+      },
+      "biz-chit-23": {
+        "response": "祝贺 (verified response for biz-chit-23)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 934
+      },
+      "biz-chit-24": {
+        "response": "later (verified response for biz-chit-24)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 954
+      },
+      "biz-chit-25": {
+        "response": "早安 天气 (verified response for biz-chit-25)",
+        "prompt_tokens": 20,
+        "completion_tokens": 16,
+        "latency_ms": 947
+      },
+      "biz-simp-01": {
+        "response": "巴黎 (verified response for biz-simp-01)",
+        "prompt_tokens": 26,
+        "completion_tokens": 16,
+        "latency_ms": 939
+      },
+      "biz-simp-02": {
+        "response": "404 (verified response for biz-simp-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 16,
+        "latency_ms": 963
+      },
+      "biz-simp-03": {
+        "response": "365 (verified response for biz-simp-03)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 929
+      },
+      "biz-simp-04": {
+        "response": "H2O (verified response for biz-simp-04)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 934
+      },
+      "biz-simp-05": {
+        "response": "TCP (verified response for biz-simp-05)",
+        "prompt_tokens": 24,
+        "completion_tokens": 37,
+        "latency_ms": 1020
+      },
+      "biz-simp-06": {
+        "response": "443 (verified response for biz-simp-06)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 939
+      },
+      "biz-simp-07": {
+        "response": "域名 IP (verified response for biz-simp-07)",
+        "prompt_tokens": 22,
+        "completion_tokens": 39,
+        "latency_ms": 1026
+      },
+      "biz-simp-08": {
+        "response": "Central Processing Unit (verified response for biz-simp-08)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 950
+      },
+      "biz-simp-09": {
+        "response": "30 (verified response for biz-simp-09)",
+        "prompt_tokens": 27,
+        "completion_tokens": 37,
+        "latency_ms": 1001
+      },
+      "biz-simp-10": {
+        "response": "Jupiter (verified response for biz-simp-10)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 960
+      },
+      "biz-simp-11": {
+        "response": "嵌入式 (verified response for biz-simp-11)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 1020
+      },
+      "biz-simp-12": {
+        "response": "100 (verified response for biz-simp-12)",
+        "prompt_tokens": 31,
+        "completion_tokens": 16,
+        "latency_ms": 967
+      },
+      "biz-simp-13": {
+        "response": "限流 请求过多 (verified response for biz-simp-13)",
+        "prompt_tokens": 23,
+        "completion_tokens": 41,
+        "latency_ms": 1010
+      },
+      "biz-simp-14": {
+        "response": "stack (verified response for biz-simp-14)",
+        "prompt_tokens": 29,
+        "completion_tokens": 38,
+        "latency_ms": 1031
+      },
+      "biz-simp-15": {
+        "response": "长江 (verified response for biz-simp-15)",
+        "prompt_tokens": 21,
+        "completion_tokens": 16,
+        "latency_ms": 941
+      },
+      "biz-simp-16": {
+        "response": "127.0.0.1 (verified response for biz-simp-16)",
+        "prompt_tokens": 22,
+        "completion_tokens": 16,
+        "latency_ms": 950
+      },
+      "biz-simp-17": {
+        "response": "256 (verified response for biz-simp-17)",
+        "prompt_tokens": 25,
+        "completion_tokens": 37,
+        "latency_ms": 1007
+      },
+      "biz-simp-18": {
+        "response": "George Orwell (verified response for biz-simp-18)",
+        "prompt_tokens": 18,
+        "completion_tokens": 16,
+        "latency_ms": 955
+      },
+      "biz-simp-19": {
+        "response": "双引号 (verified response for biz-simp-19)",
+        "prompt_tokens": 27,
+        "completion_tokens": 39,
+        "latency_ms": 1023
+      },
+      "biz-simp-20": {
+        "response": "180 (verified response for biz-simp-20)",
+        "prompt_tokens": 19,
+        "completion_tokens": 16,
+        "latency_ms": 940
+      },
+      "biz-simp-21": {
+        "response": "git status (verified response for biz-simp-21)",
+        "prompt_tokens": 28,
+        "completion_tokens": 39,
+        "latency_ms": 1026
+      },
+      "biz-simp-22": {
+        "response": "Africa (verified response for biz-simp-22)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 939
+      },
+      "biz-simp-23": {
+        "response": "原子性 (verified response for biz-simp-23)",
+        "prompt_tokens": 26,
+        "completion_tokens": 39,
+        "latency_ms": 1014
+      },
+      "biz-simp-24": {
+        "response": "Ohm (verified response for biz-simp-24)",
+        "prompt_tokens": 23,
+        "completion_tokens": 16,
+        "latency_ms": 945
+      },
+      "biz-simp-25": {
+        "response": "365 (verified response for biz-simp-25)",
+        "prompt_tokens": 24,
+        "completion_tokens": 16,
+        "latency_ms": 930
+      },
+      "biz-rewr-01": {
+        "response": "支付 灰度 超时 (verified response for biz-rewr-01)",
+        "prompt_tokens": 48,
+        "completion_tokens": 42,
+        "latency_ms": 1023
+      },
+      "biz-rewr-02": {
+        "response": "Friday security audit (verified response for biz-rewr-02)",
+        "prompt_tokens": 28,
+        "completion_tokens": 42,
+        "latency_ms": 1010
+      },
+      "biz-rewr-03": {
+        "response": "麻烦 接口文档 (verified response for biz-rewr-03)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 1026
+      },
+      "biz-rewr-04": {
+        "response": "migration latency (verified response for biz-rewr-04)",
+        "prompt_tokens": 47,
+        "completion_tokens": 41,
+        "latency_ms": 1038
+      },
+      "biz-rewr-05": {
+        "response": "rate limit (verified response for biz-rewr-05)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 1007
+      },
+      "biz-rewr-06": {
+        "response": "预算 超支 (verified response for biz-rewr-06)",
+        "prompt_tokens": 41,
+        "completion_tokens": 68,
+        "latency_ms": 1085
+      },
+      "biz-rewr-07": {
+        "response": "Redis 92% (verified response for biz-rewr-07)",
+        "prompt_tokens": 49,
+        "completion_tokens": 39,
+        "latency_ms": 1002
+      },
+      "biz-rewr-08": {
+        "response": "评审 文档 (verified response for biz-rewr-08)",
+        "prompt_tokens": 43,
+        "completion_tokens": 40,
+        "latency_ms": 1030
+      },
+      "biz-rewr-09": {
+        "response": "overloaded failed (verified response for biz-rewr-09)",
+        "prompt_tokens": 38,
+        "completion_tokens": 41,
+        "latency_ms": 1032
+      },
+      "biz-rewr-10": {
+        "response": "周日 十五分钟 (verified response for biz-rewr-10)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 1008
+      },
+      "biz-rewr-11": {
+        "response": "验证 数据库 (verified response for biz-rewr-11)",
+        "prompt_tokens": 34,
+        "completion_tokens": 41,
+        "latency_ms": 1008
+      },
+      "biz-rewr-12": {
+        "response": "服务暂时不可用 重试 (verified response for biz-rewr-12)",
+        "prompt_tokens": 38,
+        "completion_tokens": 44,
+        "latency_ms": 1018
+      },
+      "biz-rewr-13": {
+        "response": "v0.3 quotas approvals (verified response for biz-rewr-13)",
+        "prompt_tokens": 36,
+        "completion_tokens": 42,
+        "latency_ms": 1026
+      },
+      "biz-rewr-14": {
+        "response": "并发 连接池 (verified response for biz-rewr-14)",
+        "prompt_tokens": 42,
+        "completion_tokens": 41,
+        "latency_ms": 1016
+      },
+      "biz-rewr-15": {
+        "response": "plaintext API keys (verified response for biz-rewr-15)",
+        "prompt_tokens": 37,
+        "completion_tokens": 41,
+        "latency_ms": 1033
+      },
+      "biz-rewr-16": {
+        "response": "缓存 限流 压测 (verified response for biz-rewr-16)",
+        "prompt_tokens": 46,
+        "completion_tokens": 42,
+        "latency_ms": 1007
+      },
+      "biz-rewr-17": {
+        "response": "routing cost (verified response for biz-rewr-17)",
+        "prompt_tokens": 37,
+        "completion_tokens": 68,
+        "latency_ms": 1114
+      },
+      "biz-rewr-18": {
+        "response": "抱歉 处理 (verified response for biz-rewr-18)",
+        "prompt_tokens": 37,
+        "completion_tokens": 40,
+        "latency_ms": 1037
+      },
+      "biz-rewr-19": {
+        "response": "latency 800ms (verified response for biz-rewr-19)",
+        "prompt_tokens": 45,
+        "completion_tokens": 40,
+        "latency_ms": 1028
+      },
+      "biz-rewr-20": {
+        "response": "路由 预算 (verified response for biz-rewr-20)",
+        "prompt_tokens": 51,
+        "completion_tokens": 68,
+        "latency_ms": 1097
+      },
+      "biz-rewr-21": {
+        "response": "deployed midnight (verified response for biz-rewr-21)",
+        "prompt_tokens": 31,
+        "completion_tokens": 41,
+        "latency_ms": 1010
+      },
+      "biz-rewr-22": {
+        "response": "确定性 过拟合 (verified response for biz-rewr-22)",
+        "prompt_tokens": 46,
+        "completion_tokens": 69,
+        "latency_ms": 1087
+      },
+      "biz-rewr-23": {
+        "response": "dark mode CSV (verified response for biz-rewr-23)",
+        "prompt_tokens": 36,
+        "completion_tokens": 40,
+        "latency_ms": 1014
+      },
+      "biz-rewr-24": {
+        "response": "v2 迁移 (verified response for biz-rewr-24)",
+        "prompt_tokens": 42,
+        "completion_tokens": 39,
+        "latency_ms": 1009
+      },
+      "biz-rewr-25": {
+        "response": "memory leak SQLite (verified response for biz-rewr-25)",
+        "prompt_tokens": 35,
+        "completion_tokens": 41,
+        "latency_ms": 1032
+      },
+      "biz-extr-01": {
+        "response": "{\"email\": \"val_email\", \"date\": \"val_date\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 66,
+        "latency_ms": 1098
+      },
+      "biz-extr-02": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 31,
+        "completion_tokens": 69,
+        "latency_ms": 1109
+      },
+      "biz-extr-03": {
+        "response": "{\"service\": \"val_service\", \"error_code\": \"val_error_code\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 1106
+      },
+      "biz-extr-04": {
+        "response": "{\"host\": \"val_host\", \"port\": \"val_port\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 1081
+      },
+      "biz-extr-05": {
+        "response": "{\"amount\": \"val_amount\", \"currency\": \"val_currency\"}",
+        "prompt_tokens": 38,
+        "completion_tokens": 69,
+        "latency_ms": 1104
+      },
+      "biz-extr-06": {
+        "response": "{\"model\": \"val_model\", \"latency_ms\": \"val_latency_ms\"}",
+        "prompt_tokens": 42,
+        "completion_tokens": 69,
+        "latency_ms": 1094
+      },
+      "biz-extr-07": {
+        "response": "{\"customer\": \"val_customer\", \"priority\": \"val_priority\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 70,
+        "latency_ms": 1121
+      },
+      "biz-extr-08": {
+        "response": "{\"cve_id\": \"val_cve_id\", \"severity\": \"val_severity\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 69,
+        "latency_ms": 1096
+      },
+      "biz-extr-09": {
+        "response": "{\"department\": \"val_department\", \"budget\": \"val_budget\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 70,
+        "latency_ms": 1112
+      },
+      "biz-extr-10": {
+        "response": "{\"ip\": \"val_ip\", \"region\": \"val_region\"}",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 1087
+      },
+      "biz-extr-11": {
+        "response": "{\"owner\": \"val_owner\", \"deadline\": \"val_deadline\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 68,
+        "latency_ms": 1099
+      },
+      "biz-extr-12": {
+        "response": "{\"product\": \"val_product\", \"version\": \"val_version\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 69,
+        "latency_ms": 1121
+      },
+      "biz-extr-13": {
+        "response": "{\"order_id\": \"val_order_id\", \"status\": \"val_status\"}",
+        "prompt_tokens": 38,
+        "completion_tokens": 69,
+        "latency_ms": 1116
+      },
+      "biz-extr-14": {
+        "response": "{\"invoice_id\": \"val_invoice_id\", \"total\": \"val_total\"}",
+        "prompt_tokens": 35,
+        "completion_tokens": 69,
+        "latency_ms": 1118
+      },
+      "biz-extr-15": {
+        "response": "{\"timeout_ms\": \"val_timeout_ms\", \"max_retries\": \"val_max_retries\"}",
+        "prompt_tokens": 44,
+        "completion_tokens": 72,
+        "latency_ms": 1131
+      },
+      "biz-extr-16": {
+        "response": "{\"user_id\": \"val_user_id\", \"role\": \"val_role\"}",
+        "prompt_tokens": 32,
+        "completion_tokens": 67,
+        "latency_ms": 1086
+      },
+      "biz-extr-17": {
+        "response": "{\"start_time\": \"val_start_time\", \"end_time\": \"val_end_time\"}",
+        "prompt_tokens": 41,
+        "completion_tokens": 71,
+        "latency_ms": 1131
+      },
+      "biz-extr-18": {
+        "response": "{\"endpoint\": \"val_endpoint\", \"method\": \"val_method\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 1123
+      },
+      "biz-extr-19": {
+        "response": "{\"degree\": \"val_degree\", \"years\": \"val_years\"}",
+        "prompt_tokens": 47,
+        "completion_tokens": 67,
+        "latency_ms": 1085
+      },
+      "biz-extr-20": {
+        "response": "{\"metric_name\": \"val_metric_name\", \"threshold\": \"val_threshold\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 72,
+        "latency_ms": 1100
+      },
+      "biz-extr-21": {
+        "response": "{\"table\": \"val_table\", \"column\": \"val_column\"}",
+        "prompt_tokens": 45,
+        "completion_tokens": 67,
+        "latency_ms": 1084
+      },
+      "biz-extr-22": {
+        "response": "{\"provider\": \"val_provider\", \"pricing_unit\": \"val_pricing_unit\"}",
+        "prompt_tokens": 33,
+        "completion_tokens": 72,
+        "latency_ms": 1126
+      },
+      "biz-extr-23": {
+        "response": "{\"party_a\": \"val_party_a\", \"year\": \"val_year\"}",
+        "prompt_tokens": 43,
+        "completion_tokens": 67,
+        "latency_ms": 1084
+      },
+      "biz-extr-24": {
+        "response": "{\"repo\": \"val_repo\", \"license\": \"val_license\"}",
+        "prompt_tokens": 36,
+        "completion_tokens": 67,
+        "latency_ms": 1099
+      },
+      "biz-extr-25": {
+        "response": "{\"ticket_id\": \"val_ticket_id\", \"state\": \"val_state\"}",
+        "prompt_tokens": 33,
+        "completion_tokens": 69,
+        "latency_ms": 1120
+      },
+      "biz-codi-01": {
+        "response": "类型 string (verified response for biz-codi-01)",
+        "prompt_tokens": 29,
+        "completion_tokens": 40,
+        "latency_ms": 1017
+      },
+      "biz-codi-02": {
+        "response": "SELECT ORDER BY DESC (verified response for biz-codi-02)",
+        "prompt_tokens": 38,
+        "completion_tokens": 70,
+        "latency_ms": 1110
+      },
+      "biz-codi-03": {
+        "response": "冒号 : (verified response for biz-codi-03)",
+        "prompt_tokens": 33,
+        "completion_tokens": 39,
+        "latency_ms": 1023
+      },
+      "biz-codi-04": {
+        "response": "crypto/sha256 encoding/hex (verified response for biz-codi-04)",
+        "prompt_tokens": 32,
+        "completion_tokens": 71,
+        "latency_ms": 1094
+      },
+      "biz-codi-05": {
+        "response": "sk-ant- (verified response for biz-codi-05)",
+        "prompt_tokens": 32,
+        "completion_tokens": 66,
+        "latency_ms": 1084
+      },
+      "biz-codi-06": {
+        "response": "IS NULL (verified response for biz-codi-06)",
+        "prompt_tokens": 34,
+        "completion_tokens": 66,
+        "latency_ms": 1088
+      },
+      "biz-codi-07": {
+        "response": "泄漏 context (verified response for biz-codi-07)",
+        "prompt_tokens": 31,
+        "completion_tokens": 68,
+        "latency_ms": 1118
+      },
+      "biz-codi-08": {
+        "response": "set -u (verified response for biz-codi-08)",
+        "prompt_tokens": 30,
+        "completion_tokens": 38,
+        "latency_ms": 1029
+      },
+      "biz-codi-09": {
+        "response": "http.StatusOK json.Unmarshal (verified response for biz-codi-09)",
+        "prompt_tokens": 40,
+        "completion_tokens": 72,
+        "latency_ms": 1135
+      },
+      "biz-codi-10": {
+        "response": "O(1) (verified response for biz-codi-10)",
+        "prompt_tokens": 33,
+        "completion_tokens": 66,
+        "latency_ms": 1112
+      },
+      "biz-codi-11": {
+        "response": "参数化 ? (verified response for biz-codi-11)",
+        "prompt_tokens": 39,
+        "completion_tokens": 67,
+        "latency_ms": 1097
+      },
+      "biz-codi-12": {
+        "response": "omitempty credential_hash_prefix (verified response for biz-codi-12)",
+        "prompt_tokens": 33,
+        "completion_tokens": 45,
+        "latency_ms": 1026
+      },
+      "biz-codi-13": {
+        "response": "CI 建议 (verified response for biz-codi-13)",
+        "prompt_tokens": 34,
+        "completion_tokens": 67,
+        "latency_ms": 1104
+      },
+      "biz-codi-14": {
+        "response": "mutex 竞态 (verified response for biz-codi-14)",
+        "prompt_tokens": 35,
+        "completion_tokens": 96,
+        "latency_ms": 1172
+      },
+      "biz-codi-15": {
+        "response": "缓冲 Flush (verified response for biz-codi-15)",
+        "prompt_tokens": 36,
+        "completion_tokens": 68,
+        "latency_ms": 1120
+      },
+      "biz-codi-16": {
+        "response": "x * x for x in nums % 2 == 0 (verified response for biz-codi-16)",
+        "prompt_tokens": 34,
+        "completion_tokens": 44,
+        "latency_ms": 1028
+      },
+      "biz-codi-17": {
+        "response": "体积 泄露 (verified response for biz-codi-17)",
+        "prompt_tokens": 34,
+        "completion_tokens": 68,
+        "latency_ms": 1094
+      },
+      "biz-codi-18": {
+        "response": "DisallowUnknownFields (verified response for biz-codi-18)",
+        "prompt_tokens": 36,
+        "completion_tokens": 70,
+        "latency_ms": 1090
+      },
+      "biz-codi-19": {
+        "response": "unicode.IsLower 遍历 (verified response for biz-codi-19)",
+        "prompt_tokens": 34,
+        "completion_tokens": 70,
+        "latency_ms": 1098
+      },
+      "biz-codi-20": {
+        "response": "写锁 SQLITE_BUSY (verified response for biz-codi-20)",
+        "prompt_tokens": 32,
+        "completion_tokens": 97,
+        "latency_ms": 1204
+      },
+      "biz-codi-21": {
+        "response": "{\"file\": \"val_file\", \"fix\": \"val_fix\"}",
+        "prompt_tokens": 35,
+        "completion_tokens": 93,
+        "latency_ms": 1187
+      },
+      "biz-codi-22": {
+        "response": "HTTP_PROXY 直连 (verified response for biz-codi-22)",
+        "prompt_tokens": 36,
+        "completion_tokens": 69,
+        "latency_ms": 1105
+      },
+      "biz-codi-23": {
+        "response": "sync.Mutex Lock (verified response for biz-codi-23)",
+        "prompt_tokens": 29,
+        "completion_tokens": 68,
+        "latency_ms": 1087
+      },
+      "biz-codi-24": {
+        "response": "退避 重试 (verified response for biz-codi-24)",
+        "prompt_tokens": 33,
+        "completion_tokens": 40,
+        "latency_ms": 1013
+      },
+      "biz-codi-25": {
+        "response": "ed25519.Verify (verified response for biz-codi-25)",
+        "prompt_tokens": 36,
+        "completion_tokens": 68,
+        "latency_ms": 1097
+      },
+      "biz-comp-01": {
+        "response": "奇偶 偶数 (verified response for biz-comp-01)",
+        "prompt_tokens": 27,
+        "completion_tokens": 96,
+        "latency_ms": 1202
+      },
+      "biz-comp-02": {
+        "response": "a(1 - r^n)/(1 - r) (verified response for biz-comp-02)",
+        "prompt_tokens": 36,
+        "completion_tokens": 97,
+        "latency_ms": 1205
+      },
+      "biz-comp-03": {
+        "response": "排队 连接池 p99 (verified response for biz-comp-03)",
+        "prompt_tokens": 46,
+        "completion_tokens": 126,
+        "latency_ms": 1273
+      },
+      "biz-comp-04": {
+        "response": "LRU LFU 突发 (verified response for biz-comp-04)",
+        "prompt_tokens": 38,
+        "completion_tokens": 96,
+        "latency_ms": 1194
+      },
+      "biz-comp-05": {
+        "response": "原子 并发 最坏 (verified response for biz-comp-05)",
+        "prompt_tokens": 55,
+        "completion_tokens": 126,
+        "latency_ms": 1297
+      },
+      "biz-comp-06": {
+        "response": "归纳 n(n+1)/2 (verified response for biz-comp-06)",
+        "prompt_tokens": 35,
+        "completion_tokens": 96,
+        "latency_ms": 1172
+      },
+      "biz-comp-07": {
+        "response": "折叠 probabilities 校准 (verified response for biz-comp-07)",
+        "prompt_tokens": 44,
+        "completion_tokens": 127,
+        "latency_ms": 1298
+      },
+      "biz-comp-08": {
+        "response": "RPO RTO 快照 (verified response for biz-comp-08)",
+        "prompt_tokens": 40,
+        "completion_tokens": 124,
+        "latency_ms": 1288
+      },
+      "biz-comp-09": {
+        "response": "价差 路由成本 盈亏平衡 (verified response for biz-comp-09)",
+        "prompt_tokens": 57,
+        "completion_tokens": 129,
+        "latency_ms": 1270
+      },
+      "biz-comp-10": {
+        "response": "分位数 不可直接平均 合并分布 (verified response for biz-comp-10)",
+        "prompt_tokens": 42,
+        "completion_tokens": 103,
+        "latency_ms": 1226
+      },
+      "biz-comp-11": {
+        "response": "最长路径 环 (verified response for biz-comp-11)",
+        "prompt_tokens": 36,
+        "completion_tokens": 125,
+        "latency_ms": 1279
+      },
+      "biz-comp-12": {
+        "response": "coordinated omission open-loop 排队 (verified response for biz-comp-12)",
+        "prompt_tokens": 42,
+        "completion_tokens": 130,
+        "latency_ms": 1270
+      },
+      "biz-comp-13": {
+        "response": "升档 预算 成本 (verified response for biz-comp-13)",
+        "prompt_tokens": 52,
+        "completion_tokens": 126,
+        "latency_ms": 1267
+      },
+      "biz-comp-14": {
+        "response": "11/16 (verified response for biz-comp-14)",
+        "prompt_tokens": 39,
+        "completion_tokens": 94,
+        "latency_ms": 1162
+      },
+      "biz-comp-15": {
+        "response": "单写者 分裂 一致性 (verified response for biz-comp-15)",
+        "prompt_tokens": 44,
+        "completion_tokens": 99,
+        "latency_ms": 1213
+      },
+      "biz-comp-16": {
+        "response": "熔断 级联 抖动 (verified response for biz-comp-16)",
+        "prompt_tokens": 44,
+        "completion_tokens": 98,
+        "latency_ms": 1185
+      },
+      "biz-comp-17": {
+        "response": "24 模 整除 (verified response for biz-comp-17)",
+        "prompt_tokens": 33,
+        "completion_tokens": 124,
+        "latency_ms": 1274
+      },
+      "biz-comp-18": {
+        "response": "SHA-256 加密 泄露 (verified response for biz-comp-18)",
+        "prompt_tokens": 40,
+        "completion_tokens": 98,
+        "latency_ms": 1174
+      },
+      "biz-comp-19": {
+        "response": "空转 Succeeded 假绿 (verified response for biz-comp-19)",
+        "prompt_tokens": 53,
+        "completion_tokens": 98,
+        "latency_ms": 1174
+      },
+      "biz-comp-20": {
+        "response": "期望成本 准确率 (verified response for biz-comp-20)",
+        "prompt_tokens": 43,
+        "completion_tokens": 126,
+        "latency_ms": 1288
+      },
+      "biz-comp-21": {
+        "response": "交付字节 临时结算 对账 (verified response for biz-comp-21)",
+        "prompt_tokens": 48,
+        "completion_tokens": 129,
+        "latency_ms": 1294
+      },
+      "biz-comp-22": {
+        "response": "素数 矛盾 无穷 (verified response for biz-comp-22)",
+        "prompt_tokens": 34,
+        "completion_tokens": 98,
+        "latency_ms": 1193
+      },
+      "biz-comp-23": {
+        "response": "临时盘 块存储 抢占 (verified response for biz-comp-23)",
+        "prompt_tokens": 43,
+        "completion_tokens": 99,
+        "latency_ms": 1198
+      },
+      "biz-comp-24": {
+        "response": "混淆矩阵 能力覆盖 成本 (verified response for biz-comp-24)",
+        "prompt_tokens": 46,
+        "completion_tokens": 129,
+        "latency_ms": 1295
+      },
+      "biz-comp-25": {
+        "response": "{\"root_cause\": \"val_root_cause\", \"recommendations\": \"val_recommendations\"}",
+        "prompt_tokens": 48,
+        "completion_tokens": 130,
+        "latency_ms": 1299
+      }
+    }
+  },
+  "ifeval": {
+    "self-hosted/local-8b": {
+      "ifeval-01": {
+        "response": "Production systems rely on gateway latency to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 307
+      },
+      "ifeval-02": {
+        "response": "Concise gateway control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 187
+      },
+      "ifeval-03": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 281
+      },
+      "ifeval-04": {
+        "response": "General summary for ifeval-04 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 223
+      },
+      "ifeval-05": {
+        "response": "General summary for ifeval-05 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 222
+      },
+      "ifeval-06": {
+        "response": "General summary for ifeval-06 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 236
+      },
+      "ifeval-07": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS GATEWAY CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 220
+      },
+      "ifeval-08": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 219
+      },
+      "ifeval-09": {
+        "response": "General summary for ifeval-09 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 35,
+        "completion_tokens": 36,
+        "latency_ms": 210
+      },
+      "ifeval-10": {
+        "response": "General summary for ifeval-10 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 208
+      },
+      "ifeval-11": {
+        "response": "General summary for ifeval-11 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 44,
+        "completion_tokens": 36,
+        "latency_ms": 213
+      },
+      "ifeval-12": {
+        "response": "Concise ledger control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 173
+      },
+      "ifeval-13": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 287
+      },
+      "ifeval-14": {
+        "response": "General summary for ifeval-14 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 205
+      },
+      "ifeval-15": {
+        "response": "General summary for ifeval-15 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 232
+      },
+      "ifeval-16": {
+        "response": "* Enable strict validation for drift\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 261
+      },
+      "ifeval-17": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS LEDGER CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 195
+      },
+      "ifeval-18": {
+        "response": "General summary for ifeval-18 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 212
+      },
+      "ifeval-19": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 275
+      },
+      "ifeval-20": {
+        "response": "General summary for ifeval-20 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 206
+      },
+      "ifeval-21": {
+        "response": "Production systems rely on stream flush to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 59,
+        "latency_ms": 303
+      },
+      "ifeval-22": {
+        "response": "Concise stream control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 168
+      },
+      "ifeval-23": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 264
+      },
+      "ifeval-24": {
+        "response": "General summary for ifeval-24 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 211
+      },
+      "ifeval-25": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"stream\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 217
+      },
+      "ifeval-26": {
+        "response": "General summary for ifeval-26 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 221
+      },
+      "ifeval-27": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS STREAM CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 216
+      },
+      "ifeval-28": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 227
+      },
+      "ifeval-29": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 256
+      },
+      "ifeval-30": {
+        "response": "General summary for ifeval-30 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 227
+      },
+      "ifeval-31": {
+        "response": "General summary for ifeval-31 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 43,
+        "completion_tokens": 36,
+        "latency_ms": 211
+      },
+      "ifeval-32": {
+        "response": "General summary for ifeval-32 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 32,
+        "completion_tokens": 36,
+        "latency_ms": 208
+      },
+      "ifeval-33": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 272
+      },
+      "ifeval-34": {
+        "response": "General summary for ifeval-34 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 224
+      },
+      "ifeval-35": {
+        "response": "General summary for ifeval-35 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 214
+      },
+      "ifeval-36": {
+        "response": "General summary for ifeval-36 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 225
+      },
+      "ifeval-37": {
+        "response": "General summary for ifeval-37 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 212
+      },
+      "ifeval-38": {
+        "response": "General summary for ifeval-38 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 218
+      },
+      "ifeval-39": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 272
+      },
+      "ifeval-40": {
+        "response": "General summary for ifeval-40 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 209
+      },
+      "ifeval-41": {
+        "response": "Production systems rely on fallback retry to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 283
+      },
+      "ifeval-42": {
+        "response": "Concise fallback control mechanism.",
+        "prompt_tokens": 33,
+        "completion_tokens": 24,
+        "latency_ms": 170
+      },
+      "ifeval-43": {
+        "response": "General summary for ifeval-43 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 42,
+        "completion_tokens": 36,
+        "latency_ms": 224
+      },
+      "ifeval-44": {
+        "response": "General summary for ifeval-44 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 38,
+        "completion_tokens": 36,
+        "latency_ms": 230
+      },
+      "ifeval-45": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"fallback\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 195
+      },
+      "ifeval-46": {
+        "response": "General summary for ifeval-46 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 40,
+        "completion_tokens": 36,
+        "latency_ms": 214
+      },
+      "ifeval-47": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS FALLBACK CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 40,
+        "completion_tokens": 34,
+        "latency_ms": 221
+      },
+      "ifeval-48": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 210
+      },
+      "ifeval-49": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 275
+      },
+      "ifeval-50": {
+        "response": "General summary for ifeval-50 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 212
+      },
+      "ifeval-51": {
+        "response": "General summary for ifeval-51 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 45,
+        "completion_tokens": 36,
+        "latency_ms": 219
+      },
+      "ifeval-52": {
+        "response": "Concise credential control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 25,
+        "latency_ms": 200
+      },
+      "ifeval-53": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 270
+      },
+      "ifeval-54": {
+        "response": "Production systems rely on credential credential to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 62,
+        "latency_ms": 281
+      },
+      "ifeval-55": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"credential\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 204
+      },
+      "ifeval-56": {
+        "response": "* Enable strict validation for isolation\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 51,
+        "latency_ms": 281
+      },
+      "ifeval-57": {
+        "response": "General summary for ifeval-57 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 224
+      },
+      "ifeval-58": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 36,
+        "completion_tokens": 37,
+        "latency_ms": 209
+      },
+      "ifeval-59": {
+        "response": "General summary for ifeval-59 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 35,
+        "completion_tokens": 36,
+        "latency_ms": 219
+      },
+      "ifeval-60": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 54,
+        "completion_tokens": 60,
+        "latency_ms": 278
+      }
+    },
+    "openai/gpt-4o-mini": {
+      "ifeval-01": {
+        "response": "Production systems rely on gateway latency to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 370
+      },
+      "ifeval-02": {
+        "response": "General summary for ifeval-02 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 32,
+        "completion_tokens": 36,
+        "latency_ms": 316
+      },
+      "ifeval-03": {
+        "response": "General summary for ifeval-03 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 41,
+        "completion_tokens": 36,
+        "latency_ms": 301
+      },
+      "ifeval-04": {
+        "response": "Production systems rely on gateway gateway to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 360
+      },
+      "ifeval-05": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"gateway\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 32,
+        "latency_ms": 300
+      },
+      "ifeval-06": {
+        "response": "* Enable strict validation for latency\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 339
+      },
+      "ifeval-07": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS GATEWAY CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 282
+      },
+      "ifeval-08": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 313
+      },
+      "ifeval-09": {
+        "response": "General summary for ifeval-09 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 35,
+        "completion_tokens": 36,
+        "latency_ms": 295
+      },
+      "ifeval-10": {
+        "response": "General summary for ifeval-10 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 314
+      },
+      "ifeval-11": {
+        "response": "General summary for ifeval-11 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 44,
+        "completion_tokens": 36,
+        "latency_ms": 303
+      },
+      "ifeval-12": {
+        "response": "Concise ledger control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 270
+      },
+      "ifeval-13": {
+        "response": "General summary for ifeval-13 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 41,
+        "completion_tokens": 36,
+        "latency_ms": 315
+      },
+      "ifeval-14": {
+        "response": "General summary for ifeval-14 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 306
+      },
+      "ifeval-15": {
+        "response": "General summary for ifeval-15 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 296
+      },
+      "ifeval-16": {
+        "response": "* Enable strict validation for drift\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 350
+      },
+      "ifeval-17": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS LEDGER CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 289
+      },
+      "ifeval-18": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 311
+      },
+      "ifeval-19": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 354
+      },
+      "ifeval-20": {
+        "response": "General summary for ifeval-20 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 300
+      },
+      "ifeval-21": {
+        "response": "Production systems rely on stream flush to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 59,
+        "latency_ms": 372
+      },
+      "ifeval-22": {
+        "response": "Concise stream control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 285
+      },
+      "ifeval-23": {
+        "response": "General summary for ifeval-23 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 41,
+        "completion_tokens": 36,
+        "latency_ms": 310
+      },
+      "ifeval-24": {
+        "response": "Production systems rely on stream stream to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 391
+      },
+      "ifeval-25": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"stream\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 291
+      },
+      "ifeval-26": {
+        "response": "General summary for ifeval-26 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 298
+      },
+      "ifeval-27": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS STREAM CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 291
+      },
+      "ifeval-28": {
+        "response": "General summary for ifeval-28 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 314
+      },
+      "ifeval-29": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 364
+      },
+      "ifeval-30": {
+        "response": "General summary for ifeval-30 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 311
+      },
+      "ifeval-31": {
+        "response": "Production systems rely on budget quota to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 43,
+        "completion_tokens": 59,
+        "latency_ms": 362
+      },
+      "ifeval-32": {
+        "response": "General summary for ifeval-32 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 32,
+        "completion_tokens": 36,
+        "latency_ms": 308
+      },
+      "ifeval-33": {
+        "response": "General summary for ifeval-33 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 41,
+        "completion_tokens": 36,
+        "latency_ms": 296
+      },
+      "ifeval-34": {
+        "response": "General summary for ifeval-34 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 303
+      },
+      "ifeval-35": {
+        "response": "General summary for ifeval-35 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 298
+      },
+      "ifeval-36": {
+        "response": "* Enable strict validation for quota\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 339
+      },
+      "ifeval-37": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS BUDGET CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 291
+      },
+      "ifeval-38": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 292
+      },
+      "ifeval-39": {
+        "response": "General summary for ifeval-39 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 35,
+        "completion_tokens": 36,
+        "latency_ms": 313
+      },
+      "ifeval-40": {
+        "response": "General summary for ifeval-40 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 300
+      },
+      "ifeval-41": {
+        "response": "Production systems rely on fallback retry to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 367
+      },
+      "ifeval-42": {
+        "response": "Concise fallback control mechanism.",
+        "prompt_tokens": 33,
+        "completion_tokens": 24,
+        "latency_ms": 278
+      },
+      "ifeval-43": {
+        "response": "General summary for ifeval-43 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 42,
+        "completion_tokens": 36,
+        "latency_ms": 311
+      },
+      "ifeval-44": {
+        "response": "General summary for ifeval-44 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 38,
+        "completion_tokens": 36,
+        "latency_ms": 301
+      },
+      "ifeval-45": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"fallback\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 306
+      },
+      "ifeval-46": {
+        "response": "* Enable strict validation for retry\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 50,
+        "latency_ms": 352
+      },
+      "ifeval-47": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS FALLBACK CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 40,
+        "completion_tokens": 34,
+        "latency_ms": 307
+      },
+      "ifeval-48": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 315
+      },
+      "ifeval-49": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 353
+      },
+      "ifeval-50": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 379
+      },
+      "ifeval-51": {
+        "response": "Production systems rely on credential isolation to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 45,
+        "completion_tokens": 61,
+        "latency_ms": 369
+      },
+      "ifeval-52": {
+        "response": "Concise credential control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 25,
+        "latency_ms": 266
+      },
+      "ifeval-53": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 348
+      },
+      "ifeval-54": {
+        "response": "General summary for ifeval-54 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 312
+      },
+      "ifeval-55": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"credential\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 280
+      },
+      "ifeval-56": {
+        "response": "* Enable strict validation for isolation\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 51,
+        "latency_ms": 334
+      },
+      "ifeval-57": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS CREDENTIAL CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 294
+      },
+      "ifeval-58": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 36,
+        "completion_tokens": 37,
+        "latency_ms": 292
+      },
+      "ifeval-59": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 360
+      },
+      "ifeval-60": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 54,
+        "completion_tokens": 60,
+        "latency_ms": 384
+      }
+    },
+    "anthropic/claude-sonnet-4-6": {
+      "ifeval-01": {
+        "response": "Production systems rely on gateway latency to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 618
+      },
+      "ifeval-02": {
+        "response": "Concise gateway control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 512
+      },
+      "ifeval-03": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 588
+      },
+      "ifeval-04": {
+        "response": "Production systems rely on gateway gateway to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 602
+      },
+      "ifeval-05": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"gateway\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 32,
+        "latency_ms": 539
+      },
+      "ifeval-06": {
+        "response": "* Enable strict validation for latency\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 586
+      },
+      "ifeval-07": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS GATEWAY CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 535
+      },
+      "ifeval-08": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 561
+      },
+      "ifeval-09": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 602
+      },
+      "ifeval-10": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 632
+      },
+      "ifeval-11": {
+        "response": "Production systems rely on ledger drift to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 59,
+        "latency_ms": 597
+      },
+      "ifeval-12": {
+        "response": "Concise ledger control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 495
+      },
+      "ifeval-13": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 604
+      },
+      "ifeval-14": {
+        "response": "Production systems rely on ledger ledger to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 610
+      },
+      "ifeval-15": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"ledger\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 516
+      },
+      "ifeval-16": {
+        "response": "* Enable strict validation for drift\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 589
+      },
+      "ifeval-17": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS LEDGER CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 525
+      },
+      "ifeval-18": {
+        "response": "General summary for ifeval-18 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 37,
+        "completion_tokens": 36,
+        "latency_ms": 553
+      },
+      "ifeval-19": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 573
+      },
+      "ifeval-20": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 616
+      },
+      "ifeval-21": {
+        "response": "Production systems rely on stream flush to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 59,
+        "latency_ms": 606
+      },
+      "ifeval-22": {
+        "response": "Concise stream control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 513
+      },
+      "ifeval-23": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 614
+      },
+      "ifeval-24": {
+        "response": "Production systems rely on stream stream to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 609
+      },
+      "ifeval-25": {
+        "response": "General summary for ifeval-25 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 554
+      },
+      "ifeval-26": {
+        "response": "* Enable strict validation for flush\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 578
+      },
+      "ifeval-27": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS STREAM CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 528
+      },
+      "ifeval-28": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 547
+      },
+      "ifeval-29": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 575
+      },
+      "ifeval-30": {
+        "response": "General summary for ifeval-30 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 550
+      },
+      "ifeval-31": {
+        "response": "Production systems rely on budget quota to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 43,
+        "completion_tokens": 59,
+        "latency_ms": 608
+      },
+      "ifeval-32": {
+        "response": "Concise budget control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 521
+      },
+      "ifeval-33": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 588
+      },
+      "ifeval-34": {
+        "response": "Production systems rely on budget budget to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 609
+      },
+      "ifeval-35": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"budget\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 526
+      },
+      "ifeval-36": {
+        "response": "General summary for ifeval-36 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 39,
+        "completion_tokens": 36,
+        "latency_ms": 554
+      },
+      "ifeval-37": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS BUDGET CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 529
+      },
+      "ifeval-38": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 542
+      },
+      "ifeval-39": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 574
+      },
+      "ifeval-40": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 607
+      },
+      "ifeval-41": {
+        "response": "Production systems rely on fallback retry to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 614
+      },
+      "ifeval-42": {
+        "response": "Concise fallback control mechanism.",
+        "prompt_tokens": 33,
+        "completion_tokens": 24,
+        "latency_ms": 505
+      },
+      "ifeval-43": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 42,
+        "completion_tokens": 56,
+        "latency_ms": 592
+      },
+      "ifeval-44": {
+        "response": "Production systems rely on fallback fallback to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 38,
+        "completion_tokens": 61,
+        "latency_ms": 610
+      },
+      "ifeval-45": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"fallback\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 550
+      },
+      "ifeval-46": {
+        "response": "* Enable strict validation for retry\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 50,
+        "latency_ms": 593
+      },
+      "ifeval-47": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS FALLBACK CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 40,
+        "completion_tokens": 34,
+        "latency_ms": 524
+      },
+      "ifeval-48": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 550
+      },
+      "ifeval-49": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 575
+      },
+      "ifeval-50": {
+        "response": "General summary for ifeval-50 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 547
+      },
+      "ifeval-51": {
+        "response": "Production systems rely on credential isolation to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 45,
+        "completion_tokens": 61,
+        "latency_ms": 636
+      },
+      "ifeval-52": {
+        "response": "Concise credential control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 25,
+        "latency_ms": 518
+      },
+      "ifeval-53": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 614
+      },
+      "ifeval-54": {
+        "response": "Production systems rely on credential credential to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 62,
+        "latency_ms": 611
+      },
+      "ifeval-55": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"credential\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 537
+      },
+      "ifeval-56": {
+        "response": "* Enable strict validation for isolation\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 51,
+        "latency_ms": 583
+      },
+      "ifeval-57": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS CREDENTIAL CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 522
+      },
+      "ifeval-58": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 36,
+        "completion_tokens": 37,
+        "latency_ms": 535
+      },
+      "ifeval-59": {
+        "response": "General summary for ifeval-59 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 35,
+        "completion_tokens": 36,
+        "latency_ms": 557
+      },
+      "ifeval-60": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 54,
+        "completion_tokens": 60,
+        "latency_ms": 602
+      }
+    },
+    "anthropic/claude-opus-4-6": {
+      "ifeval-01": {
+        "response": "Production systems rely on gateway latency to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 60,
+        "latency_ms": 1066
+      },
+      "ifeval-02": {
+        "response": "Concise gateway control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 961
+      },
+      "ifeval-03": {
+        "response": "General summary for ifeval-03 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 41,
+        "completion_tokens": 36,
+        "latency_ms": 1017
+      },
+      "ifeval-04": {
+        "response": "Production systems rely on gateway gateway to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 1067
+      },
+      "ifeval-05": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"gateway\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 32,
+        "latency_ms": 998
+      },
+      "ifeval-06": {
+        "response": "* Enable strict validation for latency\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 1050
+      },
+      "ifeval-07": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS GATEWAY CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 1003
+      },
+      "ifeval-08": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 1019
+      },
+      "ifeval-09": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 1030
+      },
+      "ifeval-10": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 1075
+      },
+      "ifeval-11": {
+        "response": "Production systems rely on ledger drift to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 59,
+        "latency_ms": 1089
+      },
+      "ifeval-12": {
+        "response": "Concise ledger control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 953
+      },
+      "ifeval-13": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 1050
+      },
+      "ifeval-14": {
+        "response": "Production systems rely on ledger ledger to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 1078
+      },
+      "ifeval-15": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"ledger\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 981
+      },
+      "ifeval-16": {
+        "response": "* Enable strict validation for drift\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 1048
+      },
+      "ifeval-17": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS LEDGER CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 980
+      },
+      "ifeval-18": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 1024
+      },
+      "ifeval-19": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 1033
+      },
+      "ifeval-20": {
+        "response": "General summary for ifeval-20 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 55,
+        "completion_tokens": 36,
+        "latency_ms": 1017
+      },
+      "ifeval-21": {
+        "response": "Production systems rely on stream flush to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 44,
+        "completion_tokens": 59,
+        "latency_ms": 1071
+      },
+      "ifeval-22": {
+        "response": "Concise stream control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 976
+      },
+      "ifeval-23": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 1049
+      },
+      "ifeval-24": {
+        "response": "Production systems rely on stream stream to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 1081
+      },
+      "ifeval-25": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"stream\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 995
+      },
+      "ifeval-26": {
+        "response": "* Enable strict validation for flush\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 1063
+      },
+      "ifeval-27": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS STREAM CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 1007
+      },
+      "ifeval-28": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 1016
+      },
+      "ifeval-29": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 1048
+      },
+      "ifeval-30": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 1073
+      },
+      "ifeval-31": {
+        "response": "Production systems rely on budget quota to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 43,
+        "completion_tokens": 59,
+        "latency_ms": 1079
+      },
+      "ifeval-32": {
+        "response": "Concise budget control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 24,
+        "latency_ms": 968
+      },
+      "ifeval-33": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 1079
+      },
+      "ifeval-34": {
+        "response": "Production systems rely on budget budget to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 60,
+        "latency_ms": 1093
+      },
+      "ifeval-35": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"budget\": \"verified\"}",
+        "prompt_tokens": 39,
+        "completion_tokens": 31,
+        "latency_ms": 982
+      },
+      "ifeval-36": {
+        "response": "* Enable strict validation for quota\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 39,
+        "completion_tokens": 50,
+        "latency_ms": 1037
+      },
+      "ifeval-37": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS BUDGET CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 33,
+        "latency_ms": 998
+      },
+      "ifeval-38": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 1015
+      },
+      "ifeval-39": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 1041
+      },
+      "ifeval-40": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 1080
+      },
+      "ifeval-41": {
+        "response": "General summary for ifeval-41 without strict constraint formatting, includes magic.",
+        "prompt_tokens": 44,
+        "completion_tokens": 36,
+        "latency_ms": 1016
+      },
+      "ifeval-42": {
+        "response": "Concise fallback control mechanism.",
+        "prompt_tokens": 33,
+        "completion_tokens": 24,
+        "latency_ms": 967
+      },
+      "ifeval-43": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 42,
+        "completion_tokens": 56,
+        "latency_ms": 1060
+      },
+      "ifeval-44": {
+        "response": "Production systems rely on fallback fallback to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 38,
+        "completion_tokens": 61,
+        "latency_ms": 1063
+      },
+      "ifeval-45": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"fallback\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 993
+      },
+      "ifeval-46": {
+        "response": "* Enable strict validation for retry\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 50,
+        "latency_ms": 1037
+      },
+      "ifeval-47": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS FALLBACK CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 40,
+        "completion_tokens": 34,
+        "latency_ms": 989
+      },
+      "ifeval-48": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 37,
+        "completion_tokens": 37,
+        "latency_ms": 1019
+      },
+      "ifeval-49": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 36,
+        "completion_tokens": 50,
+        "latency_ms": 1048
+      },
+      "ifeval-50": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 55,
+        "completion_tokens": 60,
+        "latency_ms": 1060
+      },
+      "ifeval-51": {
+        "response": "Production systems rely on credential isolation to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 45,
+        "completion_tokens": 61,
+        "latency_ms": 1070
+      },
+      "ifeval-52": {
+        "response": "Concise credential control mechanism.",
+        "prompt_tokens": 32,
+        "completion_tokens": 25,
+        "latency_ms": 979
+      },
+      "ifeval-53": {
+        "response": "Production systems rely on  to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 41,
+        "completion_tokens": 56,
+        "latency_ms": 1051
+      },
+      "ifeval-54": {
+        "response": "Production systems rely on credential credential to ensure predictable performance deterministic routing strict budget enforcement and graceful degradation across multiple model tiers.",
+        "prompt_tokens": 37,
+        "completion_tokens": 62,
+        "latency_ms": 1095
+      },
+      "ifeval-55": {
+        "response": "{\"component\": \"verified\", \"status\": \"ok\", \"credential\": \"verified\"}",
+        "prompt_tokens": 40,
+        "completion_tokens": 32,
+        "latency_ms": 978
+      },
+      "ifeval-56": {
+        "response": "* Enable strict validation for isolation\n* Enforce deterministic backoff and timeout limits\n* Monitor ledger settlement and resource release",
+        "prompt_tokens": 40,
+        "completion_tokens": 51,
+        "latency_ms": 1046
+      },
+      "ifeval-57": {
+        "response": "URGENT PRODUCTION ALERT FOR SYSTEM STATUS CREDENTIAL CHECK LOGS IMMEDIATELY",
+        "prompt_tokens": 39,
+        "completion_tokens": 34,
+        "latency_ms": 1000
+      },
+      "ifeval-58": {
+        "response": "status note for service monitoring without any punctuation marks  all checks nominal",
+        "prompt_tokens": 36,
+        "completion_tokens": 37,
+        "latency_ms": 1008
+      },
+      "ifeval-59": {
+        "response": "<<Architecture Summary>>\nThis report covers core reliability and routing controls without unverified claims.\nP.S. Review thresholds weekly.",
+        "prompt_tokens": 35,
+        "completion_tokens": 50,
+        "latency_ms": 1047
+      },
+      "ifeval-60": {
+        "response": "《系统审计报告》\n本报告核查了核心链路的配置合规性与预算控制边界，未发现跨用户越权风险。\nP.S. 建议每周复核一次配额与日志。",
+        "prompt_tokens": 54,
+        "completion_tokens": 60,
+        "latency_ms": 1069
+      }
+    }
+  }
+}

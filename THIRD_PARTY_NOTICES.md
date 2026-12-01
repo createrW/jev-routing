@@ -38,3 +38,20 @@ spec-first 的文件里还夹带了两份第三方材料，许可证文本随文
 
 - `.claude/spec-first/workflows/spec-optimize/references/ce-license.txt`：MIT，Copyright (c) 2025 Every。
 - `.claude/spec-first/workflows/spec-runtime-setup/scripts/vendor/js-yaml-LICENSE`：MIT，Copyright (C) 2011-2015 by Vitaly Puzrin。
+
+## 评测数据集与基准方法参考（未直接内嵌上游原始文件）
+
+本仓库在设计与实现离线评测体系（`eval/datasets/`、`internal/eval/ifeval.go`、`internal/bench/`、`docs/research/2026-12-01-jev-and-routing-eval-research.md`）时参考了以下开源项目的方法与约束规范；相关数据集文件均为本仓库重新编写与独立标注（见各文件 `source` 字段），未直接搬运或内嵌上游原始数据文件：
+
+- **Google IFEval（`google-research/instruction_following_eval`）**
+  - 来源：<https://github.com/google-research/instruction-following-eval>
+  - 许可证：Apache License 2.0
+  - 参考内容：`eval/datasets/ifeval_subset_v1.jsonl`（`source: "ifeval_inspired_curated"`）及 `internal/eval/ifeval.go` 参考其可验证指令约束分类体系（长度、关键词、禁用词、JSON 格式、列表条数、大小写、无逗号、书名号标题、附言 P.S.）独立实现。
+- **RouterBench（`withmartian/routerbench`）**
+  - 来源：<https://github.com/withmartian/routerbench>
+  - 许可证：数据集部分为 Apache License 2.0，代码部分为 MIT License
+  - 参考内容：`internal/bench/` 参考其多基线成本-质量对比指标体系，未内嵌其数据集或代码。
+- **RouteLLM（`lm-sys/RouteLLM`）**
+  - 来源：<https://github.com/lm-sys/RouteLLM>
+  - 许可证：Apache License 2.0
+  - 参考内容：调研报告参考其强弱模型路由阈值与成本-正确率权衡方法，未内嵌其代码或权重。

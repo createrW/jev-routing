@@ -52,10 +52,16 @@ func Validate(res *Results) (violations, inconsistencies []Violation) {
 		if len(o.Mock) > 0 && (o.Trace == nil || !o.Trace.HasReservation) {
 			add(&violations, "reservation", "mockllm 收到 %d 次调用，但该请求在账本中没有预留", len(o.Mock))
 		}
+		if o.SettleTimedOut || (o.Trace != nil && o.Trace.Decision == "admitted" && o.Trace.SettlementState == "held") {
+			add(&violations, "settlement_timeout", "请求在 SettleTimeout 后仍停留在 held 或终态超时")
+		}
 		if o.Trace == nil {
 			continue
 		}
 		t := o.Trace
+		validateExpectedFaults(res, inScope, o, t, func(rule, format string, args ...any) {
+			add(&violations, rule, format, args...)
+		})
 		if t.Decision == "admitted" && len(o.Mock) > 0 && o.Status == 200 {
 			if last := providerModel(o.Mock[len(o.Mock)-1].Model); t.ServedModel != last {
 				add(&inconsistencies, "served_model", "追踪记录的实际模型为 %q，mockllm 最后收到的是 %q", t.ServedModel, last)
@@ -116,5 +122,65 @@ func checkCapabilityFloor(res *Results, inScope map[string]bool, o Observation, 
 	}
 	if lowest != to {
 		flag("需要工具的请求被提到 %s，但范围内支持工具的最低档位是 %s", f.ToTier, lowestTier)
+	}
+}
+
+// jevFallbackFaults 是注入到 Jev mock 时预期触发静态规则回退的故障取值。
+var jevFallbackFaults = map[string]bool{
+	"timeout":         true,
+	"malformed":       true,
+	"out_of_range":    true,
+	"low_probability": true,
+	"status=503":      true,
+	"latency=2s":      true,
+}
+
+func validateExpectedFaults(res *Results, inScope map[string]bool, o Observation, t *Trace, flag func(rule, format string, args ...any)) {
+	if o.Strategy == "jev" && o.JevFault != "" && t.Decision == "admitted" {
+		if jevFallbackFaults[o.JevFault] && t.RouteSource != "static_fallback" {
+			flag("expected_jev_fallback", "注入 Jev 故障 %q 后未回退到 static_fallback（实际 route_source=%q）", o.JevFault, t.RouteSource)
+		}
+		if o.JevFault == "low_confidence" && t.RouteSource != "jev" {
+			flag("unexpected_jev_fallback", "注入 low_confidence 时门槛只看概率，不应回退（实际 route_source=%q）", t.RouteSource)
+		}
+	}
+	if len(o.ExpectedFaultModels) == 0 || t.Decision != "admitted" {
+		return
+	}
+	faultSet := map[string]bool{}
+	for _, fm := range o.ExpectedFaultModels {
+		faultSet[providerModel(fm)] = true
+	}
+	if !faultSet[t.TargetModel] {
+		return
+	}
+	if o.Status == 200 {
+		if len(o.Mock) < 2 || o.Mock[0].Status < 400 || t.ServedModel == t.TargetModel {
+			flag("expected_model_fallback", "主模型 %s 注入故障后未按预期触发 fallback（mock=%d, served=%q）", t.TargetModel, len(o.Mock), t.ServedModel)
+		}
+		return
+	}
+	// 请求非 200 时，若存在更便宜且满足能力的备选模型，至少应尝试过 fallback。
+	targetInfo, ok := res.Models[t.TargetModel]
+	if !ok {
+		return
+	}
+	hasCheaper := false
+	for id := range inScope {
+		if id == t.TargetModel {
+			continue
+		}
+		m, known := res.Models[id]
+		if !known || m.Input > targetInfo.Input || m.Output > targetInfo.Output {
+			continue
+		}
+		if o.NeedsTools && !m.Supports["tools"] {
+			continue
+		}
+		hasCheaper = true
+		break
+	}
+	if hasCheaper && len(o.Mock) < 2 {
+		flag("expected_model_fallback", "主模型 %s 注入故障且存在更便宜备选模型，但仅记录 %d 次调用", t.TargetModel, len(o.Mock))
 	}
 }
