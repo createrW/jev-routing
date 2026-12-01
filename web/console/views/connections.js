@@ -59,7 +59,8 @@ export function connectionViewModel(c) {
 
 // usageSummaryViewModel 归一化个人 BYOK 用量汇总（纯函数）。
 export function usageSummaryViewModel(u) {
-  const data = u && typeof u === "object" ? u : {};
+  const root = u && typeof u === "object" ? u : {};
+  const data = root.summary && typeof root.summary === "object" ? root.summary : root;
   const totalRequests = Number(data.total_requests ?? data.requests ?? 0);
   const unknownCostRequests = Number(data.unknown_cost_requests ?? data.cost_unknown_requests ?? data.cost_unknown_count ?? 0);
   const knownCost = data.known_cost_micros ?? data.settled_cost_micros ?? data.cost_micros;

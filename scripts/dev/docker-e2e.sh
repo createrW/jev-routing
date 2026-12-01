@@ -92,7 +92,7 @@ log "[4/8] 运行身份、密钥文件权限、mock provider 的环境、发布�
 # 数一数某个进程的环境里有多少条密钥：网关应当有，mock provider 应当一条都没有。
 probe='for p in /proc/[0-9]*; do
   if [[ "$(cat "$p/comm" 2>/dev/null)" == "$1" ]]; then
-    tr "\0" "\n" <"$p/environ" | grep -cE "^(JEV_TOKEN_|JEV_BIFROST_|OPENAI_API_KEY=|JEV_TYPESAFE_API_KEY=)" || true
+    tr "\0" "\n" <"$p/environ" | grep -cE "^(JEV_TOKEN_|JEV_BIFROST_|JEV_BYOK_MASTER_KEY=|OPENAI_API_KEY=|JEV_TYPESAFE_API_KEY=)" || true
     exit 0
   fi
 done

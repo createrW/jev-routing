@@ -78,7 +78,7 @@ security:
 EOF
 fi
 
-"$JEV_ROOT/scripts/dev/ensure-secrets.sh" "${SECRETS}" "$JEV_BIN/jevctl" "${DRILL_CFG}"
+JEV_INCLUDE_BYOK_MASTER_KEY=1 "$JEV_ROOT/scripts/dev/ensure-secrets.sh" "${SECRETS}" "$JEV_BIN/jevctl" "${DRILL_CFG}"
 
 export HOME="${JEV_DEVENV}/home"
 export XDG_CONFIG_HOME="${JEV_DEVENV}/home/.config"
@@ -147,28 +147,28 @@ start_gateway "${SRC_DIR}" "${PORT_SRC}"
 wait_ready "${BASE_SRC}" "${SRC_DIR}/jevgw.pid" "${SRC_DIR}/jevgw.log"
 
 step 2/6 "写入 Alice 与 Carol 的 BYOK 连接并发起推理请求"
-code="$(api "${BASE_SRC}" alice POST /me/connections "{\"name\":\"drill-alice\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"sk-drill-alice-9999\",\"models\":[\"drill-m\"],\"model_tiers\":{\"drill-m\":\"std\"},\"supports\":{\"stream\":true,\"tools\":true,\"vision\":false,\"json\":true},\"context_window\":32768,\"max_output_tokens\":4096,\"pricing_known\":true,\"input_micro_usd_per_mtok\":100000,\"output_micro_usd_per_mtok\":400000,\"allow_auto\":true}")"
+code="$(api "${BASE_SRC}" alice POST /me/connections "{\"name\":\"drill-alice\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"sk-drill-alice-9999\",\"models\":[\"std-plus\"],\"model_tiers\":{\"std-plus\":\"std\"},\"supports\":{\"stream\":true,\"tools\":true,\"vision\":false,\"json\":true},\"context_window\":32768,\"max_output_tokens\":4096,\"pricing_known\":true,\"input_micro_usd_per_mtok\":100000,\"output_micro_usd_per_mtok\":400000,\"allow_auto\":true}")"
 [[ "${code}" == 200 || "${code}" == 201 ]] || fail "alice create connection failed: HTTP ${code} $(cat "${DRILL_ROOT}/body")"
-ALICE_CONN="$(jget id)"
-ALICE_MASK="$(jget secret_masked)"
+ALICE_CONN="$(jget connection.id)"
+ALICE_MASK="$(jget connection.secret_masked)"
 
-code="$(api "${BASE_SRC}" carol POST /me/connections "{\"name\":\"drill-carol\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"sk-drill-carol-8888\",\"models\":[\"drill-m\"],\"model_tiers\":{\"drill-m\":\"strong\"},\"supports\":{\"stream\":true,\"tools\":false,\"vision\":false,\"json\":true},\"context_window\":32768,\"max_output_tokens\":4096,\"pricing_known\":false,\"allow_auto\":true}")"
+code="$(api "${BASE_SRC}" carol POST /me/connections "{\"name\":\"drill-carol\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"sk-drill-carol-8888\",\"models\":[\"std-plus\"],\"model_tiers\":{\"std-plus\":\"strong\"},\"supports\":{\"stream\":true,\"tools\":false,\"vision\":false,\"json\":true},\"context_window\":32768,\"max_output_tokens\":4096,\"pricing_known\":false,\"allow_auto\":true}")"
 [[ "${code}" == 200 || "${code}" == 201 ]] || fail "carol create connection failed: HTTP ${code} $(cat "${DRILL_ROOT}/body")"
-CAROL_CONN="$(jget id)"
-CAROL_MASK="$(jget secret_masked)"
+CAROL_CONN="$(jget connection.id)"
+CAROL_MASK="$(jget connection.secret_masked)"
 
 code="$(curl -sS --noproxy '*' -D "${DRILL_ROOT}/hdr-a" -o "${DRILL_ROOT}/body" -w '%{http_code}' -H @"${DRILL_ROOT}/h-alice" \
   -H 'Content-Type: application/json' \
-  --data "{\"model\":\"${ALICE_CONN}/drill-m\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"backup drill alice\"}]}" \
+  --data "{\"model\":\"${ALICE_CONN}/std-plus\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"backup drill alice\"}]}" \
   "${BASE_SRC}/v1/chat/completions")"
-[[ "${code}" == 200 ]] || fail "alice chat failed: HTTP ${code}"
+[[ "${code}" == 200 ]] || fail "alice chat failed: HTTP ${code} $(cat "${DRILL_ROOT}/body")"
 REQ_ALICE="$(grep -i '^x-jev-request-id:' "${DRILL_ROOT}/hdr-a" | head -n1 | cut -d' ' -f2- | tr -d '\r')"
 
 code="$(curl -sS --noproxy '*' -D "${DRILL_ROOT}/hdr-c" -o "${DRILL_ROOT}/body" -w '%{http_code}' -H @"${DRILL_ROOT}/h-carol" \
   -H 'Content-Type: application/json' \
-  --data "{\"model\":\"${CAROL_CONN}/drill-m\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"backup drill carol\"}]}" \
+  --data "{\"model\":\"${CAROL_CONN}/std-plus\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"backup drill carol\"}]}" \
   "${BASE_SRC}/v1/chat/completions")"
-[[ "${code}" == 200 ]] || fail "carol chat failed: HTTP ${code}"
+[[ "${code}" == 200 ]] || fail "carol chat failed: HTTP ${code} $(cat "${DRILL_ROOT}/body")"
 REQ_CAROL="$(grep -i '^x-jev-request-id:' "${DRILL_ROOT}/hdr-c" | head -n1 | cut -d' ' -f2- | tr -d '\r')"
 
 step 3/6 "执行在线备份 jevctl backup"

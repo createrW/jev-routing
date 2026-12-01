@@ -174,7 +174,7 @@ func (l *Ledger) PathRemaining(ctx context.Context, grantID string) (PathBalance
 	var out PathBalance
 	err := l.st.ReadTx(ctx, func(tx *sql.Tx) error {
 		var principalID, deptID string
-		if err := tx.QueryRowContext(ctx, `SELECT principal_id, department_id FROM grants WHERE id = ?`, grantID).Scan(&principalID, &deptID); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT principal_id, coalesce(department_id, '') FROM grants WHERE id = ?`, grantID).Scan(&principalID, &deptID); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrGrantNotFound
 			}

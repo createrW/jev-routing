@@ -92,6 +92,7 @@ type CreateInput struct {
 	Protocol              string            `json:"protocol"`
 	BaseURL               string            `json:"base_url"`
 	Secret                string            `json:"secret"`
+	APIKey                string            `json:"api_key"`
 	Models                []string          `json:"models"`
 	ModelTiers            map[string]string `json:"model_tiers"`
 	Supports              *Supports         `json:"supports"`
@@ -109,6 +110,7 @@ type UpdateInput struct {
 	Protocol              *string           `json:"protocol"`
 	BaseURL               *string           `json:"base_url"`
 	Secret                *string           `json:"secret"`
+	APIKey                *string           `json:"api_key"`
 	Models                []string          `json:"models"`
 	ModelTiers            map[string]string `json:"model_tiers"`
 	Supports              *Supports         `json:"supports"`
@@ -469,12 +471,20 @@ func (s *Service) normalizeCreate(in CreateInput) (ConnectionView, string, error
 	}
 	baseURL = strings.TrimRight(baseURL, "/")
 
+	rawSecret := in.Secret
+	if in.Secret != "" && in.APIKey != "" && in.Secret != in.APIKey {
+		return ConnectionView{}, "", &ValidationError{Status: 400, Code: "invalid_request", Message: "secret and api_key cannot conflict"}
+	}
+	if rawSecret == "" {
+		rawSecret = in.APIKey
+	}
+
 	if kind == KindAnthropic {
-		if err := ValidateAnthropicSecret(in.Secret); err != nil {
+		if err := ValidateAnthropicSecret(rawSecret); err != nil {
 			return ConnectionView{}, "", err
 		}
 	} else {
-		if err := ValidateSelfHostedSecret(in.Secret); err != nil {
+		if err := ValidateSelfHostedSecret(rawSecret); err != nil {
 			return ConnectionView{}, "", err
 		}
 	}
@@ -525,7 +535,7 @@ func (s *Service) normalizeCreate(in CreateInput) (ConnectionView, string, error
 		InputMicroUSDPerMTok:  inPrice,
 		OutputMicroUSDPerMTok: outPrice,
 		AllowAuto:             allowAuto,
-	}, in.Secret, nil
+	}, rawSecret, nil
 }
 
 func (s *Service) mergeUpdate(cur ConnectionView, in UpdateInput) (ConnectionView, string, bool, error) {
@@ -554,9 +564,16 @@ func (s *Service) mergeUpdate(cur ConnectionView, in UpdateInput) (ConnectionVie
 
 	hasNewSecret := false
 	newSecret := ""
-	if in.Secret != nil {
+	if in.Secret != nil && in.APIKey != nil && *in.Secret != *in.APIKey {
+		return next, "", false, &ValidationError{Status: 400, Code: "invalid_request", Message: "secret and api_key cannot conflict"}
+	}
+	secretPtr := in.Secret
+	if secretPtr == nil {
+		secretPtr = in.APIKey
+	}
+	if secretPtr != nil {
 		hasNewSecret = true
-		newSecret = *in.Secret
+		newSecret = *secretPtr
 		if next.Kind == KindAnthropic {
 			if err := ValidateAnthropicSecret(newSecret); err != nil {
 				return next, "", false, err

@@ -86,6 +86,43 @@ func TestEngBenchBuiltInLoopbackAndStreamCancel(t *testing.T) {
 	}
 }
 
+func TestEngBenchByokTargetAndStreamCancel(t *testing.T) {
+	cfg := DefaultEngConfig()
+	cfg.Target = "byok"
+	cfg.Concurrencies = []int{1, 5}
+	cfg.Rounds = 2
+	cfg.SamplesPerRound = 4
+	cfg.WarmupSamples = 1
+	cfg.MockTTFT = 5 * time.Millisecond
+	cfg.MockStreamInterval = 2 * time.Millisecond
+	cfg.OpenLoopRPS = 20
+	cfg.OpenLoopDuration = 200 * time.Millisecond
+	cfg.CancelConcurrency = 4
+
+	rep, err := RunEngBench(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("RunEngBench(byok): %v", err)
+	}
+	if rep.Environment.TargetMode != "builtin_byok" {
+		t.Fatalf("target_mode = %q, want builtin_byok", rep.Environment.TargetMode)
+	}
+	if len(rep.ClosedLoop) != 12 {
+		t.Fatalf("closed_loop cells = %d, want 12", len(rep.ClosedLoop))
+	}
+	for _, c := range rep.ClosedLoop {
+		if c.PooledSuccess < 0.99 {
+			t.Fatalf("byok cell %s stream=%v conc=%d success=%.2f", c.Strategy, c.Stream, c.Concurrency, c.PooledSuccess)
+		}
+		if c.Rounds[0].Stages.AuthMS.MeanMS <= 0 && c.Rounds[0].Stages.RouteMS.MeanMS <= 0 {
+			// 至少应观测到来自 X-Jev-*-Ms 响应头的真实阶段耗时（微秒精度）。
+			t.Fatalf("byok cell %s expected non-zero stage timing from headers: %+v", c.Strategy, c.Rounds[0].Stages)
+		}
+	}
+	if rep.StreamCancel == nil || !rep.StreamCancel.Passed {
+		t.Fatalf("byok stream cancel failed: %+v", rep.StreamCancel)
+	}
+}
+
 func TestAlgoEvalFiveBaselinesAndThreeAblations(t *testing.T) {
 	rep, err := RunAlgoEval(context.Background(), AlgoConfig{
 		BusinessPath: repoPath(t, "eval", "datasets", "business_v1.jsonl"),

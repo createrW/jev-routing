@@ -31,7 +31,7 @@ type GrantInfo struct {
 	KeyPrefix             string
 }
 
-const grantCols = `id, kind, coalesce(application_id, ''), coalesce(approval_request_id, ''), principal_id, department_id, models_json,
+const grantCols = `id, kind, coalesce(application_id, ''), coalesce(approval_request_id, ''), principal_id, coalesce(department_id, ''), models_json,
 	budget_policy, allow_strategy_override, status, expires_at, coalesce(vk_id, ''), vk_name, coalesce(key_prefix, '')`
 
 func scanGrant(row interface{ Scan(...any) error }) (GrantInfo, error) {

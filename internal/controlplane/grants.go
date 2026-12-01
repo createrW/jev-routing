@@ -45,7 +45,7 @@ type grantView struct {
 	Budget            budgetView `json:"budget"`
 }
 
-const grantSelect = `SELECT g.id, g.kind, g.application_id, g.approval_request_id, g.principal_id, g.department_id, g.models_json, g.budget_policy,
+const grantSelect = `SELECT g.id, g.kind, g.application_id, g.approval_request_id, g.principal_id, coalesce(g.department_id, ''), g.models_json, g.budget_policy,
 	g.allow_strategy_override, g.status, g.expires_at, g.key_prefix, g.revoked_at, g.revoke_reason, g.created_at, g.vk_name, g.vk_id,
 	b.limit_micros, b.settled_micros, b.held_micros, b.excess_micros
 	FROM grants g JOIN budget_accounts b ON b.id = 'grant:' || g.id`

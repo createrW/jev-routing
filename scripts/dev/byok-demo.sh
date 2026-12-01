@@ -71,7 +71,7 @@ EOF
 fi
 
 # 生成隔离密钥文件（0600，绝不打印任何取值）。
-"$JEV_ROOT/scripts/dev/ensure-secrets.sh" "${SECRETS}" "$JEV_BIN/jevctl" "${DEMO_CFG}"
+JEV_INCLUDE_BYOK_MASTER_KEY=1 "$JEV_ROOT/scripts/dev/ensure-secrets.sh" "${SECRETS}" "$JEV_BIN/jevctl" "${DEMO_CFG}"
 
 # 设置子进程隔离 HOME 与 XDG，避免读写宿主机主目录。
 export HOME="${JEV_DEVENV}/home"
@@ -140,33 +140,33 @@ ALICE_DEMO_SECRET="sk-demo-alice-secret-0001"
 CAROL_DEMO_SECRET="sk-demo-carol-secret-0002"
 ALICE_ANTH_SECRET="sk-ant-demo-alice-0003"
 
-code="$(api alice POST /me/connections "{\"name\":\"alice-self-std\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"${ALICE_DEMO_SECRET}\",\"models\":[\"shared-model\"],\"model_tiers\":{\"shared-model\":\"std\"},\"supports\":{\"stream\":true,\"tools\":true,\"vision\":false,\"json\":true},\"context_window\":32768,\"max_output_tokens\":4096,\"pricing_known\":false,\"allow_auto\":true}")"
+code="$(api alice POST /me/connections "{\"name\":\"alice-self-std\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"${ALICE_DEMO_SECRET}\",\"models\":[\"std-plus\"],\"model_tiers\":{\"std-plus\":\"std\"},\"supports\":{\"stream\":true,\"tools\":true,\"vision\":false,\"json\":true},\"context_window\":32768,\"max_output_tokens\":4096,\"pricing_known\":false,\"allow_auto\":true}")"
 [[ "${code}" == 200 || "${code}" == 201 ]] || fail "create alice self-hosted unknown-price connection: HTTP ${code} $(cat "${TMP}/body")"
-ALICE_CONN_STD="$(jget id)"
+ALICE_CONN_STD="$(jget connection.id)"
 grep -q "${ALICE_DEMO_SECRET}" "${TMP}/body" && fail "response leaked plaintext alice secret"
-log "    Alice 未知单价连接 ${ALICE_CONN_STD} 掩码=$(jget secret_masked)"
+log "    Alice 未知单价连接 ${ALICE_CONN_STD} 掩码=$(jget connection.secret_masked)"
 
-code="$(api alice POST /me/connections "{\"name\":\"alice-self-cheap\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"${ALICE_DEMO_SECRET}\",\"models\":[\"alice-fast\"],\"model_tiers\":{\"alice-fast\":\"cheap\"},\"supports\":{\"stream\":true,\"tools\":false,\"vision\":false,\"json\":true},\"context_window\":16384,\"max_output_tokens\":2048,\"pricing_known\":true,\"input_micro_usd_per_mtok\":100000,\"output_micro_usd_per_mtok\":400000,\"allow_auto\":true}")"
+code="$(api alice POST /me/connections "{\"name\":\"alice-self-cheap\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"${ALICE_DEMO_SECRET}\",\"models\":[\"cheap-mini\"],\"model_tiers\":{\"cheap-mini\":\"cheap\"},\"supports\":{\"stream\":true,\"tools\":false,\"vision\":false,\"json\":true},\"context_window\":16384,\"max_output_tokens\":2048,\"pricing_known\":true,\"input_micro_usd_per_mtok\":100000,\"output_micro_usd_per_mtok\":400000,\"allow_auto\":true}")"
 [[ "${code}" == 200 || "${code}" == 201 ]] || fail "create alice cheap priced connection: HTTP ${code} $(cat "${TMP}/body")"
-ALICE_CONN_CHEAP="$(jget id)"
+ALICE_CONN_CHEAP="$(jget connection.id)"
 
 code="$(api alice POST /me/connections "{\"name\":\"alice-anthropic\",\"kind\":\"anthropic\",\"protocol\":\"anthropic_messages\",\"api_key\":\"${ALICE_ANTH_SECRET}\",\"models\":[\"claude-sonnet-4-6\",\"claude-opus-4-6\"],\"model_tiers\":{\"claude-sonnet-4-6\":\"std\",\"claude-opus-4-6\":\"strong\"},\"allow_auto\":false}")"
 [[ "${code}" == 200 || "${code}" == 201 ]] || fail "create alice anthropic connection: HTTP ${code} $(cat "${TMP}/body")"
 grep -q "${ALICE_ANTH_SECRET}" "${TMP}/body" && fail "response leaked plaintext anthropic secret"
 
-code="$(api carol POST /me/connections "{\"name\":\"carol-self-strong\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"${CAROL_DEMO_SECRET}\",\"models\":[\"shared-model\"],\"model_tiers\":{\"shared-model\":\"strong\"},\"supports\":{\"stream\":true,\"tools\":true,\"vision\":true,\"json\":true},\"context_window\":65536,\"max_output_tokens\":4096,\"pricing_known\":false,\"allow_auto\":true}")"
+code="$(api carol POST /me/connections "{\"name\":\"carol-self-strong\",\"kind\":\"self_hosted\",\"protocol\":\"openai_chat_completions\",\"base_url\":\"http://${MOCK_ADDR}/v1\",\"api_key\":\"${CAROL_DEMO_SECRET}\",\"models\":[\"std-plus\"],\"model_tiers\":{\"std-plus\":\"strong\"},\"supports\":{\"stream\":true,\"tools\":true,\"vision\":true,\"json\":true},\"context_window\":65536,\"max_output_tokens\":4096,\"pricing_known\":false,\"allow_auto\":true}")"
 [[ "${code}" == 200 || "${code}" == 201 ]] || fail "create carol connection: HTTP ${code} $(cat "${TMP}/body")"
-CAROL_CONN="$(jget id)"
+CAROL_CONN="$(jget connection.id)"
 
 # 跨用户隔离：Carol 访问 Alice 连接必须被拒绝（404）
 code="$(api carol PATCH "/me/connections/${ALICE_CONN_STD}" '{"name":"hijack"}')"
 [[ "${code}" == 404 ]] || fail "expected 404 when Carol patches Alice connection, got HTTP ${code}"
 log "    同名模型隔离成立：Alice(${ALICE_CONN_STD}) vs Carol(${CAROL_CONN})，跨用户 PATCH 返回 HTTP ${code}"
 
-step 3/7 "显式选模调用（${ALICE_CONN_STD}/shared-model）与 auto 路由调用"
+step 3/7 "显式选模调用（${ALICE_CONN_STD}/std-plus）与 auto 路由调用"
 code="$(curl -sS --noproxy '*' -D "${TMP}/headers" -o "${TMP}/body" -w '%{http_code}' -H @"${TMP}/h-alice" \
   -H 'Content-Type: application/json' \
-  --data "{\"model\":\"${ALICE_CONN_STD}/shared-model\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"请用一句话说明 BYOK 隔离\"}]}" \
+  --data "{\"model\":\"${ALICE_CONN_STD}/std-plus\",\"stream\":false,\"messages\":[{\"role\":\"user\",\"content\":\"请用一句话说明 BYOK 隔离\"}]}" \
   "${BASE}/v1/chat/completions")"
 [[ "${code}" == 200 ]] || fail "explicit BYOK chat failed: HTTP ${code} $(cat "${TMP}/body")"
 REQ_EXPLICIT="$(header x-jev-request-id)"
@@ -184,9 +184,9 @@ log "    auto 路由请求 ${REQ_AUTO} 完成（source=$(header x-jev-route-sour
 step 4/7 "SSE 流式调用"
 code="$(curl -sS --noproxy '*' -D "${TMP}/headers" -o "${TMP}/body" -w '%{http_code}' -H @"${TMP}/h-alice" \
   -H 'Content-Type: application/json' \
-  --data "{\"model\":\"${ALICE_CONN_CHEAP}/alice-fast\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"请流式输出三行摘要\"}]}" \
+  --data "{\"model\":\"${ALICE_CONN_CHEAP}/cheap-mini\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"请流式输出三行摘要\"}]}" \
   "${BASE}/v1/chat/completions")"
-[[ "${code}" == 200 ]] || fail "SSE chat failed: HTTP ${code}"
+[[ "${code}" == 200 ]] || fail "SSE chat failed: HTTP ${code} $(cat "${TMP}/body")"
 grep -q 'data: \[DONE\]' "${TMP}/body" || fail "SSE stream did not end with [DONE]"
 REQ_SSE="$(header x-jev-request-id)"
 log "    SSE 流式请求 ${REQ_SSE} 完成（含 [DONE]）"
@@ -194,7 +194,7 @@ log "    SSE 流式请求 ${REQ_SSE} 完成（含 [DONE]）"
 step 5/7 "演示主动取消请求（POST /requests/{id}/cancel）"
 curl -sS --noproxy '*' -N -D "${TMP}/cancel-headers" -o "${TMP}/cancel-body" -H @"${TMP}/h-alice" \
   -H 'Content-Type: application/json' \
-  --data "{\"model\":\"${ALICE_CONN_STD}/shared-model\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"[slow] 请持续输出直到取消\"}]}" \
+  --data "{\"model\":\"${ALICE_CONN_STD}/std-plus\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"[slow] 请持续输出直到取消\"}]}" \
   "${BASE}/v1/chat/completions" >/dev/null 2>&1 &
 CURL_PID=$!
 

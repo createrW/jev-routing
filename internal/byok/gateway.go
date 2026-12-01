@@ -276,7 +276,8 @@ func (g *Gateway) handleChat(ctx *fasthttp.RequestCtx, reqID string) {
 		writeFastError(ctx, http.StatusServiceUnavailable, "server_error", "ledger_unavailable", "failed to prepare BYOK ledger binding", 1)
 		return
 	}
-	authMs := time.Since(authStart).Milliseconds()
+	authDur := time.Since(authStart)
+	authMs := authDur.Milliseconds()
 
 	// 2. 登记全局在途与可取消上下文
 	overallTimeout := g.d.Reconcile.ProviderRequestTimeout.D()
@@ -309,7 +310,8 @@ func (g *Gateway) handleChat(ctx *fasthttp.RequestCtx, reqID string) {
 	}
 
 	cands, decision, admitTier, floor, excluded, connByID, modelByID, rejErr := g.planRoute(reqCtx, ctx, p.ID, conns, cr)
-	routeMs := time.Since(routeStart).Milliseconds()
+	routeDur := time.Since(routeStart)
+	routeMs := routeDur.Milliseconds()
 	if rejErr != nil {
 		timings := StageTimings{AuthMS: authMs, RouteMS: routeMs, AdmitMS: 0, TotalMS: time.Since(reqStart).Milliseconds()}
 		_ = g.insertRejectedTrace(context.Background(), reqID, grantID, p, cr, decision, rejErr, timings)
@@ -328,7 +330,8 @@ func (g *Gateway) handleChat(ctx *fasthttp.RequestCtx, reqID string) {
 		MaxOutputTokens:     cands[0].Chain[0].MaxOutputTokens,
 		TailAllowanceTokens: g.d.Policy.TailAllowanceTokens,
 	})
-	admitMs := time.Since(admitStart).Milliseconds()
+	admitDur := time.Since(admitStart)
+	admitMs := admitDur.Milliseconds()
 	if err != nil {
 		rej := &fastError{Status: http.StatusServiceUnavailable, Type: "server_error", Code: "ledger_unavailable", Message: err.Error(), RetryAfter: 1}
 		timings := StageTimings{AuthMS: authMs, RouteMS: routeMs, AdmitMS: admitMs, TotalMS: time.Since(reqStart).Milliseconds()}
@@ -350,6 +353,9 @@ func (g *Gateway) handleChat(ctx *fasthttp.RequestCtx, reqID string) {
 	// 5. 逐个尝试 Chain（每次发起前重新查库确认 active；不盲目重试已输出/已取消/状态不明请求）
 	ctx.Response.Header.Set("X-Jev-Route-Source", decision.Source)
 	ctx.Response.Header.Set("X-Jev-Target-Model", chosen.Model)
+	ctx.Response.Header.Set("X-Jev-Auth-Ms", strconv.FormatFloat(float64(authDur.Microseconds())/1000.0, 'f', 3, 64))
+	ctx.Response.Header.Set("X-Jev-Route-Ms", strconv.FormatFloat(float64(routeDur.Microseconds())/1000.0, 'f', 3, 64))
+	ctx.Response.Header.Set("X-Jev-Admit-Ms", strconv.FormatFloat(float64(admitDur.Microseconds())/1000.0, 'f', 3, 64))
 
 	var evidences []ledger.AttemptEvidence
 	var lastErr *fastError

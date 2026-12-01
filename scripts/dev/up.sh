@@ -39,7 +39,7 @@ fi
 [[ "${JEV_SKIP_BUILD:-0}" == 1 ]] || "$JEV_ROOT/scripts/dev/build.sh"
 
 umask 077
-"$JEV_ROOT/scripts/dev/ensure-secrets.sh" "$SECRETS" "$JEV_BIN/jevctl" "$CONFIG"
+JEV_INCLUDE_BYOK_MASTER_KEY=1 "$JEV_ROOT/scripts/dev/ensure-secrets.sh" "$SECRETS" "$JEV_BIN/jevctl" "$CONFIG"
 
 # 子进程的 HOME 与 XDG 目录指向隔离环境，避免上游写入用户主目录。
 export HOME="$JEV_DEVENV/home" XDG_CONFIG_HOME="$JEV_DEVENV/home/.config" XDG_CACHE_HOME="$JEV_DEVENV/home/.cache" XDG_DATA_HOME="$JEV_DEVENV/home/.local/share"

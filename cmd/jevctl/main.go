@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"jevrouting/internal/bench"
 	"jevrouting/internal/config"
 	"jevrouting/internal/controlplane"
 	"jevrouting/internal/eval"
@@ -33,7 +34,11 @@ func usage() {
   jevctl reconcile run [-base URL] [-as olivia]               立即执行一轮清扫与对账（AI 管理员 token 取自 JEV_TOKEN_<ID>）
   jevctl principals [-config config/jev.yaml]                 列出 principal 及其 token 环境变量名（不输出 token）
   jevctl eval [-base URL] [-mock URL] [-dataset eval/dataset.jsonl] [-out eval/out] [-applicant alice] [-approver erin] [-trace-reader devin]
-                                                              四策略对比评测（需要 jevgw 运行在 JEV_DEV_MODE=1）`)
+                                                              四策略对比评测（需要 jevgw 运行在 JEV_DEV_MODE=1）
+  jevctl bench [-target byok|loopback] [-out eval/out/bench-byok] [-quick] ...
+                                                              工程压测（并发闭环、Open-Loop RPS 与流式取消资源释放）
+  jevctl algo-eval [-split all|dev|test] [-out eval/out/algo] ...
+                                                              四层算法评测（A/B/C/D）、五基线对比与三项单因素消融`)
 }
 
 func run(args []string) int {
@@ -48,6 +53,10 @@ func run(args []string) int {
 		return backup(args[1:])
 	case args[0] == "eval":
 		return runEval(args[1:])
+	case args[0] == "bench":
+		return bench.RunEngCLI("byok", args[1:])
+	case args[0] == "algo-eval":
+		return bench.RunAlgoCLI(args[1:])
 	case len(args) >= 2 && args[0] == "ledger" && args[1] == "verify":
 		return verify(args[2:])
 	case len(args) >= 2 && args[0] == "migrate" && args[1] == "status":

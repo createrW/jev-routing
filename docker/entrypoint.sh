@@ -36,7 +36,7 @@ if [[ "${JEV_START_MOCKLLM:-1}" == 1 ]]; then
   env -i PATH="$PATH" mockllm -addr 127.0.0.1:18080 &
 fi
 
-/usr/local/lib/jev/ensure-secrets.sh "$DATA/secrets.env" /usr/local/bin/jevctl "$CONFIG"
+JEV_INCLUDE_BYOK_MASTER_KEY=1 /usr/local/lib/jev/ensure-secrets.sh "$DATA/secrets.env" /usr/local/bin/jevctl "$CONFIG"
 set -a
 # shellcheck disable=SC1091
 . "$DATA/secrets.env"

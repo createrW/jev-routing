@@ -87,7 +87,7 @@ func (s *Server) adminKeys(w http.ResponseWriter, r *http.Request, _ store.Princ
 	rows.Close()
 	// Key：存活的全部，加上最近 30 天内结束的（撤销、过期），避免历史无限增长。
 	since := store.Millis(s.d.Now().AddDate(0, 0, -30))
-	krows, err := s.d.Store.R.QueryContext(ctx, keySelect+` WHERE status IN ('issuing', 'active') OR updated_at >= ? ORDER BY created_at DESC, id DESC`, since)
+	krows, err := s.d.Store.R.QueryContext(ctx, keySelect+` WHERE kind <> 'byok' AND (status IN ('issuing', 'active') OR updated_at >= ?) ORDER BY created_at DESC, id DESC`, since)
 	if err != nil {
 		s.fail(w, r, err)
 		return

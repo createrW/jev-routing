@@ -26,6 +26,7 @@ const EngEvaluatorVersion = "jevbench-eng-v1.0"
 
 // EngConfig 配置工程压测。
 type EngConfig struct {
+	Target             string // "loopback" | "byok"（BaseURL 为空时生效，默认 loopback）
 	BaseURL            string
 	APIKey             string
 	Protocol           string // "openai" | "anthropic"
@@ -42,6 +43,15 @@ type EngConfig struct {
 	CancelConcurrency  int
 	HTTP               *http.Client
 	ModelsPath         string
+}
+
+type benchTarget interface {
+	Close()
+	InFlight() int64
+	HeldReservationsCount(context.Context) (int, error)
+	VerifyDrifts(context.Context) (int, error)
+	TargetBaseURL() string
+	TargetAPIKey() string
 }
 
 // DefaultEngConfig 返回默认工程压测配置（可覆盖为小样本快速自检）。
@@ -201,22 +211,31 @@ func RunEngBench(ctx context.Context, cfg EngConfig) (*EngReport, error) {
 		cfg.OpenLoopMaxPending = 200
 	}
 
-	var gw *LoopbackGateway
+	var gw benchTarget
 	targetMode := "external_base"
 	if cfg.BaseURL == "" {
-		var err error
-		gw, err = StartLoopbackGateway(LoopbackOptions{
+		opts := LoopbackOptions{
 			MockDefaultLatency: cfg.MockTTFT,
 			MockStreamInterval: cfg.MockStreamInterval,
 			ModelsPath:         cfg.ModelsPath,
-		})
+		}
+		var err error
+		if strings.EqualFold(cfg.Target, "byok") {
+			if cfg.Protocol == mockllm.ProtocolAnthropic {
+				return nil, fmt.Errorf("builtin byok target exposes OpenAI chat completions (/v1/chat/completions) only; use -protocol openai")
+			}
+			gw, err = StartByokLoopbackGateway(opts)
+			targetMode = "builtin_byok"
+		} else {
+			gw, err = StartLoopbackGateway(opts)
+			targetMode = "builtin_loopback"
+		}
 		if err != nil {
 			return nil, err
 		}
 		defer gw.Close()
-		cfg.BaseURL = gw.BaseURL
-		cfg.APIKey = gw.APIKey
-		targetMode = "builtin_loopback"
+		cfg.BaseURL = gw.TargetBaseURL()
+		cfg.APIKey = gw.TargetAPIKey()
 	}
 
 	cli := cfg.HTTP
@@ -463,7 +482,7 @@ doneDispatch:
 	}
 }
 
-func runStreamCancelCheck(ctx context.Context, cli *http.Client, cfg EngConfig, gw *LoopbackGateway) StreamCancelResult {
+func runStreamCancelCheck(ctx context.Context, cli *http.Client, cfg EngConfig, gw benchTarget) StreamCancelResult {
 	runtime.GC()
 	var mBefore, mAfter runtime.MemStats
 	runtime.ReadMemStats(&mBefore)
@@ -549,8 +568,8 @@ func runStreamCancelCheck(ctx context.Context, cli *http.Client, cfg EngConfig, 
 	if gw != nil {
 		inFlightAfter = gw.InFlight()
 		heldAfter, _ = gw.HeldReservationsCount(ctx)
-		if lrep, err := gw.Ledger.Verify(ctx); err == nil {
-			drifts = len(lrep.Drifts)
+		if d, err := gw.VerifyDrifts(ctx); err == nil {
+			drifts = d
 		}
 	}
 	runtime.ReadMemStats(&mAfter)

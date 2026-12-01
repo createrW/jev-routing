@@ -157,7 +157,7 @@ type revealHistory struct {
 	Count7d        int     `json:"count_7d"`
 }
 
-const keySelect = `SELECT id, kind, principal_id, department_id, models_json, budget_policy, status, key_prefix, expires_at, created_at,
+const keySelect = `SELECT id, kind, principal_id, coalesce(department_id, ''), models_json, budget_policy, status, key_prefix, expires_at, created_at,
 	approval_request_id, application_id, rotated_from, revoked_at, revoke_reason FROM grants`
 
 func (s *Server) scanKey(row rowScanner) (keyView, error) {
@@ -191,7 +191,7 @@ func (s *Server) myKeys(w http.ResponseWriter, r *http.Request, p store.Principa
 	if !s.requireAIUser(w, r, p) {
 		return
 	}
-	rows, err := s.d.Store.R.QueryContext(r.Context(), keySelect+` WHERE principal_id = ?
+	rows, err := s.d.Store.R.QueryContext(r.Context(), keySelect+` WHERE principal_id = ? AND kind <> 'byok'
 		ORDER BY CASE WHEN status IN ('active', 'issuing') THEN 0 ELSE 1 END, created_at DESC, id DESC LIMIT 50`, p.ID)
 	if err != nil {
 		s.fail(w, r, err)

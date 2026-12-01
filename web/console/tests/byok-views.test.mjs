@@ -49,6 +49,16 @@ test("costText 与请求列表/详情在 cost_unknown 时绝不渲染为 $0.00",
   assert.equal(format.costText(null, false), "—");
   assert.equal(format.costText(1500, false), "$0.0015");
 
+  const nestedSummary = connections.usageSummaryViewModel({
+    principal_id: "alice",
+    summary: { requests: 4, prompt_tokens: 100, completion_tokens: 50, known_cost_micros: 2500, unknown_cost_requests: 1 },
+    items: [],
+  });
+  assert.equal(nestedSummary.totalRequests, 4);
+  assert.equal(nestedSummary.unknownCostRequests, 1);
+  assert.equal(nestedSummary.knownCostText, "$0.0025");
+  assert.equal(nestedSummary.totalTokensText, "150 tokens");
+
   const row = requestsView.requestRow({
     jev_request_id: "r-byok-1",
     received_at: "2026-12-01T02:00:00Z",

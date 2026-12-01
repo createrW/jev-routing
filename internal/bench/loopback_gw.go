@@ -189,6 +189,21 @@ func (g *LoopbackGateway) HeldReservationsCount(ctx context.Context) (int, error
 	return n, err
 }
 
+// VerifyDrifts 运行账本一致性校验并返回漂移条目数。
+func (g *LoopbackGateway) VerifyDrifts(ctx context.Context) (int, error) {
+	rep, err := g.Ledger.Verify(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return len(rep.Drifts), nil
+}
+
+// TargetBaseURL 返回网关监听地址。
+func (g *LoopbackGateway) TargetBaseURL() string { return g.BaseURL }
+
+// TargetAPIKey 返回网关授权凭证。
+func (g *LoopbackGateway) TargetAPIKey() string { return g.APIKey }
+
 func loadBenchRegistry(path string) (*models.Registry, error) {
 	if path != "" {
 		if reg, err := models.Load(path, func(string) string { return "" }); err == nil {

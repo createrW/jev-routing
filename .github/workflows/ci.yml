@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANTHROPIC_API_KEY: ""
+  OPENAI_API_KEY: ""
+  JEV_TYPESAFE_API_KEY: ""
+
+jobs:
+  console:
+    name: Console & Script Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run shell syntax checks
+        run: |
+          for f in scripts/dev/*.sh scripts/devenv/*.sh docker/entrypoint.sh; do
+            bash -n "$f"
+          done
+
+      - name: Run console unit tests
+        run: node --test web/console/tests/*.test.mjs
+
+  go-and-docker:
+    name: Go Tests (Linux) & Docker Compose E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run go vet, -race, and integration tests in build container
+        run: |
+          docker build --target test .
+
+      - name: Run Docker Compose E2E & persistence checks
+        run: |
+          env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPESAFE_API_KEY \
+            JEV_COMPOSE_PROJECT=jev-ci-e2e \
+            JEV_DOCKER_E2E_PORT=18580 \
+            ./scripts/dev/docker-e2e.sh
