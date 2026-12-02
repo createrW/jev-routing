@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"jevrouting/internal/explain"
 	"jevrouting/internal/store"
@@ -105,12 +106,19 @@ func scanTrace(row rowScanner) (traceView, error) {
 	return v, nil
 }
 
+func reqLang(r *http.Request) string {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Accept-Language"))), "en") {
+		return "en"
+	}
+	return "zh"
+}
+
 // present 先根据完整的追踪生成白话解释，再去掉非开发角色不应看到的路由细节（KTD9、KTD10）。
 // 解释可以用到路由来源（例如“回退到静态规则”），但不暴露路由原因与候选。
-func (s *Server) present(v *traceView, p store.Principal) {
-	e := explain.Request(explain.Facts{Decision: v.Decision, RejectCode: deref(v.RejectCode), TargetModel: deref(v.TargetModel),
+func (s *Server) present(v *traceView, p store.Principal, lang string) {
+	e := explain.RequestLang(explain.Facts{Decision: v.Decision, RejectCode: deref(v.RejectCode), TargetModel: deref(v.TargetModel),
 		ServedModel: deref(v.ServedModel), AttemptsCount: derefInt(v.AttemptsCount), SettlementState: deref(v.SettlementState),
-		RouteSource: deref(v.RouteSource), CostMicros: derefInt(v.CostMicros), ResetAt: s.resetAfter(v.receivedMs), Location: s.location()})
+		RouteSource: deref(v.RouteSource), CostMicros: derefInt(v.CostMicros), ResetAt: s.resetAfter(v.receivedMs), Location: s.location()}, lang)
 	v.Explanation = &e
 	if canSeeRouting(p) {
 		return
@@ -182,7 +190,7 @@ func (s *Server) listRequests(w http.ResponseWriter, r *http.Request, p store.Pr
 			s.fail(w, r, err)
 			return
 		}
-		s.present(&v, p)
+		s.present(&v, p, reqLang(r))
 		items = append(items, v)
 	}
 	if err := rows.Err(); err != nil {
@@ -247,7 +255,7 @@ func (s *Server) getRequest(w http.ResponseWriter, r *http.Request, p store.Prin
 			}
 			return store.ErrNotFound
 		}
-		s.present(&v, p)
+		s.present(&v, p, reqLang(r))
 		var candidates, jevAnswer sql.NullString
 		var contentSent int
 		var charsSent, reserve, promptBytes, promptEst, maxOut sql.NullInt64

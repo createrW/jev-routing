@@ -1,4 +1,5 @@
 // 控制面 API 封装：鉴权、错误归一化与 Idempotency-Key。token 只放在 sessionStorage（KTD14）。
+import { isEn, t } from "./i18n.js";
 
 const TOKEN_KEY = "jev.principalToken";
 const BASE = "/jev/api/v1";
@@ -48,6 +49,7 @@ export function clearToken() {
 // （见 submitIntent）；查看 Key 时传 { idempotent: false }。
 export async function api(method, path, body, options = {}) {
   const headers = { Authorization: "Bearer " + getToken(), Accept: "application/json" };
+  if (isEn()) headers["Accept-Language"] = "en";
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (method !== "GET" && options.idempotent !== false) headers["Idempotency-Key"] = options.idempotencyKey || crypto.randomUUID();
   const controller = typeof AbortController === "function" ? new AbortController() : null;
@@ -72,8 +74,8 @@ export async function api(method, path, body, options = {}) {
       data = null; // 非 JSON 响应体（例如代理返回的错误页）
     }
   } catch (e) {
-    if (e && e.name === "AbortError") throw new ApiError(0, "timeout", "请求超时，请稍后重试。");
-    throw new ApiError(0, "network_error", "网络错误，请检查网关是否在运行后重试。");
+    if (e && e.name === "AbortError") throw new ApiError(0, "timeout", t("请求超时，请稍后重试。", "Request timed out; please retry shortly."));
+    throw new ApiError(0, "network_error", t("网络错误，请检查网关是否在运行后重试。", "Network error; verify the gateway is running and retry."));
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -84,7 +86,7 @@ export async function api(method, path, body, options = {}) {
   if (!resp.ok) {
     const err = data && data.error ? data.error : {};
     const retry = resp.headers && typeof resp.headers.get === "function" ? Number(resp.headers.get("Retry-After")) || 0 : 0;
-    throw new ApiError(resp.status, err.code || "http_" + resp.status, err.message || resp.statusText || "请求失败", retry);
+    throw new ApiError(resp.status, err.code || "http_" + resp.status, err.message || resp.statusText || t("请求失败", "Request failed"), retry);
   }
   return data;
 }

@@ -2,6 +2,7 @@
 // 以及签发中或失败的机器人任务（计划 003 的 U11，R5、R18）。
 import { h, replace } from "../dom.js";
 import { datetime, label, ratio, tzNote, usdBrief as usd } from "../format.js";
+import { isEn, t } from "../i18n.js";
 import { badge, conflictText, empty, field, page, reasonDialog, section, table, toneFor, withStates } from "./common.js";
 
 // principalViewModel 生成一行人员的展示数据与可用操作（纯函数）。
@@ -23,27 +24,28 @@ export function principalViewModel(p) {
     actions: [],
     keys: (p.keys || []).map((k) => ({
       id: k.id,
-      text: (k.key_prefix ? k.key_prefix + "…" : "签发中") + " · " + label("grantKind", k.kind),
+      text: (k.key_prefix ? k.key_prefix + "…" : t("签发中", "Provisioning")) + " · " + label("grantKind", k.kind),
       status: label("grant", k.effective_status),
       tone: { active: "ok", issuing: "info", revoked: "danger" }[k.effective_status] || "muted",
       revocable: k.effective_status === "active" || k.effective_status === "issuing",
     })),
   };
   if (!p.active) {
-    vm.status = "已离开";
-    vm.hint = "目录中已移除，名下 Key 已回收。";
+    vm.status = t("已离开", "Inactive");
+    vm.hint = t("目录中已移除，名下 Key 已回收。", "Removed from directory; keys revoked.");
   } else if (!p.ai_user) {
-    vm.status = "非 AI 用户";
-    vm.hint = "不属于任何部门，没有 Key 与额度。";
+    vm.status = t("非 AI 用户", "Non-AI Role");
+    vm.hint = t("不属于任何部门，没有 Key 与额度。", "Outside departments; no managed keys or daily quota.");
   } else if (p.ai_suspended) {
-    vm.status = "已停用";
+    vm.status = t("已停用", "Suspended");
     vm.tone = "danger";
-    vm.hint = (p.suspended_reason ? "原因：" + p.suspended_reason : "") + (p.suspended_by ? "（" + p.suspended_by + "，" + datetime(p.suspended_at) + "）" : "");
+    const whoWhen = p.suspended_by ? (isEn() ? " (" + p.suspended_by + ", " + datetime(p.suspended_at) + ")" : "（" + p.suspended_by + "，" + datetime(p.suspended_at) + "）") : "";
+    vm.hint = (p.suspended_reason ? t("原因：", "Reason: ") + p.suspended_reason : "") + whoWhen;
     vm.actions.push("reprovision");
   } else {
-    vm.status = hasDefault ? "正常" : "缺少默认 Key";
+    vm.status = hasDefault ? t("正常", "Active") : t("缺少默认 Key", "Missing Default Key");
     vm.tone = hasDefault ? "ok" : "warn";
-    if (!hasDefault) vm.hint = "机器人会在下一轮自动开通；也可以手动重新开通。";
+    if (!hasDefault) vm.hint = t("机器人会在下一轮自动开通；也可以手动重新开通。", "Auto-reprovisioning next cycle, or reprovision manually.");
     vm.actions.push("suspend");
     if (!hasDefault) vm.actions.push("reprovision");
   }
@@ -71,39 +73,46 @@ async function refreshOnConflict(pending, reload) {
 function principalAction(ctx, vm, action, reload) {
   const path = "/admin/principals/" + encodeURIComponent(vm.id) + "/" + action;
   const suspend = action === "suspend";
-  reasonDialog(suspend ? "停用 " + vm.name + " 的 AI" : "重新开通 " + vm.name,
-    suspend ? "停用后立即撤销该员工名下所有 Key，也不再自动开通；可以随时重新开通。" : "解除停用并立即开通新的默认 Key（已撤销的旧 Key 不会恢复）。",
-    suspend ? "确认停用" : "确认开通",
+  reasonDialog(
+    suspend ? t("停用 " + vm.name + " 的 AI", "Suspend AI Access for " + vm.name) : t("重新开通 " + vm.name, "Reprovision AI Access for " + vm.name),
+    suspend
+      ? t("停用后立即撤销该员工名下所有 Key，也不再自动开通；可以随时重新开通。", "Suspending immediately revokes all active keys and halts provisioning; reversible anytime.")
+      : t("解除停用并立即开通新的默认 Key（已撤销的旧 Key 不会恢复）。", "Clears suspension and immediately provisions a new default key (revoked keys remain invalid)."),
+    suspend ? t("确认停用", "Confirm Suspend") : t("确认开通", "Confirm Reprovision"),
     async (reason, dlg) => {
       await refreshOnConflict(ctx.api("POST", path, { reason }), reload);
       dlg.close();
-      ctx.announce(suspend ? "已停用" : "已重新开通");
+      ctx.announce(suspend ? t("已停用", "Suspended") : t("已重新开通", "Reprovisioned"));
       reload();
     },
     { tone: suspend ? "danger" : "primary", errorText: conflictText });
 }
 
 function revokeKey(ctx, key, vm, reload) {
-  reasonDialog("撤销 Key", "撤销立即生效，网关拒绝这个 Key 的后续调用。撤销的若是默认 Key，系统会立即为 " + vm.name + " 换发新的默认 Key（已停用的除外）。",
-    "确认撤销",
+  reasonDialog(t("撤销 Key", "Revoke Key"),
+    t("撤销立即生效，网关拒绝这个 Key 的后续调用。撤销的若是默认 Key，系统会立即为 " + vm.name + " 换发新的默认 Key（已停用的除外）。",
+      "Revocation is immediate and blocks all further calls. If revoking a default key, a replacement auto-provisions for " + vm.name + "."),
+    t("确认撤销", "Confirm Revoke"),
     async (reason, dlg) => {
       await refreshOnConflict(ctx.api("POST", "/grants/" + encodeURIComponent(key.id) + "/revoke", { reason }), reload);
       dlg.close();
-      ctx.announce("已撤销该 Key");
+      ctx.announce(t("已撤销该 Key", "Key revoked"));
       reload();
     },
     { errorText: conflictText });
 }
 
-const SUMMARY = [
-  ["principals", "人员"],
-  ["ai_users", "AI 用户"],
-  ["suspended", "已停用"],
-  ["keys_active", "有效 Key"],
-  ["keys_issuing", "签发中"],
-  ["pending_tasks", "待处理任务"],
-  ["failing_tasks", "失败过的任务"],
-];
+function summaryItems() {
+  return [
+    ["principals", t("人员", "Principals")],
+    ["ai_users", t("AI 用户", "AI Users")],
+    ["suspended", t("已停用", "Suspended")],
+    ["keys_active", t("有效 Key", "Active Keys")],
+    ["keys_issuing", t("签发中", "Provisioning")],
+    ["pending_tasks", t("待处理任务", "Pending Tasks")],
+    ["failing_tasks", t("失败过的任务", "Failing Tasks")],
+  ];
+}
 
 function overview(data, ctx, filterText, reload) {
   const items = data.items.filter((p) => matches(p, filterText));
@@ -116,35 +125,36 @@ function overview(data, ctx, filterText, reload) {
       h("span", null, vm.quota, vm.quota !== "—" ? badge(vm.pct + "%", toneFor(vm.pct)) : null),
       vm.keys.length
         ? h("ul", { class: "plain" }, vm.keys.map((k) => h("li", { class: "nowrap" }, h("span", { class: "mono" }, k.text), " ", badge(k.status, k.tone),
-          k.revocable ? h("button", { type: "button", class: "link", on: { click: () => revokeKey(ctx, k, vm, reload) } }, "撤销") : null)))
+          k.revocable ? h("button", { type: "button", class: "link", on: { click: () => revokeKey(ctx, k, vm, reload) } }, t("撤销", "Revoke")) : null)))
         : "—",
       h("span", null, badge(vm.status, vm.tone), vm.hint ? h("span", { class: "hint" }, " " + vm.hint) : null),
       h("div", { class: "actions" }, vm.actions.map((a) =>
         // 列表里的“停用”用普通按钮，避免满屏红色；确认对话框里的按钮才是危险色。
         h("button", { type: "button", class: a === "suspend" ? null : "primary", on: { click: () => principalAction(ctx, vm, a, reload) } },
-          a === "suspend" ? "停用" : "重新开通"))),
+          a === "suspend" ? t("停用", "Suspend") : t("重新开通", "Reprovision")))),
     ];
   });
   return h("div", null,
-    h("ul", { class: "stats" }, SUMMARY.map(([k, t]) => h("li", { class: "stat" }, h("span", { class: "stat-value" }, String((data.summary || {})[k] || 0)), h("span", { class: "stat-label" }, t)))),
+    h("ul", { class: "stats" }, summaryItems().map(([k, labelText]) => h("li", { class: "stat" }, h("span", { class: "stat-value" }, String((data.summary || {})[k] || 0)), h("span", { class: "stat-label" }, labelText)))),
     rows.length
-      ? table("人员与 Key（今天 " + data.quota_day + tzNote() + "）", ["人员", "角色", "部门 / 团队", "今天已用 / 上限", "Key", "状态", "操作"], rows)
-      : empty("没有符合条件的人员。"));
+      ? table(isEn() ? "Principals & Keys (" + data.quota_day + tzNote() + ")" : "人员与 Key（今天 " + data.quota_day + tzNote() + "）", [t("人员", "Principal"), t("角色", "Role"), t("部门 / 团队", "Dept / Team"), t("今天已用 / 上限", "Today Used / Limit"), "Keys", t("状态", "Status"), t("操作", "Actions")], rows)
+      : empty(t("没有符合条件的人员。", "No matching principals.")));
 }
 
 function tasksNode(data) {
-  if (!data.tasks.length) return empty("没有签发中或失败的任务。");
-  return table("机器人任务", ["任务", "类型", "Key", "人员", "尝试次数", "最近错误", "下次尝试" + tzNote()],
-    data.tasks.map((t) => [h("span", { class: "mono" }, t.id), t.kind, h("span", { class: "mono" }, t.grant_id), t.principal_id,
-      String(t.attempts), t.last_error ? h("span", { class: "pre" }, t.last_error) : "—", datetime(t.next_attempt_at)]));
+  if (!data.tasks.length) return empty(t("没有签发中或失败的任务。", "No pending or failed robot provisioning tasks."));
+  return table(t("机器人任务", "Provisioning Robot Tasks"), [t("任务", "Task"), t("类型", "Kind"), "Key", t("人员", "Principal"), t("尝试次数", "Attempts"), t("最近错误", "Last Error"), t("下次尝试", "Next Attempt") + tzNote()],
+    data.tasks.map((task) => [h("span", { class: "mono" }, task.id), task.kind, h("span", { class: "mono" }, task.grant_id), task.principal_id,
+      String(task.attempts), task.last_error ? h("span", { class: "pre" }, task.last_error) : "—", datetime(task.next_attempt_at)]));
 }
 
 export async function render(root, ctx) {
-  const body = page(root, "Key 分配",
-    "每个属于部门的员工自动拥有一个默认 Key；申请所得的 Key 由审批流签发。停用会撤销其名下全部 Key，撤销与停用都要填写原因并记入审计。");
-  const filter = h("input", { type: "search", placeholder: "姓名、id、部门或团队" });
-  const people = section("people-h", "人员与 Key");
-  const tasks = section("tasks-h", "签发中与失败的任务");
+  const body = page(root, t("Key 分配", "Key Management"),
+    t("每个属于部门的员工自动拥有一个默认 Key；申请所得的 Key 由审批流签发。停用会撤销其名下全部 Key，撤销与停用都要填写原因并记入审计。",
+      "Department employees receive a default key automatically; approved requests issue scoped keys. Suspensions and revocations require an audited reason."));
+  const filter = h("input", { type: "search", placeholder: t("姓名、id、部门或团队", "Name, ID, dept, or team") });
+  const people = section("people-h", t("人员与 Key", "Principals & Keys"));
+  const tasks = section("tasks-h", t("签发中与失败的任务", "In-Flight & Failed Robot Tasks"));
   // last 是最近一次加载的数据；loadSeq 让乱序返回的旧加载既不覆盖 last，也不重绘任务表（评审 #12）。
   let last = null;
   let loadSeq = 0;
@@ -168,6 +178,6 @@ export async function render(root, ctx) {
   filter.addEventListener("input", () => {
     if (last && !loading) replace(people.box, overview(last, ctx, filter.value, load));
   });
-  body.append(h("div", { class: "toolbar" }, field("筛选", filter), h("button", { type: "button", on: { click: () => load() } }, "刷新")), people.el, tasks.el);
+  body.append(h("div", { class: "toolbar" }, field(t("筛选", "Filter"), filter), h("button", { type: "button", on: { click: () => load() } }, t("刷新", "Refresh"))), people.el, tasks.el);
   await load();
 }

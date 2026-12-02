@@ -1,5 +1,6 @@
 // 视图共享部件：页面骨架、五种视图状态（加载中、空、错误、无权限、成功）、表格与对话框。
 import { h, replace } from "../dom.js";
+import { t } from "../i18n.js";
 
 // page 渲染页面标题（路由切换后焦点移到 h1）并返回内容容器。
 export function page(root, title, intro) {
@@ -9,7 +10,7 @@ export function page(root, title, intro) {
 }
 
 export function loading() {
-  return h("p", { class: "state state-loading", role: "status" }, "加载中…");
+  return h("p", { class: "state state-loading", role: "status" }, t("加载中…", "Loading…"));
 }
 
 export function empty(text) {
@@ -17,13 +18,13 @@ export function empty(text) {
 }
 
 export function forbidden() {
-  return h("p", { class: "state state-forbidden", role: "alert" }, "你的角色无权查看此页面（403）。");
+  return h("p", { class: "state state-forbidden", role: "alert" }, t("你的角色无权查看此页面（403）。", "Your role is not permitted to view this page (403)."));
 }
 
 export function errorBox(err, retry) {
   return h("div", { class: "state state-error", role: "alert" },
-    h("p", null, "加载失败：" + (err && err.message ? err.message : "未知错误")),
-    retry ? h("button", { type: "button", on: { click: retry } }, "重试") : null);
+    h("p", null, t("加载失败：", "Load failed: ") + (err && err.message ? err.message : t("未知错误", "Unknown error"))),
+    retry ? h("button", { type: "button", on: { click: retry } }, t("重试", "Retry")) : null);
 }
 
 // 每个容器最近一次加载的序号；乱序返回的旧响应据此丢弃。
@@ -121,7 +122,7 @@ export async function submitGuard(button, fn) {
 
 export function pager(nextCursor, onNext) {
   if (!nextCursor) return null;
-  return h("div", { class: "pager" }, h("button", { type: "button", on: { click: () => onNext(nextCursor) } }, "下一页"));
+  return h("div", { class: "pager" }, h("button", { type: "button", on: { click: () => onNext(nextCursor) } }, t("下一页", "Next page")));
 }
 
 // kv 生成描述列表。
@@ -166,24 +167,24 @@ export function countRows(obj, labelOf) {
 // steps 渲染审批申请每一级的进度（level 1 团队负责人、2 部门负责人、3 企业管理层）。
 export function steps(req, levelName) {
   return h("ol", { class: "steps" }, (req.steps || []).map((s) => {
-    let state = "待处理";
+    let state = t("待处理", "Pending");
     let tone = "info";
     if (s.decision === "approved") {
-      state = "已通过";
+      state = t("已通过", "Approved");
       tone = "ok";
     } else if (s.decision === "rejected") {
-      state = "已驳回";
+      state = t("已驳回", "Rejected");
       tone = "danger";
     } else if (req.status !== "pending") {
-      state = "未处理";
+      state = t("未处理", "Skipped");
       tone = "muted";
     } else if (s.step_no !== req.current_step) {
-      state = "等待前一级";
+      state = t("等待前一级", "Waiting previous tier");
       tone = "muted";
     }
     return h("li", null, levelName(s.level), " ", badge(state, tone),
       s.decided_by ? h("span", { class: "hint" }, " " + s.decided_by) : null,
-      s.comment ? h("span", { class: "hint pre" }, "：" + s.comment) : null);
+      s.comment ? h("span", { class: "hint pre" }, t("：", ": ") + s.comment) : null);
   }));
 }
 
@@ -192,15 +193,15 @@ export function reasonDialog(title, warning, confirmText, onConfirm, opts = {}) 
   const reason = h("textarea", { required: opts.required !== false, maxlength: "2000", rows: "3" });
   const err = inlineError();
   const confirm = h("button", { type: "button", class: opts.tone === "primary" ? "primary" : "danger" }, confirmText);
-  const cancel = h("button", { type: "button" }, "取消");
+  const cancel = h("button", { type: "button" }, t("取消", "Cancel"));
   const extra = opts.extra || [];
-  const d = dialog(title, h("p", null, warning), ...extra, field(opts.label || "原因（必填）", reason), err, h("div", { class: "dialog-actions" }, cancel, confirm));
+  const d = dialog(title, h("p", null, warning), ...extra, field(opts.label || t("原因（必填）", "Reason (required)"), reason), err, h("div", { class: "dialog-actions" }, cancel, confirm));
   cancel.addEventListener("click", d.close);
   confirm.addEventListener("click", () =>
     submitGuard(confirm, async () => {
       const value = reason.value.trim();
       if (opts.required !== false && !value) {
-        err.textContent = opts.emptyMessage || "请填写原因。";
+        err.textContent = opts.emptyMessage || t("请填写原因。", "Please provide a reason.");
         reason.focus();
         return;
       }
@@ -216,7 +217,7 @@ export function reasonDialog(title, warning, confirmText, onConfirm, opts = {}) 
 
 // conflictText 把 409 映射为“状态已变化”的提示。
 export function conflictText(e) {
-  if (e && e.status === 409) return "状态已变化（可能已被处理或撤回），已为你刷新：" + e.message;
-  if (e && e.status === 403) return "你的角色不能执行该操作。";
-  return e && e.message ? e.message : "操作失败，请重试。";
+  if (e && e.status === 409) return t("状态已变化（可能已被处理或撤回），已为你刷新：", "State changed (already decided or cancelled); list refreshed: ") + e.message;
+  if (e && e.status === 403) return t("你的角色不能执行该操作。", "Your role cannot perform this action.");
+  return e && e.message ? e.message : t("操作失败，请重试。", "Action failed; please retry.");
 }

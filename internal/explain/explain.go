@@ -4,6 +4,7 @@ package explain
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,33 @@ var CategoryTitles = map[string]string{
 	CategoryUsageUnknown:     "用量未知，等待对账",
 	CategoryOtherRejected:    "请求被拒绝",
 	CategoryNormal:           "正常完成",
+}
+
+// CategoryTitlesEN is the English category title map used when Accept-Language starts with "en".
+var CategoryTitlesEN = map[string]string{
+	CategoryQuotaExhausted:   "Daily quota exhausted",
+	CategoryBudget:           "Insufficient budget",
+	CategoryModelNotAllowed:  "Model not permitted",
+	CategoryKeyInvalid:       "Key revoked or expired",
+	CategoryRateLimited:      "Rate limited",
+	CategoryUpstreamFailed:   "All upstreams failed",
+	CategoryServedByFallback: "Completed via fallback",
+	CategoryJevFallback:      "Router fell back to static rules",
+	CategoryUsageUnknown:     "Usage unknown, pending reconciliation",
+	CategoryOtherRejected:    "Request rejected",
+	CategoryNormal:           "Completed normally",
+}
+
+// CategoryTitlesFor returns category titles matching the requested language ("en" vs default Chinese).
+func CategoryTitlesFor(lang string) map[string]string {
+	if isEnglish(lang) {
+		return CategoryTitlesEN
+	}
+	return CategoryTitles
+}
+
+func isEnglish(lang string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(lang)), "en")
 }
 
 // Facts 是解释一个请求需要的追踪元数据。
@@ -82,8 +110,20 @@ func clock(t time.Time, loc *time.Location) string {
 	return t.In(loc).Format("01-02 15:04")
 }
 
-// Request 解释一个请求的结果。
+// Request 解释一个请求的结果（默认中文）。
 func Request(f Facts) Explanation {
+	return RequestLang(f, "zh")
+}
+
+// RequestLang returns a plain-language explanation localized for lang ("en" for English; default Simplified Chinese).
+func RequestLang(f Facts, lang string) Explanation {
+	if isEnglish(lang) {
+		return requestEN(f)
+	}
+	return requestZH(f)
+}
+
+func requestZH(f Facts) Explanation {
 	e := func(category, text string) Explanation {
 		return Explanation{Category: category, Title: CategoryTitles[category], Text: text}
 	}
@@ -131,6 +171,58 @@ func Request(f Facts) Explanation {
 	text := "请求已完成。"
 	if f.CostMicros > 0 {
 		text = "请求已完成，费用 " + USD(f.CostMicros) + "，已计入当天额度。"
+	}
+	return e(CategoryNormal, text)
+}
+
+func requestEN(f Facts) Explanation {
+	e := func(category, text string) Explanation {
+		return Explanation{Category: category, Title: CategoryTitlesEN[category], Text: text}
+	}
+	if f.Decision == "rejected" {
+		switch f.RejectCode {
+		case "daily_quota_exhausted":
+			text := "Your remaining daily AI quota is insufficient for this request."
+			if !f.ResetAt.IsZero() {
+				text += " Quota resets at " + clock(f.ResetAt, f.Location)
+				if f.Location != nil {
+					text += " (" + f.Location.String() + ")"
+				}
+				text += "."
+			}
+			return e(CategoryQuotaExhausted, text+" You can submit a temporary quota increase in My Requests for approval.")
+		case "budget_insufficient":
+			return e(CategoryBudget, "This key or department lacks sufficient remaining budget. Contact your department head or AI admin.")
+		case "model_not_permitted":
+			return e(CategoryModelNotAllowed, "The requested model is outside this key's allowed model scope. Use model=auto or request a new key with access.")
+		case "key_revoked", "key_expired", "invalid_api_key":
+			return e(CategoryKeyInvalid, "This key has been revoked, expired, or is invalid. Default keys auto-reissue; copy your active key in My AI.")
+		case "rate_limited":
+			return e(CategoryRateLimited, "Too many in-flight requests on this key. Wait for active requests to finish and retry.")
+		case "no_daily_quota":
+			return e(CategoryOtherRejected, "The key owner does not belong to a department and has no managed daily quota. Contact an AI admin.")
+		case "no_capable_model":
+			return e(CategoryOtherRejected, "No model within key scope supports the required capabilities (e.g., tools or vision). Adjust the request or apply for a capable key.")
+		case "invalid_request", "endpoint_not_permitted":
+			return e(CategoryOtherRejected, "The request format or endpoint was rejected. Inspect the payload and try again.")
+		case "ledger_unavailable", "gateway_draining":
+			return e(CategoryOtherRejected, "The gateway is temporarily busy or draining for restart. Please retry shortly.")
+		}
+		return e(CategoryOtherRejected, "Request rejected by gateway ("+f.RejectCode+").")
+	}
+	switch {
+	case f.SettlementState == "usage_unknown" || f.SettlementState == "provisional":
+		return e(CategoryUsageUnknown, "Upstream did not return exact token usage. A provisional estimate was recorded pending AI admin reconciliation.")
+	case f.ServedModel == "" && f.SettlementState != "" && f.SettlementState != "held":
+		return e(CategoryUpstreamFailed, "All candidate upstream models failed. Zero cost was charged; please retry shortly.")
+	case f.AttemptsCount > 1 && f.ServedModel != "" && f.ServedModel != f.TargetModel:
+		return e(CategoryServedByFallback, fmt.Sprintf("Primary model %s failed; completed by fallback model %s and billed at the serving model's rate.", f.TargetModel, f.ServedModel))
+	case f.RouteSource == "static_fallback":
+		return e(CategoryJevFallback, "Intent classifier was unavailable; routed deterministically via static rules with full response integrity.")
+	}
+	text := "Request completed."
+	if f.CostMicros > 0 {
+		text = "Request completed; settled cost " + USD(f.CostMicros) + " applied to today's quota."
 	}
 	return e(CategoryNormal, text)
 }

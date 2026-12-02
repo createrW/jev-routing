@@ -3,6 +3,7 @@
 import { api, clearToken, getToken } from "./api.js";
 import { h, replace } from "./dom.js";
 import { label, setTimeZone } from "./format.js";
+import { getLang, isEn, setLang, syncLangFromLocation, t } from "./i18n.js";
 import * as adminKeys from "./views/admin-keys.js";
 import * as anomalies from "./views/anomalies.js";
 import * as approvals from "./views/approvals.js";
@@ -68,8 +69,31 @@ const VIEWS = {
 // 每个路由需要的能力（其余路由只要求登录）。
 const REQUIRES = Object.fromEntries([...PERSONAL.map(([r]) => [r, "personal"]), ...ROLE_PAGES.map(([cap, r]) => [r, cap])]);
 
+const TITLES_EN = {
+  me: "My AI",
+  "me/requests": "My Requests",
+  "me/calls": "My Calls",
+  "me/connections": "Connections",
+  "me/playground": "Playground",
+  assistant: "Assistant",
+  approvals: "Approvals",
+  "team-usage": "Team Usage",
+  "admin/keys": "Key Management",
+  "admin/anomalies": "Anomalies",
+  reconciliation: "Reconciliation",
+  "admin/support": "Support Ops",
+  audit: "Audit",
+  dev: "Dev Overview",
+  requests: "Request Traces",
+  costs: "Dept Costs",
+};
+
 // requestsTitle 按数据范围给“请求追踪”起名。
 export function requestsTitle(me) {
+  if (isEn()) {
+    if (!me) return "Request Traces";
+    return { team_lead: "Team Traces", dept_head: "Dept Traces" }[me.role] || "Request Traces";
+  }
   if (!me) return "请求追踪";
   return { team_lead: "本团队请求", dept_head: "本部门请求" }[me.role] || "请求追踪";
 }
@@ -77,9 +101,10 @@ export function requestsTitle(me) {
 // navFor 由 /me 生成导航分组（纯函数）：角色页面在前，个人页面居中，BYOK 路由在后（有能力集合时显示）。
 export function navFor(me) {
   const caps = new Set((me && me.capabilities) || []);
-  const work = ROLE_PAGES.filter(([cap]) => caps.has(cap)).map(([, route, title]) => [route, route === "requests" ? requestsTitle(me) : title]);
-  const mine = caps.has("personal") ? PERSONAL.map(([route, title]) => [route, title]) : [];
-  const byok = (me && me.capabilities && me.capabilities.length > 0) ? [["me/connections", "模型连接"], ["me/playground", "在线调用"]] : [];
+  const titleOf = (route, zh) => (isEn() ? (TITLES_EN[route] || zh) : zh);
+  const work = ROLE_PAGES.filter(([cap]) => caps.has(cap)).map(([, route, title]) => [route, route === "requests" ? requestsTitle(me) : titleOf(route, title)]);
+  const mine = caps.has("personal") ? PERSONAL.map(([route, title]) => [route, titleOf(route, title)]) : [];
+  const byok = (me && me.capabilities && me.capabilities.length > 0) ? [["me/connections", titleOf("me/connections", "模型连接")], ["me/playground", titleOf("me/playground", "在线调用")]] : [];
   return { work, mine, byok };
 }
 
@@ -139,7 +164,21 @@ function navList(items, current, labelText) {
     h("li", null, h("a", { href: "#/" + route, "aria-current": route === current ? "page" : false }, text))));
 }
 
+function syncDocumentLocale() {
+  if (typeof document === "undefined") return;
+  const en = isEn();
+  if (document.documentElement) document.documentElement.lang = en ? "en" : "zh-CN";
+  if ("title" in document) document.title = en ? "Jev Console" : "Jev 控制台";
+  if (typeof document.querySelector === "function") {
+    const brand = document.querySelector(".brand");
+    if (brand) brand.textContent = en ? "Jev Console" : "Jev 控制台";
+    const skip = document.querySelector(".skip");
+    if (skip) skip.textContent = en ? "Skip to content" : "跳到主要内容";
+  }
+}
+
 function renderChrome(current) {
+  syncDocumentLocale();
   const nav = el("nav");
   const who = el("who");
   if (!me) {
@@ -150,12 +189,18 @@ function renderChrome(current) {
   const groups = navFor(me);
   const hasBeforeByok = groups.work.length || groups.mine.length;
   replace(nav,
-    navList(groups.work, current, "工作"),
+    navList(groups.work, current, t("工作", "Workspace")),
     groups.work.length && groups.mine.length ? h("span", { class: "nav-sep", "aria-hidden": "true" }) : null,
-    navList(groups.mine, current, "我的"),
+    navList(groups.mine, current, t("我的", "Personal")),
     hasBeforeByok && groups.byok.length ? h("span", { class: "nav-sep", "aria-hidden": "true" }) : null,
-    navList(groups.byok, current, "BYOK 路由"));
-  const logout = h("button", { type: "button", class: "link" }, "退出");
+    navList(groups.byok, current, t("BYOK 路由", "BYOK Routing")));
+  const langBtn = h("button", { type: "button", class: "link", on: {
+    click: () => {
+      setLang(isEn() ? "zh-CN" : "en");
+      route();
+    },
+  } }, isEn() ? "Lang: EN" : "EN");
+  const logout = h("button", { type: "button", class: "link" }, t("退出", "Sign out"));
   logout.addEventListener("click", () => {
     clearToken();
     me = null;
@@ -163,8 +208,13 @@ function renderChrome(current) {
   });
   const where = [me.department_name, me.team_name].filter(Boolean).join(" · ");
   // 部门与团队在窄屏上隐藏（样式里的 .who-org），避免页眉折成两行；完整信息放在 title 里。
-  replace(who, h("span", { title: where || null }, me.name || me.id, "（", label("role", me.role),
-    where ? h("span", { class: "who-org" }, "，" + where) : null, "）"), " ", logout);
+  const sep = isEn() ? ", " : "，";
+  const openP = isEn() ? " (" : "（";
+  const closeP = isEn() ? ")" : "）";
+  replace(who,
+    h("span", { title: where || null }, me.name || me.id, openP, label("role", me.role),
+      where ? h("span", { class: "who-org" }, sep + where) : null, closeP),
+    " ", langBtn, " ", logout);
 }
 
 function show(view, params, focusTitle) {
@@ -188,11 +238,12 @@ function show(view, params, focusTitle) {
 }
 
 function notFound() {
-  replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, "页面不存在"), h("p", null, h("a", { href: "#/" + homeFor(me) }, "返回首页")));
+  replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, t("页面不存在", "Page Not Found")), h("p", null, h("a", { href: "#/" + homeFor(me) }, t("返回首页", "Back to Home"))));
   el("page-title").focus();
 }
 
 export async function route() {
+  if (typeof location !== "undefined") syncLangFromLocation(location);
   if (location.hash && !location.hash.startsWith("#/")) return; // 跳转链接等非路由 hash
   closeAllDialogs(); // 对话框不跟着离开的页面留下来（评审 #14）
   const { parts, params } = parseHash(location.hash);
@@ -212,7 +263,7 @@ export async function route() {
         renderChrome();
         return show(login, { ...params, reason: "expired" }, false);
       }
-      replace(el("main"), h("p", { class: "state state-error", role: "alert" }, "无法连接控制面：" + e.message));
+      replace(el("main"), h("p", { class: "state state-error", role: "alert" }, t("无法连接控制面：", "Unable to reach control plane: ") + e.message));
       return;
     }
   }
@@ -236,14 +287,16 @@ export async function route() {
   const view = VIEWS[name];
   if (!view) return notFound();
   if (!canOpen(me, name)) {
-    replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, "无权查看"),
-      h("p", { class: "state state-forbidden", role: "alert" }, "你的角色无权查看此页面。"), h("p", null, h("a", { href: "#/" + homeFor(me) }, "返回首页")));
+    replace(el("main"), h("h1", { tabindex: "-1", id: "page-title" }, t("无权查看", "Access Denied")),
+      h("p", { class: "state state-forbidden", role: "alert" }, t("你的角色无权查看此页面。", "Your role does not have permission to view this page.")), h("p", null, h("a", { href: "#/" + homeFor(me) }, t("返回首页", "Back to Home"))));
     el("page-title").focus();
     return;
   }
   const viewParams = name === "me/calls" ? { ...params, mine: "1" } : params;
   return show(view, viewParams, true);
 }
+
+export { getLang };
 
 if (typeof window !== "undefined" && typeof document !== "undefined" && document.getElementById("main")) {
   window.addEventListener("jev:unauthorized", () => {

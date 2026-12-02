@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 func TestEveryOutcomeGetsACategoryAndText(t *testing.T) {
@@ -75,6 +76,49 @@ func TestUSD(t *testing.T) {
 	for micros, want := range map[int64]string{0: "$0.00", 25_000_000: "$25.00", 1_234_567: "$1.23", 8: "$0.000008", 9_999: "$0.009999", -5: "$-0.000005"} {
 		if got := USD(micros); got != want {
 			t.Errorf("USD(%d) = %s, want %s", micros, got, want)
+		}
+	}
+}
+
+func containsHan(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRequestLangEnglish(t *testing.T) {
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reset := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	inputs := []Facts{
+		{Decision: "rejected", RejectCode: "daily_quota_exhausted", ResetAt: reset, Location: la},
+		{Decision: "rejected", RejectCode: "budget_insufficient"},
+		{Decision: "rejected", RejectCode: "model_not_permitted"},
+		{Decision: "rejected", RejectCode: "key_revoked"},
+		{Decision: "rejected", RejectCode: "rate_limited"},
+		{Decision: "rejected", RejectCode: "no_capable_model"},
+		{Decision: "admitted", SettlementState: "usage_unknown"},
+		{Decision: "admitted", TargetModel: "a", AttemptsCount: 2, SettlementState: "released"},
+		{Decision: "admitted", TargetModel: "mockllm/std-plus", ServedModel: "mockllm/cheap-mini", AttemptsCount: 2, SettlementState: "settled"},
+		{Decision: "admitted", TargetModel: "m", ServedModel: "m", AttemptsCount: 1, SettlementState: "settled", RouteSource: "static_fallback"},
+		{Decision: "admitted", TargetModel: "m", ServedModel: "m", AttemptsCount: 1, SettlementState: "settled", CostMicros: 1234567},
+	}
+	titles := CategoryTitlesFor("en-US")
+	if len(titles) != len(CategoryTitles) {
+		t.Fatalf("CategoryTitlesFor(en) length %d != %d", len(titles), len(CategoryTitles))
+	}
+	for _, c := range inputs {
+		got := RequestLang(c, "en-US")
+		if got.Title == "" || got.Text == "" || got.Title != titles[got.Category] {
+			t.Fatalf("unexpected english explanation for %+v: %+v", c, got)
+		}
+		if containsHan(got.Title) || containsHan(got.Text) {
+			t.Fatalf("english explanation contains Han characters: %+v", got)
 		}
 	}
 }

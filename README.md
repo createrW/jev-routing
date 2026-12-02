@@ -391,7 +391,7 @@ Access the zero-build console at <http://127.0.0.1:8080/jev/> using any bearer t
 
 | Document | Audience & Focus |
 |---|---|
-| [`README.zh-CN.md`](README.zh-CN.md) | 简体中文工程架构版（对应国内大厂 AI Infra 视角详述） |
+| [`README.zh-CN.md`](README.zh-CN.md) | Simplified Chinese engineering edition (aligned with China Big-Tech AI Infra architecture & deployment standards) |
 | [`resources.md`](resources.md) | Architecture summary, metrics verification matrix, North American Backend/Full-Stack JD links, audited resume bullets & VO deep-dive Q&A |
 | [`docs/en/architecture-and-byok.md`](docs/en/architecture-and-byok.md) | Multi-tenant BYOK security boundaries, Mermaid sequence/state diagrams & `D1`–`D13` tradeoffs |
 | [`docs/en/benchmarks-and-eval.md`](docs/en/benchmarks-and-eval.md) | Full closed-loop/open-loop latency tables, `jev-1.14.0` ablations & controlled live API run logs |
@@ -430,29 +430,29 @@ Contributions must pass `env -u ANTHROPIC_API_KEY -u OPENAI_API_KEY -u JEV_TYPES
 [badge-drifts]: https://img.shields.io/badge/Ledger-drifts%3D0-brightgreen
 [badge-license]: https://img.shields.io/badge/License-MIT-green
 
-[role-employee]: docs/img/role-employee.png "Employee Alice home view: My AI"
-[role-manager]: docs/img/role-manager.png "Manager Dan home view: Approvals"
-[role-ai-admin]: docs/img/role-ai-admin.png "Enterprise AI Admin Olivia home view: Key Management"
-[role-developer]: docs/img/role-developer.png "Platform Developer Devin home view: Developer Overview"
-[shot-my-ai]: docs/img/console-my-ai.png "Employee My AI quota breakdown"
-[shot-my-ai-exhausted]: docs/img/console-my-ai-exhausted.png "Exhausted daily quota enforcement"
-[shot-my-requests]: docs/img/console-my-requests.png "Approval status and pending quota raise"
-[shot-my-calls]: docs/img/console-my-calls.png "Employee call list with plain explanations"
-[shot-request-employee]: docs/img/console-request-employee.png "Employee request trace view"
-[shot-assistant]: docs/img/console-assistant.png "Deterministic rule-based quota assistant"
-[shot-approvals]: docs/img/console-approvals.png "Department manager quota approval"
-[shot-approvals-executive]: docs/img/console-approvals-executive.png "Executive skip-level quota approval"
-[shot-team-usage]: docs/img/console-team-usage.png "Team usage rollup"
-[shot-key-admin]: docs/img/console-key-admin.png "Key provisioning and revocation admin view"
-[shot-anomalies]: docs/img/console-anomalies.png "Anomaly categorization and fallback visibility"
-[shot-support-admin]: docs/img/console-support-admin.png "Support escalation triage queue"
-[shot-reconciliation]: docs/img/console-reconciliation.png "Provisional settlement and reconciliation view"
-[shot-audit]: docs/img/console-audit.png "Append-only security audit trail"
-[shot-dev-overview]: docs/img/console-dev-overview.png "Developer live runtime & database telemetry"
-[shot-requests]: docs/img/console-requests.png "Developer full routing trace table"
-[shot-request-detail]: docs/img/console-request-detail.png "Developer fallback chain & candidate exclusion trace"
-[shot-request-jev-timeout]: docs/img/console-request-jev-timeout.png "Jev timeout automatic fallback to static rules"
-[shot-costs]: docs/img/console-costs.png "Finance department cost ledger aggregation"
-[shot-byok-connections]: docs/img/byok-connections.png "v0.4 BYOK connection isolation and masked secrets"
-[shot-byok-playground]: docs/img/byok-playground.png "v0.4 Live SSE streaming playground and cancellation"
-[shot-byok-trace-detail]: docs/img/byok-trace-detail.png "v0.4 Stage-timing breakdown and unknown pricing state"
+[role-employee]: docs/img/en/role-employee.png "Employee Alice home view: My AI"
+[role-manager]: docs/img/en/role-manager.png "Manager Dan home view: Approvals"
+[role-ai-admin]: docs/img/en/role-ai-admin.png "Enterprise AI Admin Olivia home view: Key Management"
+[role-developer]: docs/img/en/role-developer.png "Platform Developer Devin home view: Developer Overview"
+[shot-my-ai]: docs/img/en/console-my-ai.png "Employee My AI quota breakdown"
+[shot-my-ai-exhausted]: docs/img/en/console-my-ai-exhausted.png "Exhausted daily quota enforcement"
+[shot-my-requests]: docs/img/en/console-my-requests.png "Approval status and pending quota raise"
+[shot-my-calls]: docs/img/en/console-my-calls.png "Employee call list with plain explanations"
+[shot-request-employee]: docs/img/en/console-request-employee.png "Employee request trace view"
+[shot-assistant]: docs/img/en/console-assistant.png "Deterministic rule-based quota assistant"
+[shot-approvals]: docs/img/en/console-approvals.png "Department manager quota approval"
+[shot-approvals-executive]: docs/img/en/console-approvals-executive.png "Executive skip-level quota approval"
+[shot-team-usage]: docs/img/en/console-team-usage.png "Team usage rollup"
+[shot-key-admin]: docs/img/en/console-key-admin.png "Key provisioning and revocation admin view"
+[shot-anomalies]: docs/img/en/console-anomalies.png "Anomaly categorization and fallback visibility"
+[shot-support-admin]: docs/img/en/console-support-admin.png "Support escalation triage queue"
+[shot-reconciliation]: docs/img/en/console-reconciliation.png "Provisional settlement and reconciliation view"
+[shot-audit]: docs/img/en/console-audit.png "Append-only security audit trail"
+[shot-dev-overview]: docs/img/en/console-dev-overview.png "Developer live runtime & database telemetry"
+[shot-requests]: docs/img/en/console-requests.png "Developer full routing trace table"
+[shot-request-detail]: docs/img/en/console-request-detail.png "Developer fallback chain & candidate exclusion trace"
+[shot-request-jev-timeout]: docs/img/en/console-request-jev-timeout.png "Jev timeout automatic fallback to static rules"
+[shot-costs]: docs/img/en/console-costs.png "Finance department cost ledger aggregation"
+[shot-byok-connections]: docs/img/en/byok-connections.png "v0.4 BYOK connection isolation and masked secrets"
+[shot-byok-playground]: docs/img/en/byok-playground.png "v0.4 Live SSE streaming playground and cancellation"
+[shot-byok-trace-detail]: docs/img/en/byok-trace-detail.png "v0.4 Stage-timing breakdown and unknown pricing state"

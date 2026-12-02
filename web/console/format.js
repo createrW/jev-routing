@@ -1,5 +1,6 @@
 // 金额、用量、耗时与状态文案（纯函数，可在 Node 中测试）。
 // 文案严格区分：Key（凭证）、tokens（用量）、预算上限 / 费用（USD）（R1）。
+import { isEn, t } from "./i18n.js";
 
 const MICROS = 1_000_000n;
 
@@ -15,8 +16,8 @@ export function usd(micros) {
   return (neg ? "-$" : "$") + whole.toString() + "." + frac;
 }
 
-// costText 格式化请求或尝试的费用：未知单价时明确返回“成本未知”，绝不把缺失价格显示成 $0.00。
-export function costText(micros, costUnknown, unknownLabel = "成本未知") {
+// costText 格式化请求或尝试的费用：未知单价时明确返回“成本未知”/“Cost unknown”，绝不把缺失价格显示成 $0.00。
+export function costText(micros, costUnknown, unknownLabel = t("成本未知", "Cost unknown")) {
   if (costUnknown) return unknownLabel;
   if (micros === null || micros === undefined || Number.isNaN(Number(micros))) return "—";
   return usd(micros);
@@ -41,10 +42,10 @@ export function shortId(id) {
 export function usdToMicros(input) {
   const s = String(input ?? "").trim().replace(/^\$/, "");
   const m = /^(-)?(\d+)(?:\.(\d{1,6}))?$/.exec(s);
-  if (!m) throw new Error("金额格式不正确：请输入美元金额，最多六位小数，例如 0.25 或 -1.5");
+  if (!m) throw new Error(t("金额格式不正确：请输入美元金额，最多六位小数，例如 0.25 或 -1.5", "Invalid USD amount: enter up to 6 decimal places, e.g. 0.25 or -1.5"));
   const micros = BigInt(m[2]) * MICROS + BigInt((m[3] || "").padEnd(6, "0"));
   const value = Number(m[1] ? -micros : micros);
-  if (!Number.isSafeInteger(value)) throw new Error("金额超出范围");
+  if (!Number.isSafeInteger(value)) throw new Error(t("金额超出范围", "Amount out of safe range"));
   return value;
 }
 
@@ -102,9 +103,10 @@ export function shortTime(iso) {
   return `${p.month}-${p.day} ${p.hour}:${p.minute}`;
 }
 
-// tzNote 返回时区标注，例如“（Asia/Shanghai）”。
+// tzNote 返回时区标注，例如“（Asia/Shanghai）”或“ (America/Los_Angeles)”。
 export function tzNote() {
-  return timeZone ? "（" + timeZone + "）" : "";
+  if (!timeZone) return "";
+  return isEn() ? " (" + timeZone + ")" : "（" + timeZone + "）";
 }
 
 // ratio 返回 used/limit 的百分比（0–100，limit 为 0 时为 0）。
@@ -155,13 +157,69 @@ const LABELS = {
   tier: { cheap: "便宜档", std: "标准档", strong: "强档" },
 };
 
+const LABELS_EN = {
+  role: {
+    employee: "Employee", team_lead: "Team Lead", dept_head: "Dept Head", executive: "Executive",
+    ai_admin: "AI Admin", developer: "Developer", finance: "Finance", admin: "Platform Admin",
+  },
+  approval: { pending: "Pending", approved: "Approved", rejected: "Rejected", cancelled: "Cancelled" },
+  approvalKind: { quota_increase: "Quota Boost", new_key: "New Key" },
+  level: { 1: "Team Lead", 2: "Dept Head", 3: "Executive" },
+  grant: { issuing: "Provisioning", active: "Active", revoked: "Revoked", expired: "Expired" },
+  grantKind: { default: "Default Key", applied: "Requested Key", byok: "BYOK Bound" },
+  connectionKind: { anthropic: "Anthropic Official", self_hosted: "Self-Hosted" },
+  connectionStatus: { active: "Active", disabled: "Disabled" },
+  protocol: { anthropic_messages: "Anthropic Messages", openai_chat_completions: "OpenAI Chat Completions" },
+  escalation: { pending: "Pending", handed_off: "Handed Off" },
+  decision: { admitted: "Admitted", rejected: "Rejected" },
+  routeSource: { jev: "Jev Classifier", static: "Static Rules", static_fallback: "Static Rules (Jev Fallback)", fixed: "Fixed Policy", explicit: "Explicit Model" },
+  usage: { pending: "In Flight", reported: "Provider Reported", none_definitive: "Not Billed", ambiguous: "Usage Unknown" },
+  reconKind: {
+    usage_unknown: "Usage Unknown",
+    cost_mismatch: "Cost Mismatch",
+    evidence_mismatch: "Evidence Mismatch",
+  },
+  reconReason: {
+    crash_no_evidence: "Crash without evidence",
+    client_disconnect: "Client disconnect",
+    timeout: "Upstream timeout",
+    midstream_error: "Mid-stream error",
+    no_usage: "Stream ended without usage",
+    missing_evidence: "Missing evidence",
+    invalid_evidence: "Invalid evidence",
+    swept_no_attempts: "Swept clean release",
+  },
+  tier: { cheap: "Cheap", std: "Standard", strong: "Strong" },
+};
+
 export function label(kind, value) {
   if (value === null || value === undefined || value === "") return "—";
-  return (LABELS[kind] && LABELS[kind][value]) || String(value);
+  const dict = isEn() ? LABELS_EN : LABELS;
+  return (dict[kind] && dict[kind][value]) || String(value);
 }
 
 // settlement 返回结算状态的文案与提示；estimated 表示金额是估算（临时结算或未知）。
 export function settlement(state) {
+  if (isEn()) {
+    switch (state) {
+      case "held":
+        return { text: "In-Flight Hold", tone: "info", estimated: false, hint: "Request in progress; worst-case budget W held" };
+      case "settled":
+        return { text: "Settled", tone: "ok", estimated: false, hint: "Settled from provider-reported token usage" };
+      case "released":
+        return { text: "Released ($0)", tone: "muted", estimated: false, hint: "No spend incurred; admission hold released" };
+      case "usage_unknown":
+        return { text: "Usage Unknown (Held)", tone: "warn", estimated: true, hint: "Pending reconciliation; budget stays frozen rather than under-billing" };
+      case "provisional":
+        return { text: "Provisional (Est.)", tone: "warn", estimated: true, hint: "Estimated from delivered output plus tail allowance pending reconciliation" };
+      case "reconciled":
+        return { text: "Reconciled", tone: "ok", estimated: false, hint: "Final reconciled ledger settlement" };
+      case "cancelled":
+        return { text: "Cancelled", tone: "muted", estimated: false, hint: "Request cancelled by client" };
+      default:
+        return { text: label("x", state), tone: "muted", estimated: false, hint: "" };
+    }
+  }
   switch (state) {
     case "held":
       return { text: "在途冻结", tone: "info", estimated: false, hint: "请求进行中，预算按最坏情况冻结" };
@@ -183,6 +241,21 @@ export function settlement(state) {
 }
 
 export function exclusionReason(reason) {
+  if (isEn()) {
+    const mapEn = {
+      "permission/scope_limited": "Outside key model scope",
+      "capability/context": "Context window too small",
+      "capability/output": "Max output tokens too low",
+      "capability/tools": "Tool calling unsupported",
+      "capability/vision": "Vision input unsupported",
+      "capability/json": "JSON mode unsupported",
+      "capability/stream": "Streaming unsupported",
+      "budget/insufficient": "Insufficient remaining budget",
+      "budget/budget_policy_reject": "Budget policy is reject (downgrade disabled)",
+      "cost_ceiling/above_desired_tier": "Above desired tier (upgrade blocked)",
+    };
+    return mapEn[reason] || reason;
+  }
   const map = {
     "permission/scope_limited": "不在 Key 的模型范围内",
     "capability/context": "上下文窗口不足",

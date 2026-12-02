@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"jevrouting/internal/approval"
 	"jevrouting/internal/explain"
@@ -325,6 +326,32 @@ func TestEveryIntentProducesAnAnswer(t *testing.T) {
 	for _, want := range []string{"1–30 天", "$100.00 以内由团队负责人审批", "团队负责人 → 部门负责人", "$25.00"} {
 		if !strings.Contains(res.Text, want) {
 			t.Errorf("raise answer %q does not mention %q", res.Text, want)
+		}
+	}
+}
+
+func TestAnswerEnglish(t *testing.T) {
+	f := newFixture(t)
+	enCtx := WithLang(f.ctx, "en")
+	for _, q := range []string{"hello", "quota", "increase quota", "where is my key", "new key", "models", "usage", "human", "unrecognized question xyz"} {
+		res, err := f.svc.Ask(enCtx, person("alice"), "", q)
+		if err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		if res.Text == "" {
+			t.Fatalf("%q: empty text", q)
+		}
+		for _, r := range res.Text {
+			if unicode.Is(unicode.Han, r) {
+				t.Fatalf("%q: English support response contains Han characters: %q", q, res.Text)
+			}
+		}
+		for _, act := range res.Actions {
+			for _, r := range act.Label {
+				if unicode.Is(unicode.Han, r) {
+					t.Fatalf("%q: English action label contains Han characters: %q", q, act.Label)
+				}
+			}
 		}
 	}
 }

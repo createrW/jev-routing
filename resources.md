@@ -113,12 +113,12 @@ stateDiagram-v2
 
 | Surface | Live Capture | Engineering Signal |
 |---|---|---|
-| **BYOK Connections** | ![BYOK Connections](docs/img/byok-connections.png) | Write-only secret entry, masked previews (`sk-•••0001`), per-tenant model isolation, explicit unknown-pricing badge |
-| **SSE Playground** | ![SSE Playground](docs/img/byok-playground.png) | Real-time SSE token rendering, `auto` vs `<conn>/<model>`, dual-path cancellation, honest `"Cost unknown"` badge |
-| **Stage-Timing Trace** | ![BYOK Trace Detail](docs/img/byok-trace-detail.png) | Sub-millisecond `auth`/`route`/`admit` telemetry + attempt history & settlement state |
-| **Developer Overview** | ![Developer Overview](docs/img/console-dev-overview.png) | Live DB/WAL telemetry, gateway & Jev concurrency/breaker state, eval scoreboard |
-| **Manager Approvals** | ![Manager Approvals](docs/img/console-approvals.png) | Multi-tier quota approval cards with requester trailing 7-day usage & idempotent approve/reject |
-| **Ledger Reconciliation** | ![Reconciliation](docs/img/console-reconciliation.png) | Real-time surfacing of `usage_unknown` / `provisional` reservations pending admin review |
+| **BYOK Connections** | ![BYOK Connections](docs/img/en/byok-connections.png) | Write-only secret entry, masked previews (`sk-•••0001`), per-tenant model isolation, explicit unknown-pricing badge |
+| **SSE Playground** | ![SSE Playground](docs/img/en/byok-playground.png) | Real-time SSE token rendering, `auto` vs `<conn>/<model>`, dual-path cancellation, honest `"Cost unknown"` badge |
+| **Stage-Timing Trace** | ![BYOK Trace Detail](docs/img/en/byok-trace-detail.png) | Sub-millisecond `auth`/`route`/`admit` telemetry + attempt history & settlement state |
+| **Developer Overview** | ![Developer Overview](docs/img/en/console-dev-overview.png) | Live DB/WAL telemetry, gateway & Jev concurrency/breaker state, eval scoreboard |
+| **Manager Approvals** | ![Manager Approvals](docs/img/en/console-approvals.png) | Multi-tier quota approval cards with requester trailing 7-day usage & idempotent approve/reject |
+| **Ledger Reconciliation** | ![Reconciliation](docs/img/en/console-reconciliation.png) | Real-time surfacing of `usage_unknown` / `provisional` reservations pending admin review |
 
 ---
 

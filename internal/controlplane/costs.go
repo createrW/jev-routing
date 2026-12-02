@@ -174,6 +174,21 @@ func (s *Server) departmentCosts(w http.ResponseWriter, r *http.Request, p store
 	}
 	items := make([]costRow, 0, len(order))
 	totals := costRow{DepartmentID: "*", DepartmentName: "合计"}
+	notes := []string{
+		"total_micros = settled + provisional + adjusted；excess_micros 是 settled 中超出预留的部分（已包含在 settled 中）",
+		"in_flight_held_micros 是在途冻结（含 usage_unknown 的冻结），不计入 total_micros",
+		"routing_cost_micros 是平台承担的 Jev 路由费用，不计入部门 total_micros",
+		"期间按请求准入时间（UTC）归属，部门取准入时的快照",
+	}
+	if reqLang(r) == "en" {
+		totals.DepartmentName = "Total"
+		notes = []string{
+			"total_micros = settled + provisional + adjusted; excess_micros is the subset of settled that exceeded admission holds",
+			"in_flight_held_micros covers active admission holds (including usage_unknown) and is excluded from total_micros",
+			"routing_cost_micros is platform-funded Jev classifier spend and is excluded from department totals",
+			"Monthly reporting periods slice by UTC admission timestamp using the department snapshot captured at admission",
+		}
+	}
 	for _, id := range order {
 		items = append(items, *rows[id])
 		totals.add(*rows[id])
@@ -182,11 +197,6 @@ func (s *Server) departmentCosts(w http.ResponseWriter, r *http.Request, p store
 		"period":      map[string]string{"from": from.Format(time.RFC3339), "to": to.Format(time.RFC3339)},
 		"departments": items,
 		"totals":      totals,
-		"notes": []string{
-			"total_micros = settled + provisional + adjusted；excess_micros 是 settled 中超出预留的部分（已包含在 settled 中）",
-			"in_flight_held_micros 是在途冻结（含 usage_unknown 的冻结），不计入 total_micros",
-			"routing_cost_micros 是平台承担的 Jev 路由费用，不计入部门 total_micros",
-			"期间按请求准入时间（UTC）归属，部门取准入时的快照",
-		},
+		"notes":       notes,
 	})
 }

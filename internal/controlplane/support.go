@@ -49,7 +49,7 @@ func (s *Server) supportAsk(w http.ResponseWriter, r *http.Request, p store.Prin
 		s.fail(w, r, err)
 		return
 	}
-	res, err := s.d.Support.Ask(r.Context(), p, req.ThreadID, req.Question)
+	res, err := s.d.Support.Ask(support.WithLang(r.Context(), reqLang(r)), p, req.ThreadID, req.Question)
 	if err != nil {
 		s.supportError(w, r, err)
 		return

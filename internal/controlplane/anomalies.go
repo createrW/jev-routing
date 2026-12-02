@@ -75,9 +75,9 @@ func (s *Server) anomalies(w http.ResponseWriter, r *http.Request, _ store.Princ
 		v.ReceivedAt = ts(received)
 		v.PrincipalID, v.TeamID, v.DepartmentID, v.RequestedModel = nstr(principal), nstr(team), nstr(dept), nstr(reqModel)
 		v.TargetModel, v.ServedModel, v.RejectCode, v.SettlementState = nstr(target), nstr(served), nstr(rejCode), nstr(settle)
-		v.Explanation = explain.Request(explain.Facts{Decision: v.Decision, RejectCode: rejCode.String, TargetModel: target.String,
+		v.Explanation = explain.RequestLang(explain.Facts{Decision: v.Decision, RejectCode: rejCode.String, TargetModel: target.String,
 			ServedModel: served.String, AttemptsCount: attempts, SettlementState: settle.String, RouteSource: routeSource, CostMicros: cost,
-			ResetAt: s.resetAfter(received), Location: s.location()})
+			ResetAt: s.resetAfter(received), Location: s.location()}, reqLang(r))
 		if !v.Explanation.Anomalous() {
 			continue
 		}
@@ -91,7 +91,7 @@ func (s *Server) anomalies(w http.ResponseWriter, r *http.Request, _ store.Princ
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"days": days, "since": since.UTC().Format(time.RFC3339), "counts": counts,
-		"titles": explain.CategoryTitles, "order": explain.Categories, "recent": recent, "truncated": truncated})
+		"titles": explain.CategoryTitlesFor(reqLang(r)), "order": explain.Categories, "recent": recent, "truncated": truncated})
 }
 
 // resetAfter 返回某个时刻之后的第一个企业时区 0 点（当日额度的刷新时刻）。

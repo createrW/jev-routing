@@ -2,6 +2,7 @@
 import { getToken } from "../api.js";
 import { h, replace } from "../dom.js";
 import { duration, label, settlement, tokens, usd } from "../format.js";
+import { isEn, t } from "../i18n.js";
 import { badge, empty, field, inlineError, kv, page, section } from "./common.js";
 
 export const JEV_REAL_NOTICE =
@@ -12,7 +13,7 @@ export function modelOptions(connectionsData) {
   const items = Array.isArray(connectionsData)
     ? connectionsData
     : ((connectionsData && (connectionsData.items || connectionsData.connections)) || []);
-  const options = [{ value: "auto", label: "auto（Jev 自动路由）" }];
+  const options = [{ value: "auto", label: t("auto（Jev 自动路由）", "auto (Intent Router)") }];
   for (const conn of items) {
     if ((conn.status || "active") !== "active") continue;
     const models = Array.isArray(conn.models) && conn.models.length
@@ -21,7 +22,7 @@ export function modelOptions(connectionsData) {
     const tiers = (conn.model_tiers && typeof conn.model_tiers === "object") ? conn.model_tiers : {};
     for (const model of models) {
       const tier = tiers[model] || conn.tier;
-      const tierText = tier ? "（" + label("tier", tier) + "）" : "";
+      const tierText = tier ? (isEn() ? " (" + label("tier", tier) + ")" : "（" + label("tier", tier) + "）") : "";
       options.push({
         value: conn.id + "/" + model,
         label: (conn.name || conn.id) + " — " + model + tierText,
@@ -89,13 +90,17 @@ export async function readSSEStream(body, onDelta, onUsage) {
 
 // resultCostText 格式化请求结果费用：cost_unknown 为 true 或 cost_micros == null 时明确显示“成本未知（未配置单价）”。
 export function resultCostText(trace, fallbackCostUnknown) {
-  if (!trace) return "成本未知（未配置单价）";
-  if (trace.cost_unknown === true || fallbackCostUnknown === true) return "成本未知（未配置单价）";
-  if (trace.cost_micros === null || trace.cost_micros === undefined) return "成本未知（未配置单价）";
+  const unknownText = t("成本未知（未配置单价）", "Cost unknown (unconfigured pricing)");
+  if (!trace) return unknownText;
+  if (trace.cost_unknown === true || fallbackCostUnknown === true) return unknownText;
+  if (trace.cost_micros === null || trace.cost_micros === undefined) return unknownText;
   return usd(trace.cost_micros);
 }
 
 function summarizeUsage(detail, fallbackUsage) {
+  const formatTokens = (p, c) => isEn()
+    ? tokens(p) + " in / " + tokens(c) + " out"
+    : tokens(p) + " 输入 / " + tokens(c) + " 输出";
   if (detail && Array.isArray(detail.attempts) && detail.attempts.length) {
     let prompt = 0;
     let completion = 0;
@@ -110,10 +115,10 @@ function summarizeUsage(detail, fallbackUsage) {
         hasTokens = true;
       }
     }
-    if (hasTokens) return tokens(prompt) + " 输入 / " + tokens(completion) + " 输出";
+    if (hasTokens) return formatTokens(prompt, completion);
   }
   if (fallbackUsage && (fallbackUsage.prompt_tokens !== undefined || fallbackUsage.completion_tokens !== undefined)) {
-    return tokens(fallbackUsage.prompt_tokens || 0) + " 输入 / " + tokens(fallbackUsage.completion_tokens || 0) + " 输出";
+    return formatTokens(fallbackUsage.prompt_tokens || 0, fallbackUsage.completion_tokens || 0);
   }
   return "—";
 }
@@ -125,37 +130,37 @@ function renderResultCard(info) {
   const routeSrc = (trace && trace.route_source) || info.headerRouteSource || "";
   const costDisplay = resultCostText(trace, info.costUnknown);
   const pairs = [
-    ["执行状态", h("span", null, info.statusLabel, s ? [" ", badge(s.text, s.tone)] : null)],
+    [t("执行状态", "Execution State"), h("span", null, info.statusLabel, s ? [" ", badge(s.text, s.tone)] : null)],
     ["Request ID", info.requestId
       ? h("span", null, h("a", { href: "#/requests/" + encodeURIComponent(info.requestId), class: "mono" }, info.requestId))
       : "—"],
-    ["实际服务模型", h("span", { class: "mono" }, served)],
-    ["路由来源", routeSrc ? label("routeSource", routeSrc) : "—"],
-    ["TTFT（首 token）", trace ? duration(trace.ttft_ms) : "—"],
-    ["总耗时", trace ? duration(trace.latency_ms) : "—"],
-    ["用量（tokens）", summarizeUsage(info.detail, info.usage)],
-    ["费用", costDisplay],
+    [t("实际服务模型", "Served Model"), h("span", { class: "mono" }, served)],
+    [t("路由来源", "Route Source"), routeSrc ? label("routeSource", routeSrc) : "—"],
+    [t("TTFT（首 token）", "TTFT (First Token)"), trace ? duration(trace.ttft_ms) : "—"],
+    [t("总耗时", "Total Latency"), trace ? duration(trace.latency_ms) : "—"],
+    [t("用量（tokens）", "Token Usage"), summarizeUsage(info.detail, info.usage)],
+    [t("费用", "Cost"), costDisplay],
   ];
   return h("div", { class: "card" },
     kv(pairs),
-    info.detailError ? h("p", { class: "hint" }, "追踪明细提示：" + info.detailError) : null);
+    info.detailError ? h("p", { class: "hint" }, t("追踪明细提示：", "Trace note: ") + info.detailError) : null);
 }
 
 export async function render(root, ctx) {
-  const body = page(root, "在线调用", "通过同源网关接口发起聊天推理，实时观察流式响应、取消回收与请求追踪指标。");
-  const modelSel = h("select", { "aria-label": "选择模型" }, h("option", { value: "auto", selected: true }, "auto（Jev 自动路由）"));
+  const body = page(root, t("在线调用", "SSE Playground"), t("通过同源网关接口发起聊天推理，实时观察流式响应、取消回收与请求追踪指标。", "Invoke same-origin /v1/chat/completions to observe live SSE token streaming, dual-path cancellation, and ledger telemetry."));
+  const modelSel = h("select", { "aria-label": t("选择模型", "Select model") }, h("option", { value: "auto", selected: true }, t("auto（Jev 自动路由）", "auto (Intent Router)")));
   const streamCheck = h("input", { type: "checkbox", checked: true });
-  const promptInput = h("textarea", { rows: "4", placeholder: "输入发送给模型的用户消息…", required: true });
-  const sendBtn = h("button", { type: "submit", class: "primary" }, "发送请求");
-  const cancelBtn = h("button", { type: "button", class: "danger", disabled: true }, "取消请求");
-  const refreshConnBtn = h("button", { type: "button" }, "刷新连接");
+  const promptInput = h("textarea", { rows: "4", placeholder: t("输入发送给模型的用户消息…", "Enter a user prompt…"), required: true });
+  const sendBtn = h("button", { type: "submit", class: "primary" }, t("发送请求", "Send Request"));
+  const cancelBtn = h("button", { type: "button", class: "danger", disabled: true }, t("取消请求", "Cancel Stream"));
+  const refreshConnBtn = h("button", { type: "button" }, t("刷新连接", "Refresh Connections"));
   const err = inlineError();
 
-  const statusLine = h("p", { class: "hint", role: "status" }, "就绪");
-  const reqIdBox = h("p", { class: "mono" }, "X-Jev-Request-Id：—");
-  const outputPre = h("pre", { class: "card pre playground-output", "aria-live": "polite" }, "（尚无输出）");
-  const metaSec = section("playground-meta-h", "请求结果与账本追踪");
-  replace(metaSec.box, empty("发送请求后将在此展示请求状态、耗时、tokens 与费用。"));
+  const statusLine = h("p", { class: "hint", role: "status" }, t("就绪", "Ready"));
+  const reqIdBox = h("p", { class: "mono" }, "X-Jev-Request-Id: —");
+  const outputPre = h("pre", { class: "card pre playground-output", "aria-live": "polite" }, t("（尚无输出）", "(No output yet)"));
+  const metaSec = section("playground-meta-h", t("请求结果与账本追踪", "Result & Ledger Trace"));
+  replace(metaSec.box, empty(t("发送请求后将在此展示请求状态、耗时、tokens 与费用。", "Submit a prompt to inspect settlement state, stage latency, tokens, and cost.")));
 
   let activeAbort = null;
   let activeRequestId = "";
@@ -168,7 +173,7 @@ export async function render(root, ctx) {
       const opts = modelOptions(data);
       replace(modelSel, opts.map((o) => h("option", { value: o.value, selected: o.value === prev }, o.label)));
     } catch {
-      replace(modelSel, h("option", { value: "auto", selected: true }, "auto（Jev 自动路由）"));
+      replace(modelSel, h("option", { value: "auto", selected: true }, t("auto（Jev 自动路由）", "auto (Intent Router)")));
     }
   }
 
@@ -176,7 +181,7 @@ export async function render(root, ctx) {
 
   cancelBtn.addEventListener("click", async () => {
     if (!inFlight && !activeAbort) return;
-    statusLine.textContent = "正在取消请求…";
+    statusLine.textContent = t("正在取消请求…", "Cancelling request…");
     cancelBtn.disabled = true;
     if (activeAbort) activeAbort.abort();
     if (activeRequestId) {
@@ -189,12 +194,12 @@ export async function render(root, ctx) {
   });
 
   const form = h("form", { class: "card" },
-    h("p", { class: "disclaimer" }, JEV_REAL_NOTICE),
+    h("p", { class: "disclaimer" }, t(JEV_REAL_NOTICE, "When Jev real mode is enabled on the server, the last user message is scrubbed and classified externally ($0.042/MTok routing fee); local demos default to mock mode.")),
     h("div", { class: "toolbar" },
-      field("模型", modelSel),
+      field(t("模型", "Model"), modelSel),
       refreshConnBtn),
-    h("label", { class: "check" }, streamCheck, " 启用 SSE 流式输出（关闭则使用非流式请求）"),
-    field("消息内容", promptInput),
+    h("label", { class: "check" }, streamCheck, t(" 启用 SSE 流式输出（关闭则使用非流式请求）", " Enable SSE streaming (uncheck for non-streaming)")),
+    field(t("消息内容", "Prompt"), promptInput),
     err,
     h("div", { class: "actions" }, sendBtn, cancelBtn));
 
@@ -203,7 +208,7 @@ export async function render(root, ctx) {
     if (inFlight) return;
     const text = promptInput.value.trim();
     if (!text) {
-      err.textContent = "请输入消息内容。";
+      err.textContent = t("请输入消息内容。", "Please enter a prompt.");
       promptInput.focus();
       return;
     }
@@ -215,14 +220,14 @@ export async function render(root, ctx) {
     inFlight = true;
     sendBtn.disabled = true;
     cancelBtn.disabled = false;
-    statusLine.textContent = "请求发送中…";
-    reqIdBox.textContent = "X-Jev-Request-Id：等待响应头…";
+    statusLine.textContent = t("请求发送中…", "Dispatching request…");
+    reqIdBox.textContent = t("X-Jev-Request-Id：等待响应头…", "X-Jev-Request-Id: awaiting response headers…");
     outputPre.textContent = "";
 
     let headerServed = "";
     let headerRouteSource = "";
     let usage = null;
-    let statusLabel = "已完成";
+    let statusLabel = t("已完成", "Completed");
     let requestFailed = false;
 
     try {
@@ -249,7 +254,7 @@ export async function render(root, ctx) {
         headerRouteSource = resp.headers.get("X-Jev-Route-Source") || resp.headers.get("x-jev-route-source") || "";
       }
       if (activeRequestId) {
-        reqIdBox.textContent = "X-Jev-Request-Id：" + activeRequestId;
+        reqIdBox.textContent = t("X-Jev-Request-Id：", "X-Jev-Request-Id: ") + activeRequestId;
       }
 
       if (!resp.ok) {
@@ -261,34 +266,34 @@ export async function render(root, ctx) {
         } catch {
           // 保留 HTTP 状态码提示
         }
-        statusLabel = "失败（HTTP " + resp.status + "）";
-        err.textContent = "请求失败：" + msg;
+        statusLabel = t("失败（HTTP " + resp.status + "）", "Failed (HTTP " + resp.status + ")");
+        err.textContent = t("请求失败：", "Request failed: ") + msg;
         statusLine.textContent = statusLabel;
       } else if (stream && resp.body && typeof resp.body.getReader === "function") {
-        statusLine.textContent = "正在接收 SSE 流式响应…";
+        statusLine.textContent = t("正在接收 SSE 流式响应…", "Streaming SSE deltas…");
         await readSSEStream(
           resp.body,
           (delta) => { outputPre.textContent += delta; },
           (u) => { usage = u; },
         );
-        statusLine.textContent = "流式响应完成";
+        statusLine.textContent = t("流式响应完成", "SSE stream completed");
       } else {
         const json = await resp.json();
         const choice = Array.isArray(json.choices) ? json.choices[0] : null;
         const content = (choice && choice.message && choice.message.content) || "";
-        outputPre.textContent = content || "（空响应）";
+        outputPre.textContent = content || t("（空响应）", "(empty response)");
         usage = json.usage || null;
-        statusLine.textContent = "非流式响应完成";
+        statusLine.textContent = t("非流式响应完成", "Non-streaming completion finished");
       }
     } catch (e) {
       if (e && e.name === "AbortError") {
-        statusLabel = "已取消";
-        statusLine.textContent = "请求已取消";
+        statusLabel = t("已取消", "Cancelled");
+        statusLine.textContent = t("请求已取消", "Request cancelled");
       } else {
         requestFailed = true;
-        statusLabel = "请求异常";
+        statusLabel = t("请求异常", "Request Error");
         statusLine.textContent = statusLabel;
-        err.textContent = e && e.message ? e.message : "调用异常，请重试。";
+        err.textContent = e && e.message ? e.message : t("调用异常，请重试。", "Inference call failed; retry.");
       }
     } finally {
       inFlight = false;
@@ -303,7 +308,7 @@ export async function render(root, ctx) {
       try {
         detail = await ctx.api("GET", "/requests/" + encodeURIComponent(activeRequestId));
       } catch (e) {
-        detailError = e && e.message ? e.message : "暂无法读取追踪详情";
+        detailError = e && e.message ? e.message : t("暂无法读取追踪详情", "Unable to load trace detail");
       }
       replace(metaSec.box, renderResultCard({
         statusLabel: requestFailed && !detail ? statusLabel : statusLabel,
@@ -317,7 +322,7 @@ export async function render(root, ctx) {
     }
   });
 
-  const outputSec = section("playground-out-h", "实时输出", statusLine, reqIdBox, outputPre);
+  const outputSec = section("playground-out-h", t("实时输出", "Live Stream Output"), statusLine, reqIdBox, outputPre);
   body.append(form, outputSec.el, metaSec.el);
   await loadConnections();
 }
