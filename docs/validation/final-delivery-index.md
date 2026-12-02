@@ -24,7 +24,7 @@
 
 | 类别 | 文档路径 | 关键内容 |
 |---|---|---|
-| 英文项目主页与简历弹药库 | [`README.en.md`](../../README.en.md) / [`resources.md`](../../resources.md) | 完整英文项目门面（含全英文图示与例图）、Stage 1–5 北美 Backend/Full-Stack 简历 Bullet 与 VO 深挖问答 |
+| 中英文项目主页与简历弹药库 | [`README.md`](../../README.md) / [`README.zh-CN.md`](../../README.zh-CN.md) / [`resources.md`](../../resources.md) | 英文主门面（北美行业规范）+ 简体中文工程版（国内大厂 AI Infra 规范）+ 简历 Bullet 与 VO 深挖问答 |
 | 英文架构与评测报告 | [`docs/en/architecture-and-byok.md`](../en/architecture-and-byok.md) / [`docs/en/benchmarks-and-eval.md`](../en/benchmarks-and-eval.md) | English BYOK Architecture (3 Mermaid diagrams) & Benchmark / Real-Jev Ablation Report |
 | 主计划与验收表 | [`docs/plans/2026-12-01-004-feat-byok-model-routing-plan.md`](../plans/2026-12-01-004-feat-byok-model-routing-plan.md) | 预检事实、7 项历史线索源码核验、起止评分（38→97/100）、全部验收勾选与归档证据 |
 | 真实外部联调报告 | [`docs/validation/real-external-verification.md`](real-external-verification.md) | Anthropic Sonnet/Opus + SSE、自部署 `deepseek-v4-1-flash-261017`、真实 `jev-1.14.0` 双题 `auto` 与 `drifts=0` 实测 |

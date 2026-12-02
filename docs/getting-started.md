@@ -111,7 +111,7 @@ bin/jevctl ledger verify -db .devenv/run/jev.db
 | 财务（frank） | 部门成本 | 各部门的汇总 |
 | 平台管理员（root） | 以上三组页面的并集 | 全企业；不参与审批 |
 
-属于部门的人另外都有我的 AI、我的申请、我的请求、智能助手四个个人页面。每个角色的页面截图见 [README 的“控制台”一节](../README.md#控制台)，设计见 `docs/design/roles-quota-approvals.md`。
+属于部门的人另外都有我的 AI、我的申请、我的请求、智能助手四个个人页面。每个角色的页面截图见 [中文 README 的“控制台”一节](../README.zh-CN.md#控制台)，设计见 `docs/design/roles-quota-approvals.md`。
 
 请求详情对所有能看到这个请求的人展示白话解释、目标与实际模型、attempts、耗时、费用与结算状态；路由来源与原因、Jev 分类与免责说明、候选与排除原因、fallback 链与路由费用只对开发人员与平台管理员展示，Bifrost 日志链接只对 AI 管理员、开发人员与平台管理员展示。
 

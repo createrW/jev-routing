@@ -128,7 +128,7 @@ stateDiagram-v2
 
 | Workstream | Metric | Exact Experiment Axis | Baseline | Measured Value | Same-Axis Delta | Status | Source Evidence |
 |---|---|---|---|---|---|---|---|
-| **Engineering Scale** | Production LoC & Surfaces | Current `main` repository HEAD | — | `57,672` LoC (`48,831` Go + `8,126` JS/MJS), `19` views, `8` RBAC roles, `6` SQL migrations | — | `verified` | [`README.en.md`](README.en.md) |
+| **Engineering Scale** | Production LoC & Surfaces | Current `main` repository HEAD | — | `57,672` LoC (`48,831` Go + `8,126` JS/MJS), `19` views, `8` RBAC roles, `6` SQL migrations | — | `verified` | [`README.md`](README.md) / [`README.zh-CN.md`](README.zh-CN.md) |
 | **BYOK Load Test** | Closed-Loop Protocol Success | `18` cells (`3` strategies × `2` modes × conc `[1,5,10]`, `120` reqs/cell = `2,160` total, uniform `mockllm`) | `0` failed assertions target | `100.0%` (`2,160 / 2,160`) | — | `verified` | [`docs/validation/engineering-benchmark.md`](docs/validation/engineering-benchmark.md) |
 | **BYOK Load Test** | Router Overhead (`route_ms`) | Closed-loop concurrency `1 / 5 / 10` (`jev` MockClassifier) | — | `0.28–0.58 ms` p50 | — | `verified` | [`docs/validation/engineering-benchmark.md`](docs/validation/engineering-benchmark.md) |
 | **BYOK Load Test** | Open-Loop Saturation (`30 req/s`) | `30.0 req/s × 4s` (`120` async reqs/strategy = `360` total) | `30.0 req/s` target | `29.55–29.74 req/s`, `0` dropped, `0` incomplete | — | `verified` | [`docs/validation/engineering-benchmark.md`](docs/validation/engineering-benchmark.md) |
